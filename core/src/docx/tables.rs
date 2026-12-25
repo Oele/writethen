@@ -14,6 +14,8 @@ use crate::units::Twips;
 /// cell, at the bottom and the right it does not.
 const NEAR: i32 = INSET as i32 * 20;
 const FAR: i32 = NEAR - 20;
+/// How much higher a row is than the text in it, with the line above it.
+pub(crate) const BESIDE_TEXT: i32 = NEAR + FAR;
 
 impl Writer<'_> {
     /// Writes a table, a row for each height at which a cell starts. A cell that is higher than its row goes on in
@@ -39,6 +41,12 @@ impl Writer<'_> {
         let [Some(&first), Some(&last)] = [edges.first(), edges.last()] else { return };
         let place = |at: i16| edges.binary_search(&at).unwrap_or(0);
 
+        // In Word a line above a cell has room of its own.
+        let above = table.cells.iter().map(|c| border(c.format.borders[0][0]));
+        let above =
+            above.flatten().map(|(kind, width)| i32::from(width / 8) * if kind == "double" { 3 } else { 1 });
+        let near = NEAR - 20 * above.max().unwrap_or(0);
+
         let left = table.left(self.doc.paper.column_width().as_points());
         let left = Twips((left * 20.0).round() as i32) - self.origin + Twips(twips(first));
         let wide = twips(last) - twips(first);
@@ -57,7 +65,7 @@ impl Writer<'_> {
         write!(
             out,
             "<w:tblInd w:w=\"{}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblCellMar>\
-             <w:top w:w=\"{NEAR}\" w:type=\"dxa\"/><w:left w:w=\"{NEAR}\" w:type=\"dxa\"/>\
+             <w:top w:w=\"{near}\" w:type=\"dxa\"/><w:left w:w=\"{NEAR}\" w:type=\"dxa\"/>\
              <w:bottom w:w=\"{FAR}\" w:type=\"dxa\"/><w:right w:w=\"{FAR}\" w:type=\"dxa\"/></w:tblCellMar>\
              </w:tblPr><w:tblGrid>",
             left.0
@@ -81,10 +89,15 @@ impl Writer<'_> {
                 )
                 .unwrap();
             }
+            // Word's least height of a row is that of the text in it. A row that is lower than any text has a part of
+            // joined cells only.
+            let (height, rule) = match height - BESIDE_TEXT {
+                ..0 => (height.max(0), "exact"),
+                height => (height.min(super::FARTHEST), "atLeast"),
+            };
             write!(
                 self.part.text,
-                "<w:cantSplit/><w:trHeight w:val=\"{}\" w:hRule=\"atLeast\"/></w:trPr>",
-                height.clamp(0, super::FARTHEST)
+                "<w:cantSplit/><w:trHeight w:val=\"{height}\" w:hRule=\"{rule}\"/></w:trPr>"
             )
             .unwrap();
             for cell in row {
@@ -133,7 +146,7 @@ impl Writer<'_> {
                     let width = crate::table::text_width(cell);
                     for p in &cell.story.paragraphs {
                         let keeps = [false, false, std::mem::take(&mut new_page)];
-                        self.paragraph(p, style::TABLE, Some(width), keeps, "");
+                        self.paragraph(p, p.format.room, style::TABLE, Some(width), keeps, "");
                     }
                 }
                 self.part.text.push_str("</w:tc>");

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::{Names, Words, on, para_words, twips};
+use crate::docx::BESIDE_TEXT;
 use crate::docx::xml::{Element, Event, Node, Ns, Xml};
 use crate::format::{Alignment, Rgb};
 use crate::rtf_read::tables::{CellDef, MOST_COLUMNS, RowDef};
@@ -63,6 +64,8 @@ struct Style {
     /// How many rows and columns make a band.
     bands: [Option<usize>; 2],
     margin: Option<i32>,
+    /// The room above and below the text in the cells together.
+    above_and_below: Option<i32>,
     indent: Option<i32>,
     alignment: Option<Alignment>,
 }
@@ -88,6 +91,7 @@ impl TableStyles {
             style.looks[0].lines = lines(table.child("tblBorders"));
             style.looks[0].fill = table.child("shd").map(fill);
             style.margin = margin(table);
+            style.above_and_below = above_and_below(table);
             style.indent = table.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
             style.alignment = alignment(table);
             let band = |name: &str| table.child(name)?.val()?.parse().ok().filter(|&n| n > 0);
@@ -135,6 +139,7 @@ impl TableStyles {
             }
             whole.bands = [0, 1].map(|k| style.bands[k].or(whole.bands[k]));
             whole.margin = style.margin.or(whole.margin);
+            whole.above_and_below = style.above_and_below.or(whole.above_and_below);
             whole.indent = style.indent.or(whole.indent);
             whole.alignment = style.alignment.or(whole.alignment);
         }
@@ -198,6 +203,13 @@ fn margin(node: &Node) -> Option<i32> {
     width(cells.child("left").or_else(|| cells.child("start"))?, 0).or(Some(0))
 }
 
+/// The room above and below the text in the cells together.
+fn above_and_below(node: &Node) -> Option<i32> {
+    let cells = node.child("tblCellMar")?;
+    let side = |name: &str| cells.child(name).and_then(|side| width(side, 0)).unwrap_or(0);
+    Some(side("top") + side("bottom"))
+}
+
 fn alignment(node: &Node) -> Option<Alignment> {
     Some(match node.child("jc")?.val()? {
         "center" => Alignment::Center,
@@ -236,6 +248,8 @@ struct RawCell {
 struct RawRow {
     before: usize,
     height: i32,
+    /// It is a height that the row has at least.
+    at_least: bool,
     gone: bool,
     alignment: Option<Alignment>,
     lines: Lines,
@@ -264,8 +278,8 @@ pub(super) struct Table {
 }
 
 /// Looks through a table that has just started, up to its end. Its column is `column` twips wide; tables of `old`
-/// documents, before Word 2013, stand out at the left by the room in their cells.
-pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool) -> Table {
+/// documents, before Word 2013, stand out at the left by the room in their cells. `ours`: WriteThen wrote it.
+pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, ours: bool) -> Table {
     let mut grid: Vec<i32> = Vec::new();
     let mut rows: Vec<RawRow> = Vec::new();
     let mut new_page = false;
@@ -281,6 +295,7 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool) -
             own.looks[0].lines = lines(node.child("tblBorders"));
             own.looks[0].fill = node.child("shd").map(fill);
             own.margin = margin(&node);
+            own.above_and_below = above_and_below(&node);
             own.indent = node.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
             own.alignment = alignment(&node);
             wanted = node.child("tblW").and_then(|n| width(n, column));
@@ -304,6 +319,11 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool) -
     let count = edges.len() - 1;
     let last = rows.len().saturating_sub(1);
     let margin = own.margin.or(style.margin).unwrap_or(MARGIN);
+    // The least height of a row is that of the text in it.
+    let more = match ours {
+        true => BESIDE_TEXT,
+        false => own.above_and_below.or(style.above_and_below).unwrap_or(0),
+    };
     let aligned = own.alignment.or(style.alignment);
     let left = own.indent.or(style.indent).unwrap_or(0) - if old { margin } else { 0 };
     let bands = style.bands.map(|n| n.unwrap_or(1));
@@ -316,7 +336,7 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool) -
             gap: Some(margin),
             left: left + edges[to],
             alignment: row_alignment,
-            height: row.height,
+            height: row.height + if row.at_least { more } else { 0 },
             ..RowDef::default()
         };
         let mut looks = Vec::with_capacity(row.cells.len());
@@ -393,6 +413,7 @@ fn raw_row(xml: &mut Xml, column: i32, mut new_page: Option<&mut bool>) -> RawRo
             row.gone = node.child("del").is_some();
             row.alignment = alignment(&node);
             let height = node.child("trHeight").filter(|n| n.get("hRule") != Some("auto"));
+            row.at_least = height.is_some_and(|n| n.get("hRule") != Some("exact"));
             row.height = height.and_then(|n| n.val()).and_then(twips).unwrap_or(0).clamp(0, 600_000);
         }
         "tblPrEx" => {

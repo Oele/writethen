@@ -45,6 +45,15 @@ fn cells_and_columns() {
     assert!(cells(&table).contains(&is("a", 40, 170)), "{:?}", cells(&table));
     let of_a = table.cells.iter().find(|c| lines(&c.story) == "a").unwrap().rect;
     assert_eq!(of_a.bottom - 1 - of_a.top, 50);
+    // The least height is without the room above and below the text; an exact one is the row's.
+    let height = |rule: &str| {
+        let margins =
+            "<w:tblCellMar><w:top w:w=\"100\" w:type=\"dxa\"/><w:bottom w:w=\"60\"/></w:tblCellMar>";
+        let row = format!("<w:trPr><w:trHeight w:val=\"1000\"{rule}/></w:trPr>");
+        let rect = table_of(&tbl(margins, &[40], &[row + &tc("", "a")]), &[]).cells[0].rect;
+        rect.bottom - 1 - rect.top
+    };
+    assert_eq!([height(""), height(" w:hRule=\"atLeast\""), height(" w:hRule=\"exact\"")], [58, 58, 50]);
     // Without a grid the cells say how wide they are, in twips or in parts of the table.
     let own = |w: &str, kind: &str| format!("<w:tcW w:w=\"{w}\" w:type=\"{kind}\"/>");
     let body = tbl("", &[], &[tc(&own("1000", "dxa"), "a") + &tc(&own("600", "dxa"), "b")]);
@@ -185,7 +194,26 @@ fn what_no_table_has_a_place_for() {
     let note = format!("<w:footnote w:id=\"1\">{one}{}</w:footnote>", p("note"));
     let body = "<w:p><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
     let doc = opened(body, &[("footnotes", &note)]).document;
-    assert_eq!(lines(&doc.footnotes[0]), "a\nnote");
+    let note = &doc.footnotes[0].paragraphs[0];
+    let table = note.table_before.as_ref().expect("a table in the note");
+    assert_eq!((lines(&table.cells[0].story).as_str(), note.text()), ("a", "note"));
+
+    // One in a header is a table, also where that has nothing else, and it is written as one.
+    let header = format!("<w:hdr {SPACES}>{one}<w:p/></w:hdr>");
+    let relations =
+        "<Relationships><Relationship Id=\"a\" Type=\"x/header\" Target=\"a.xml\"/></Relationships>";
+    let parts = [("word/_rels/document.xml.rels", relations), ("word/a.xml", header.as_str())];
+    let sect = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"a\"/></w:sectPr>";
+    let doc = opened(&(p("x") + sect), &parts).document;
+    let again = super::read(&crate::docx::to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    for doc in [doc, again] {
+        let tables = doc.headers.iter().flat_map(|s| &s.paragraphs).filter_map(|p| p.table_before.as_ref());
+        assert_eq!(tables.map(|t| lines(&t.cells[0].story)).collect::<Vec<_>>(), ["a"]);
+    }
+    // One in a text box is text.
+    let shape = format!("<w:pict><v:textbox><w:txbxContent>{one}<w:p/></w:txbxContent></v:textbox></w:pict>");
+    let read = opened(&format!("<w:p><w:r><w:t>x</w:t>{shape}</w:r></w:p>"), &[]);
+    assert_eq!((lines(&read.document.body).trim(), read.left_out.drawings), ("x\na", 0));
 
     // A new page is said in the first cell.
     let page = "<w:pPr><w:pageBreakBefore/></w:pPr>";

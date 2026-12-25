@@ -24,8 +24,8 @@ use crate::format::{Rgb, Underline};
 use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::rtf_read::{
-    Chars, Dest, Ends, Font, MOST_PARAGRAPHS, NoMetrics, Para, Reader, Reads, Section, apply,
-    field_kind, plain,
+    Chars, Dest, Ends, Font, MOST_PARAGRAPHS, NoMetrics, Para, Reader, Reads, Section, apply, field_kind,
+    plain,
     tables::{MOST_COLUMNS, fill},
 };
 use lists::{Label, Lists};
@@ -80,7 +80,7 @@ pub struct LeftOut {
     /// Addresses that a link goes to and its text does not show.
     pub links: usize,
     /// Headers and footers that there is no place for: those of the first page of a section after the first, and
-    /// where only the first page is without them, those of the others if there are none.
+    /// those for pages that there are none of.
     pub bands: usize,
     /// Formulas, which came as text.
     pub formulas: usize,
@@ -164,6 +164,7 @@ fn para_words(node: &Node) -> Words {
             "keepNext" => switch("keepn"),
             "keepLines" => switch("keep"),
             "pageBreakBefore" => switch("pagebb"),
+            "contextualSpacing" => switch("contextualspace"),
             "bidi" => {
                 to_right = on(n);
                 None
@@ -187,6 +188,18 @@ fn para_words(node: &Node) -> Words {
                         _ => (line, 1),
                     };
                     words.extend([("sl", Some(line)), ("slmult", Some(times))]);
+                }
+                // In hundredths of a line, or as a browser would have it, or in twips.
+                for (word, by_itself, lines, twips) in [
+                    ("sb", "beforeAutospacing", "beforeLines", "before"),
+                    ("sa", "afterAutospacing", "afterLines", "after"),
+                ] {
+                    let auto = n.get(by_itself).filter(|v| matches!(*v, "1" | "true" | "on")).map(|_| 280);
+                    let lines = || {
+                        n.get(lines)?.parse().ok().filter(|&v: &i32| v != 0).map(|v| v.saturating_mul(12) / 5)
+                    };
+                    let room = auto.or_else(lines).or_else(|| measure(twips));
+                    words.extend(room.map(|v| (word, Some(v))));
                 }
             }
             "tabs" => {
@@ -601,7 +614,12 @@ impl<'p> Walker<'p> {
         let at = self.section;
         self.section += 1;
         let Some(sect) = self.sections.get(at) else { return };
-        self.names.r.section = sect.page;
+        let mut page = sect.page;
+        // A sheet of another size is another page, whatever the section says.
+        if page.starts == Break::None && at > 0 && self.sections[at - 1].page.size != page.size {
+            page.starts = Break::Page;
+        }
+        self.names.r.section = page;
         let (titled, facing) = (sect.page.title_page, self.names.r.facing);
         let before = at.checked_sub(1).map_or(&[][..], |i| &self.sections[i].bands);
         // Those of the section before go on.
@@ -683,10 +701,12 @@ impl<'p> Walker<'p> {
     fn text_box(&mut self, xml: &mut Xml<'p>) {
         let ends = self.names.r.innermost();
         self.begin_story(ends);
+        let around = std::mem::replace(&mut self.names.r.in_box, true);
         self.walk(xml);
+        self.names.r.in_box = around;
         let story = self.names.r.end_story();
         self.end_story();
-        if story.paragraphs.iter().any(|p| !p.text().is_empty()) {
+        if story.shows() {
             self.drawn += 1;
             self.flow.boxes.extend(story.paragraphs);
         }
@@ -1008,7 +1028,7 @@ impl<'p> Walker<'p> {
         }
         self.end_text();
         let r = &mut self.names.r;
-        let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), self.old_tables);
+        let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), self.old_tables, r.ours);
         if table.new_page {
             r.table_on_new_page();
         }
@@ -1123,6 +1143,14 @@ impl<'p> Walker<'p> {
         let is_filler = ends_section && self.flow.mark.size == i32::from(crate::docx::FILLER);
         let r = &mut self.names.r;
         r.state.chars = self.flow.mark;
+        if r.ours
+            && r.state.chars.script != 0
+            && let Some(last) = r.builder().pieces.last().map(|p| p.chars)
+        {
+            // It is raised as the text before it, which says by how much.
+            let up = 2 * i32::from(r.format(last).vertical.shift());
+            (r.state.chars.up, r.state.chars.script) = (up, 0);
+        }
         match breaks {
             // In WriteThen's own files it only has the section that ends.
             _ if r.ours && is_filler && r.builder().pieces.is_empty() => {}

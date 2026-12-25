@@ -10,24 +10,30 @@ pub(crate) mod xml;
 pub(crate) mod zip;
 
 mod pictures;
+pub(crate) mod sections;
 mod styles;
 mod tables;
 
 use std::collections::HashMap;
 use std::fmt::Write;
+use std::rc::Rc;
 
-use crate::document::{Break, Document, Marks, Pages, Paragraph, Position, Story, special};
-use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, TabKind, Underline, VerticalPosition};
+use crate::document::{Break, Document, Paragraph, Story, special};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Room, TabKind, Underline, VerticalPosition,
+};
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
-use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, MARGIN, Pngs};
+use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, MARGIN, Pngs, room_beside_tables};
 use crate::style;
 use crate::units::Twips;
 use pictures::Media;
 pub(crate) use pictures::{ORIGINAL, POINT};
+use sections::{Section, has_facing_pages};
 pub(crate) use styles::OWN_STYLES;
 use styles::{Height, Styles};
+pub(crate) use tables::BESIDE_TEXT;
 use xml::escape;
 use zip::ZipWriter;
 
@@ -66,18 +72,19 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, language: Option<&str
         parts: Vec::new(),
         notes: Part::default(),
         in_body: true,
-        seen: Marks::default(),
-        second_page: from_second_page(doc, metrics),
+        count: 0,
+        sections: sections::sections(doc, metrics).into_iter().map(Rc::new).collect(),
         section: String::new(),
+        below_footer: 0,
         media: Media::new(png),
     };
     w.document();
-    let Writer { styles, mut parts, part: mut document, notes, seen, media, .. } = w;
+    let Writer { styles, mut parts, part: mut document, notes, count, media, .. } = w;
     let whole = |text: String| Part { text, ..Part::default() };
     parts.push(("styles.xml".to_owned(), "styles", whole(styles.part(doc, origin, language))));
-    parts.push(("settings.xml".to_owned(), "settings", whole(settings(doc, seen.notes > 0))));
+    parts.push(("settings.xml".to_owned(), "settings", whole(settings(doc, count > 0))));
     parts.push(("fontTable.xml".to_owned(), "fontTable", whole(fonts(doc))));
-    if seen.notes > 0 {
+    if count > 0 {
         parts.push(("footnotes.xml".to_owned(), "footnotes", notes));
     }
 
@@ -191,10 +198,6 @@ fn settings(doc: &Document, has_notes: bool) -> String {
     out
 }
 
-fn has_facing_pages(doc: &Document) -> bool {
-    doc.header_pages.iter().chain(&doc.footer_pages).any(|p| *p != Pages::Both)
-}
-
 /// The fonts, with what helps a program to find another one where a font is missing.
 fn fonts(doc: &Document) -> String {
     let mut names: Vec<&str> = Vec::new();
@@ -260,12 +263,13 @@ struct Writer<'a> {
     notes: Part,
     /// The main text is being written, which alone has notes and sections.
     in_body: bool,
-    /// The markers so far.
-    seen: Marks,
-    /// The paragraph with the headers and footers that begin on the second page.
-    second_page: Option<usize>,
+    /// How many notes there have been.
+    count: usize,
+    sections: Vec<Rc<Section>>,
     /// What the section that is being written is like. Word has it in the section's last paragraph.
     section: String,
+    /// How far the text of the latest footer ends above the paper's end, in twips.
+    below_footer: i32,
     media: Media<'a>,
 }
 
@@ -288,53 +292,27 @@ impl Writer<'_> {
         self.notes.text.push_str("</w:footnotes>");
     }
 
-    /// Begins a section, whose headers and footers are those that the `markers` bring in. Before the first
-    /// one's there is one of each that applies already. The first section may have others from its second page on.
-    fn begin_section(&mut self, starts: Break, markers: &[char], first: bool, from_second: Option<&[char]>) {
-        let doc = self.doc;
-        let mut bands: Vec<(bool, usize)> = Vec::new();
-        for (marker, stories) in [(special::HEADER, &doc.headers), (special::FOOTER, &doc.footers)] {
-            let text = |s: &Story| s.paragraphs.iter().any(|p| !p.text().is_empty());
-            if first && !markers.contains(&marker) && stories.first().is_some_and(text) {
-                bands.push((marker == special::FOOTER, 0));
-            }
-        }
-        let on_first = bands.len() + markers.len();
-        for marker in markers.iter().chain(from_second.unwrap_or_default()) {
-            let footer = *marker == special::FOOTER;
-            let count = if footer { &mut self.seen.footers } else { &mut self.seen.headers };
-            *count += 1;
-            bands.push((footer, *count));
-        }
-        // A section has one for all pages, or one for the odd and one for the even ones: of several the last.
-        let facing = has_facing_pages(doc);
-        let mut taken = [[false; 2]; 2];
-        let mut kept: Vec<(bool, usize, Vec<&str>)> = Vec::new();
-        for (at, (footer, n)) in bands.into_iter().enumerate().rev() {
-            let (stories, pages) =
-                if footer { (&doc.footers, &doc.footer_pages) } else { (&doc.headers, &doc.header_pages) };
-            if stories.get(n).is_none() {
-                continue;
-            }
-            let pages = pages.get(n).copied().unwrap_or_default();
-            let on = [pages != Pages::Even || !facing, pages != Pages::Odd && facing];
-            let mut kinds = Vec::new();
-            for (side, kind) in ["default", "even"].into_iter().enumerate() {
-                if on[side] && !std::mem::replace(&mut taken[usize::from(footer)][side], true) {
-                    kinds.push(kind);
-                }
-            }
-            if from_second.is_some() && at < on_first {
+    /// Begins a section.
+    fn begin_section(&mut self, section: &Section, starts: Break) {
+        let first = section.at == (0, false);
+        let from_second = section.from_second.as_deref().unwrap_or_default();
+        let bands = [&section.bands, from_second].concat();
+        // Of those on the first page all that show there are also for the others, as far as these have none.
+        let on_first =
+            section.from_second.as_ref().map_or(Vec::new(), |_| sections::kept(self.doc, &section.bands));
+        let kept = sections::kept(self.doc, &bands);
+        let mut out = String::from("<w:sectPr>");
+        for band in bands {
+            let mut kinds: Vec<&str> =
+                kept.iter().filter(|k| k.0 == band).flat_map(|k| k.1.clone()).collect();
+            if on_first.iter().any(|k| k.0 == band) {
                 kinds.push("first");
             }
-            if !kinds.is_empty() {
-                kept.push((footer, n, kinds));
+            if kinds.is_empty() {
+                continue;
             }
-        }
-        let mut out = String::from("<w:sectPr>");
-        for (footer, n, kinds) in kept.into_iter().rev() {
-            let id = self.band(footer, n);
-            let word = if footer { "footer" } else { "header" };
+            let id = self.band(band);
+            let word = if band.0 { "footer" } else { "header" };
             for kind in kinds {
                 write!(out, "<w:{word}Reference w:type=\"{kind}\" r:id=\"{id}\"/>").unwrap();
             }
@@ -347,8 +325,13 @@ impl Writer<'_> {
             };
             write!(out, "<w:type w:val=\"{kind}\"/>").unwrap();
         }
+        // Word has a footer end so far above the paper's end, and WriteNow's starts at the top of its room (P6).
+        if let Some(&(_, n)) = from_second.iter().chain(&section.bands).find(|band| band.0) {
+            let height = crate::print::band_height(self.doc, &self.doc.footers[n], self.metrics);
+            self.below_footer = (self.doc.paper.footer.0 - (height * 20.0).ceil() as i32).clamp(0, FARTHEST);
+        }
         self.page(&mut out, first);
-        if from_second.is_some() {
+        if section.from_second.is_some() {
             out.push_str("<w:titlePg/>");
         }
         out.push_str("</w:sectPr>");
@@ -356,7 +339,7 @@ impl Writer<'_> {
     }
 
     /// Writes a header or a footer as a part of its own, and gives the name that the text has for it.
-    fn band(&mut self, footer: bool, n: usize) -> String {
+    fn band(&mut self, (footer, n): sections::Band) -> String {
         let doc = self.doc;
         let (kind, root, own, story) = match footer {
             true => ("footer", "ftr", style::FOOTER, &doc.footers[n]),
@@ -378,8 +361,8 @@ impl Writer<'_> {
     /// Writes the next note, and gives its number in the file.
     fn note(&mut self) -> usize {
         let doc = self.doc;
-        let n = self.seen.notes;
-        self.seen.notes += 1;
+        let n = self.count;
+        self.count += 1;
         let around = std::mem::replace(&mut self.part, std::mem::take(&mut self.notes));
         let in_body = std::mem::replace(&mut self.in_body, false);
         write!(self.part.text, "<w:footnote w:id=\"{}\">", n + 1).unwrap();
@@ -410,12 +393,13 @@ impl Writer<'_> {
         let margin = self.origin.0;
         write!(
             out,
-            "<w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"{BELOW_BAND}\" \
-             w:footer=\"{BELOW_BAND}\" w:gutter=\"{gutter}\"/>",
+            "<w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"0\" \
+             w:footer=\"{}\" w:gutter=\"{gutter}\"/>",
             paper.header.0 + BELOW_BAND,
             margin + outside,
             paper.footer.0 + BELOW_BAND,
             margin + inside - gutter,
+            self.below_footer,
         )
         .unwrap();
         if first && self.doc.numbering.first_page != 1 {
@@ -426,27 +410,19 @@ impl Writer<'_> {
         }
     }
 
-    /// The headers and footers that begin in the table before a paragraph of the main text and in the paragraph.
-    fn bands_at(&self, paragraph: usize) -> [Vec<char>; 2] {
-        if self.second_page == Some(paragraph) {
-            return Default::default();
-        }
-        bands_of(&self.doc.body.paragraphs[paragraph])
+    /// The section that starts with a paragraph of the main text, or only with its text and not the table before it.
+    fn section_at(&self, at: (usize, bool)) -> Option<Rc<Section>> {
+        let found = self.sections.binary_search_by_key(&at, |section| section.at).ok()?;
+        self.in_body.then(|| Rc::clone(&self.sections[found]))
     }
 
     /// Writes a story's paragraphs. Those that name no style have `own`.
     fn story(&mut self, story: &Story, own: u8) {
         for (i, p) in story.paragraphs.iter().enumerate() {
             let mut breaks = p.break_before;
-            if self.in_body {
-                let [in_cells, in_text] = self.bands_at(i);
-                let at_start = if p.table_before.is_some() { in_cells } else { in_text };
-                if i == 0 || !at_start.is_empty() {
-                    let later = self.second_page.filter(|_| i == 0);
-                    let later = later.map(|at| bands_of(&self.doc.body.paragraphs[at])[1].clone());
-                    self.begin_section(breaks, &at_start, i == 0, later.as_deref());
-                    breaks = if i == 0 { breaks } else { Break::None };
-                }
+            if let Some(section) = self.section_at((i, false)) {
+                self.begin_section(&section, breaks);
+                breaks = if i == 0 { breaks } else { Break::None };
             }
             // Before the first paragraph a page that is empty; a column break is a sign in the text.
             let before = match breaks {
@@ -461,8 +437,7 @@ impl Writer<'_> {
             let mut on_new_page = breaks == Break::Page && i > 0;
             if let Some(table) = &p.table_before {
                 self.table(table, std::mem::take(&mut on_new_page));
-                let [_, in_text] = if self.in_body { self.bands_at(i) } else { Default::default() };
-                if !in_text.is_empty() {
+                if let Some(next) = self.section_at((i, true)) {
                     // A section ends with a paragraph, and here with one that hardly shows.
                     let section = std::mem::take(&mut self.section);
                     write!(
@@ -471,24 +446,29 @@ impl Writer<'_> {
                          w:lineRule=\"exact\"/><w:rPr><w:sz w:val=\"{FILLER}\"/></w:rPr>{section}</w:pPr></w:p>"
                     )
                     .unwrap();
-                    self.begin_section(Break::None, &in_text, false, None);
+                    self.begin_section(&next, Break::None);
                 }
             }
             let next = story.paragraphs.get(i + 1);
             let together = next.is_some_and(|next| next.keep && !next.keep_anew);
-            let ends_section = self.in_body
-                && next.is_some_and(|next| {
-                    let [in_cells, in_text] = self.bands_at(i + 1);
-                    !(if next.table_before.is_some() { in_cells } else { in_text }).is_empty()
-                });
+            let ends_section = self.section_at((i + 1, false)).is_some();
             let section = if ends_section { std::mem::take(&mut self.section) } else { String::new() };
-            self.paragraph(p, own, None, [p.keep && together, p.keep, on_new_page], &section);
+            let room = room_beside_tables(story, i);
+            self.paragraph(p, room, own, None, [p.keep && together, p.keep, on_new_page], &section);
         }
     }
 
     /// Writes a paragraph, in a cell this wide or on the page. `keeps` are whether it stays with the next one, on
-    /// one page and starts one; `section` is the section that ends with it.
-    fn paragraph(&mut self, p: &Paragraph, own: u8, cell: Option<Twips>, keeps: [bool; 3], section: &str) {
+    /// one page and starts one; `room` is that above and below it; `section` is the section that ends with it.
+    fn paragraph(
+        &mut self,
+        p: &Paragraph,
+        room: Room,
+        own: u8,
+        cell: Option<Twips>,
+        keeps: [bool; 3],
+        section: &str,
+    ) {
         let n = self.styles.number(if p.format.style == 0 { own } else { p.format.style }, own);
         // A leader is a tab stop's, in a document a tab's own (LD1).
         let mut leaders = Vec::new();
@@ -507,11 +487,21 @@ impl Writer<'_> {
             write!(says, "<w:{word}/>").unwrap();
         }
         let origin = if cell.is_some() { Twips(0) } else { self.origin };
-        paragraph_format(&mut says, &p.format, origin, &leaders, self.styles.ruler(n, self.origin).as_ref());
+        let format = ParaFormat { room, ..p.format.clone() };
+        paragraph_format(&mut says, &format, origin, &leaders, self.styles.ruler(n, self.origin).as_ref());
         // The mark's own format, which an empty line is as high as and the next text may go on with.
-        let mark = p.mark.as_ref().or(p.runs().last().map(|r| &r.format));
-        if let Some(mark) = mark {
-            let of_mark = self.styles.props(mark, n, Height::Differs);
+        if let Some(mark) = p.mark.as_ref().or(p.runs().last().map(|r| &r.format)) {
+            // LibreOffice raises all text of a paragraph whose mark is raised by so much. By name it does not.
+            let of_mark = match end_of_text(p) {
+                Some(last) if last.vertical == mark.vertical && last.vertical != VerticalPosition::Normal => {
+                    self.styles.props(mark, n, Height::ByName)
+                }
+                Some(_) => {
+                    let level = CharFormat { vertical: VerticalPosition::Normal, ..mark.clone() };
+                    self.styles.props(&level, n, Height::Differs)
+                }
+                None => self.styles.props(mark, n, Height::Differs),
+            };
             if !of_mark.is_empty() {
                 write!(says, "<w:rPr>{of_mark}</w:rPr>").unwrap();
             }
@@ -520,8 +510,6 @@ impl Writer<'_> {
         if !says.is_empty() {
             write!(self.part.text, "<w:pPr>{says}</w:pPr>").unwrap();
         }
-        // LibreOffice raises all text of the paragraph that says nothing of it as the mark is.
-        let raised_mark = mark.is_some_and(|f| f.vertical != VerticalPosition::Normal);
         let mut offset = 0;
         for (i, run) in p.runs().iter().enumerate() {
             if run.len == 0 {
@@ -529,11 +517,8 @@ impl Writer<'_> {
             }
             let text = &p.text()[offset..offset + run.len];
             offset += run.len;
-            let height = match self.is_raised_by_name(p, i) {
-                true => Height::ByName,
-                false if raised_mark => Height::Said,
-                false => Height::Differs,
-            };
+            let by_name = self.is_raised_by_name(p, i);
+            let height = if by_name { Height::ByName } else { Height::Differs };
             let props = self.styles.props(&run.format, n, height);
             self.run(text, &run.format, &props, run.graphic.as_deref());
         }
@@ -612,57 +597,24 @@ impl Writer<'_> {
                     continue;
                 }
             };
-            begin(&mut self.part.text, &mut open);
+            // LibreOffice takes text in the run of a note's sign for the sign; Word gives each a run of its own.
+            let alone = matches!(c, special::FOOTNOTE | special::FOOTNOTE_NUMBER | special::GRAPHIC);
             flush(&mut self.part.text, &mut plain);
+            if alone && std::mem::take(&mut open) {
+                self.part.text.push_str("</w:r>");
+            }
+            begin(&mut self.part.text, &mut open);
             self.part.text.push_str(&sign);
+            if alone {
+                open = false;
+                self.part.text.push_str("</w:r>");
+            }
         }
         flush(&mut self.part.text, &mut plain);
         if open {
             self.part.text.push_str("</w:r>");
         }
     }
-}
-
-/// The paragraph whose headers and footers begin where the second page does, with none before it but on the first
-/// page: Word says of these that the first page is another, and they stay so when the text changes.
-fn from_second_page(doc: &Document, metrics: &dyn Metrics) -> Option<usize> {
-    let paragraphs = &doc.body.paragraphs;
-    let at = (1..paragraphs.len()).find(|&i| bands_of(&paragraphs[i]) != [const { Vec::new() }; 2])?;
-    let ([in_cells, _], [cells_of_first, of_first]) = (bands_of(&paragraphs[at]), bands_of(&paragraphs[0]));
-    let on_first = [cells_of_first, of_first].concat();
-    let one_of = |marker: char, pages: &[Pages]| {
-        let count = on_first.iter().filter(|c| **c == marker).count();
-        count == 0 || count == 1 && pages.get(1).copied().unwrap_or_default() == Pages::Both
-    };
-    if !in_cells.is_empty()
-        || paragraphs[0].table_before.is_some() && !on_first.is_empty()
-        || !one_of(special::HEADER, &doc.header_pages)
-        || !one_of(special::FOOTER, &doc.footer_pages)
-    {
-        return None;
-    }
-    let is_band = |c: char| matches!(c, special::HEADER | special::FOOTER);
-    let text = paragraphs[at].text();
-    let start = text.find(is_band)?;
-    let end = start + text[start..].find(|c| !is_band(c)).unwrap_or(text.len() - start);
-    if text[end..].contains(is_band) {
-        return None;
-    }
-    let mut without = doc.clone();
-    without.body.paragraphs[at].delete(start..end);
-    (crate::rtf_read::second_page(&without, metrics)? == Position::new(at, start)).then_some(at)
-}
-
-/// The markers of headers and footers in the table before a paragraph, and in its text. Word changes these between
-/// paragraphs, where a new section starts.
-fn bands_of(p: &Paragraph) -> [Vec<char>; 2] {
-    let bands = |c: &char| matches!(*c, special::HEADER | special::FOOTER);
-    let has = |marks: Marks| marks.headers + marks.footers > 0;
-    let cells = p.table_before.iter().filter(|_| has(p.table_marks())).flat_map(|t| &t.cells);
-    [
-        cells.flat_map(|c| c.story.markers()).filter(bands).collect(),
-        if has(p.marks()) { p.text().chars().filter(bands).collect() } else { Vec::new() },
-    ]
 }
 
 /// How far the Style menu raises and lowers text in this format, in points (L9).
@@ -710,12 +662,24 @@ fn paragraph_format(
         tabs.iter().for_each(|(_, tab)| out.push_str(tab));
         out.push_str("</w:tabs>");
     }
-    if own.spacing != under.spacing {
-        let (line, rule) = match f.line_spacing {
-            LineSpacing::Flexible(t) => (t.0, "atLeast"),
-            LineSpacing::Fixed(t) => (t.0, "exact"),
-        };
-        write!(out, "<w:spacing w:line=\"{line}\" w:lineRule=\"{rule}\"/>").unwrap();
+    let (room, under_room) = (own.room, under.room);
+    if own.spacing != under.spacing || (room.above, room.below) != (under_room.above, under_room.below) {
+        out.push_str("<w:spacing");
+        for (word, own, under) in
+            [("before", room.above, under_room.above), ("after", room.below, under_room.below)]
+        {
+            if own != under {
+                write!(out, " w:{word}=\"{}\"", own.0).unwrap();
+            }
+        }
+        if own.spacing != under.spacing {
+            let (line, rule) = match f.line_spacing {
+                LineSpacing::Flexible(t) => (t.0, "atLeast"),
+                LineSpacing::Fixed(t) => (t.0, "exact"),
+            };
+            write!(out, " w:line=\"{line}\" w:lineRule=\"{rule}\"").unwrap();
+        }
+        out.push_str("/>");
     }
     if (own.left, own.right, own.first) != (under.left, under.right, under.first) {
         out.push_str("<w:ind");
@@ -730,6 +694,13 @@ fn paragraph_format(
             write!(out, " w:{word}=\"{}\"", own.first.abs()).unwrap();
         }
         out.push_str("/>");
+    }
+    if room.none_between != under_room.none_between {
+        out.push_str(if room.none_between {
+            "<w:contextualSpacing/>"
+        } else {
+            "<w:contextualSpacing w:val=\"0\"/>"
+        });
     }
     if f.alignment != under.alignment {
         let word = match f.alignment {
@@ -750,7 +721,16 @@ struct Ruler {
     right: i32,
     alignment: Alignment,
     spacing: Option<LineSpacing>,
+    room: Room,
     tabs: Vec<(i32, TabKind)>,
+}
+
+/// The format of the last character that is written, which a header's marker is not.
+pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
+    let shows = |c: char| {
+        !matches!(c, special::HEADER | special::FOOTER) && (!c.is_control() || matches!(c, '\t' | '\n'))
+    };
+    p.text().rfind(shows).map(|at| p.format_after(at))
 }
 
 impl Ruler {
@@ -765,6 +745,11 @@ impl Ruler {
             right: within(f.right_margin - origin),
             alignment: f.alignment,
             spacing: Some(f.line_spacing),
+            room: Room {
+                above: f.room.above.clamp(Twips(0), Room::MOST),
+                below: f.room.below.clamp(Twips(0), Room::MOST),
+                ..f.room
+            },
             tabs,
         }
     }

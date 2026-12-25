@@ -1015,6 +1015,11 @@ impl Story {
         story
     }
 
+    /// Whether there is anything to it but empty lines.
+    pub(crate) fn shows(&self) -> bool {
+        self.paragraphs.iter().any(|p| !p.text().is_empty() || p.table_before.is_some())
+    }
+
     /// The markers the story holds, its tables' cells included.
     pub fn marks(&self) -> Marks {
         self.paragraphs.iter().map(Story::marks_with_table).sum()

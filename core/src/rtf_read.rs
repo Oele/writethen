@@ -4,6 +4,7 @@
 //! they go. Everything read is bounded by the file's own size, but for paragraphs, of which there
 //! are at most [`MOST_PARAGRAPHS`].
 
+mod bands;
 pub(crate) mod sheet;
 pub(crate) mod tables;
 mod tokens;
@@ -15,7 +16,7 @@ use std::sync::Arc;
 use crate::cluster;
 use crate::code_page;
 use crate::document::{
-    Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Position, Story, Table, special,
+    Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline, VerticalPosition,
@@ -26,6 +27,9 @@ use crate::mac_roman;
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
+pub(crate) use bands::from_second_page;
+#[cfg(test)]
+pub(crate) use bands::second_page;
 use sheet::Entry;
 use tables::{CellDef, Row, RowDef};
 use tokens::{Token, Tokens};
@@ -377,6 +381,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) ours: bool,
     /// Characters stay what they are, also those that Mac OS Roman lacks: a .docx has a text of today.
     pub(crate) literal: bool,
+    /// What is read is in a text box.
+    pub(crate) in_box: bool,
     pub(crate) default_font: i32,
     pub(crate) default_tab: i32,
     pub(crate) facing: bool,
@@ -406,7 +412,9 @@ pub(crate) struct Reader<'a> {
     /// How many bands apply from the start of the next text.
     waiting: Vec<bool>,
     later: Vec<Band>,
-    /// How many of those with text there was no second page for.
+    /// Those of sections that start where the one before ends, and their numbers.
+    flowing: Vec<(bool, usize)>,
+    /// How many of those with text there was no page for.
     pub(crate) lost_bands: usize,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
@@ -442,6 +450,7 @@ impl<'a> Reader<'a> {
             inherits: LIBRE_OFFICE.iter().any(|name| generator.starts_with(name)),
             ours: generator.starts_with(b"WriteThen"),
             literal: false,
+            in_box: false,
             default_font: 0,
             default_tab: 720,
             facing: false,
@@ -464,6 +473,7 @@ impl<'a> Reader<'a> {
             notes: Vec::new(),
             bands: Vec::new(),
             waiting: Vec::new(),
+            flowing: Vec::new(),
             later: Vec::new(),
             lost_bands: 0,
             reference: None,
@@ -958,9 +968,9 @@ impl<'a> Reader<'a> {
     /// before empty ones that hardly show.
     fn end_table(&mut self, mut paragraph: Paragraph) -> Paragraph {
         let rows = std::mem::take(&mut self.builder().rows);
-        if !self.in_body() && !self.ours {
-            // A table in a header or a note is text; in WriteThen's own files it is what the document
-            // had there (PA1 table-head).
+        if !self.in_body() && !self.ours && (!self.literal || self.in_box) {
+            // A table in a header or a note of RTF is text, as in WriteNow. In WriteThen's own files it is
+            // what the document had there (PA1 table-head), and in a .docx a table too, but in a text box.
             for mut p in rows.into_iter().flat_map(|r| r.cells).flat_map(|c| c.paragraphs) {
                 p.end_with_mark();
                 self.builder().done.push(Done { paragraph: p, keep: false, keep_next: false });
@@ -1194,7 +1204,7 @@ impl<'a> Reader<'a> {
             .map_or(("Geneva", false, false), |f| (&f.name, f.bold, f.italic))
     }
 
-    fn format(&mut self, chars: Chars) -> CharFormat {
+    pub(crate) fn format(&mut self, chars: Chars) -> CharFormat {
         if let Some(f) = self.formats.get(&chars) {
             return f.clone();
         }
@@ -1401,16 +1411,16 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn end_band(&mut self, footer: bool, pages: Pages, first: bool) {
         let mut story = self.end_story();
-        let empty = story.paragraphs.iter().all(|p| p.text().is_empty());
+        let empty = !story.shows();
         let same = |b: &Band| b.footer == footer;
         let nothing = empty && story.paragraphs.len() == 1 && !first && !self.ours;
         if nothing && !self.bands.iter().chain(&self.later).any(same) {
             return;
         }
-        // RT2 bands: empty lines keep the text from the paper's edge.
+        // RT2 bands: empty lines keep the text from the paper's edge. WriteThen's own files have them.
         let from_edge = if footer { self.section.footer } else { self.section.header };
         let count = usize::try_from(from_edge.clamp(0, 7200) / BLANK.0).unwrap_or(0);
-        if count > 0 && !empty {
+        if count > 0 && !empty && !self.ours {
             let blank = Paragraph::from_pieces(
                 [],
                 self.format(plain(self.default_font)),
@@ -1438,6 +1448,10 @@ impl<'a> Reader<'a> {
             _ => {
                 self.bands.push(band);
                 self.waiting.push(footer);
+                // RTF's are where WriteNow puts them (RT2 bands).
+                if self.literal && self.first_section.is_some() && self.section.starts != Break::Page {
+                    self.flowing.push((footer, self.bands.iter().filter(|b| b.footer == footer).count()));
+                }
             }
         }
     }
@@ -1946,12 +1960,22 @@ impl<'a> Reader<'a> {
             list.push(pages);
         }
         document.fit_sizes();
-        self.fit_bands(&mut document);
+        // All that there are count for the height, and so for what the pages have.
         let later = std::mem::take(&mut self.later);
+        let own = [document.headers.len(), document.footers.len()];
+        for band in &later {
+            let stories = if band.footer { &mut document.footers } else { &mut document.headers };
+            stories.push(band.story.clone());
+        }
+        self.fit_bands(&mut document);
+        document.headers.truncate(own[0]);
+        document.footers.truncate(own[1]);
+        self.lost_bands =
+            bands::to_next_page(&mut document, &std::mem::take(&mut self.flowing), self.metrics);
         if !later.is_empty() {
-            let with_text = later.iter().filter(|band| shows(&band.story)).count();
+            let with_text = later.iter().filter(|band| band.story.shows()).count();
             if !from_second_page(&mut document, later, self.metrics) {
-                self.lost_bands = with_text;
+                self.lost_bands += with_text;
             }
             self.fit_bands(&mut document);
         }
@@ -1999,45 +2023,6 @@ pub(crate) fn fit_band(
         stories[0].paragraphs.last_mut().expect("one of several").mark = None;
     }
     stories.iter().map(tall).max().unwrap_or_default()
-}
-
-/// Puts the headers and footers that a title page does not have where the second page starts. If there
-/// is none, there is no place for them, and it is false.
-pub(crate) fn from_second_page(document: &mut Document, bands: Vec<Band>, metrics: &dyn Metrics) -> bool {
-    let Some(at) = second_page(document, metrics) else { return false };
-    let marks = document.body.marks_before(at.paragraph, None)
-        + document.body.paragraphs[at.paragraph].marks_to(at.offset);
-    let mut attached = crate::document::Attached::default();
-    let mut markers = String::new();
-    for Band { footer, pages, story } in bands {
-        let list = if footer { &mut attached.footers } else { &mut attached.headers };
-        list.push((story, pages));
-        markers.push(if footer { special::FOOTER } else { special::HEADER });
-    }
-    let format = document.body.paragraphs[at.paragraph].format_after(at.offset).clone();
-    let format = CharFormat { vertical: VerticalPosition::Normal, ..format };
-    document.body.insert(at, &markers, &format);
-    document.attach(marks, attached);
-    true
-}
-
-/// Where a marker brings in a header from the second page on, if there is one.
-pub(crate) fn second_page(document: &Document, metrics: &dyn Metrics) -> Option<Position> {
-    let pages = crate::print::print(document, metrics);
-    let body = pages.get(1)?.lines.iter().filter(|l| l.part == crate::print::Part::Body);
-    let mut at = body.map(|l| Position::new(l.paragraph, l.range.start)).min()?;
-    // Only after a space can a line end before a marker, and not if a tab follows: elsewhere it would stay on
-    // the line before, and is put after the page's first character.
-    let text = document.body.paragraphs[at.paragraph].text();
-    let (before, after) = text.split_at(at.offset);
-    if !before.is_empty() && (!before.ends_with(' ') || after.starts_with('\t')) {
-        at.offset = crate::cluster::end(text, at.offset);
-    }
-    Some(at)
-}
-
-fn shows(story: &Story) -> bool {
-    story.paragraphs.iter().any(|p| !p.text().is_empty())
 }
 
 /// What a document has for a field with this instruction, if it is one that is kept up to date.

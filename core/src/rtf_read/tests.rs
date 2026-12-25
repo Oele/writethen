@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::document::{CellRect, Table};
+use crate::document::{CellRect, Position, Table};
 use crate::graphic::Graphic;
 use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
 use crate::style::{StyleKind, StyleSheet};
@@ -562,11 +562,12 @@ fn nothing_too_deep_or_too_much() {
 /// - leaders other than those of today's programs, and one of a tab that ends at the indent or at no stop;
 ///   the tabs of a paragraph that go to one stop have the same;
 /// - a second tab stop at one place;
+/// - the room around a table, which its neighbours get;
 /// - the header and the footer that apply before any marker: they come back with one.
 ///
 /// Styles that every document has are left out if the document read from the RTF has got them only so:
 /// `styles` are the numbers to describe.
-fn said(doc: &Document, styles: &[u8], metrics: &dyn Metrics) -> Vec<String> {
+pub(crate) fn said(doc: &Document, styles: &[u8], metrics: &dyn Metrics) -> Vec<String> {
     let mut out = Vec::new();
     let paper = &doc.paper;
     out.push(format!(
@@ -595,7 +596,7 @@ fn said(doc: &Document, styles: &[u8], metrics: &dyn Metrics) -> Vec<String> {
             number(s.based_on),
             if s.next == n { 0 } else { number(s.next) },
             chars(&kept, &number),
-            s.para.as_ref().map(ruler),
+            s.para.as_ref().map(|para| ruler(para, para.room)),
         ));
         if s.kind == StyleKind::Character {
             out.push(format!("  sets {:?}", style::affects::CHAR_BOXES.map(sets)));
@@ -635,13 +636,18 @@ fn chars(f: &CharFormat, number: &impl Fn(u8) -> usize) -> String {
     format!("{font} {} {underline:?} {looks:?} {color:?} {:?} {}", f.size, f.vertical, number(f.style))
 }
 
-fn ruler(p: &ParaFormat) -> String {
+fn ruler(p: &ParaFormat, room: Room) -> String {
     let mut tabs = p.tabs.clone();
     tabs.dedup_by_key(|t| t.position);
     let tabs: Vec<String> = tabs.iter().map(|t| format!("{}{:?}", t.position.0, t.kind)).collect();
     format!(
-        "{} {} {} {:?} {:?} {tabs:?}",
-        p.left_margin.0, p.first_line.0, p.right_margin.0, p.alignment, p.line_spacing
+        "{} {} {} {:?} {:?} {tabs:?} {:?}",
+        p.left_margin.0,
+        p.first_line.0,
+        p.right_margin.0,
+        p.alignment,
+        p.line_spacing,
+        (room.above.0, room.below.0, room.none_between)
     )
 }
 
@@ -654,7 +660,7 @@ fn story(
     out: &mut Vec<String>,
 ) {
     let band = |c: char| matches!(c, special::HEADER | special::FOOTER);
-    for p in &s.paragraphs {
+    for (i, p) in s.paragraphs.iter().enumerate() {
         if let Some(t) = &p.table_before {
             let in_cells: String =
                 t.cells.iter().flat_map(|c| c.story.markers()).filter(|c| band(*c)).collect();
@@ -704,7 +710,7 @@ fn story(
             "{:?} {keep} {} {} {markers:?} {runs:?} {mark:?} {ends:?} {leaders:?}",
             p.break_before,
             number(n),
-            ruler(&p.format)
+            ruler(&p.format, crate::rtf::room_beside_tables(s, i))
         ));
     }
 }

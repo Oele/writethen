@@ -292,8 +292,6 @@ impl Says {
 pub(super) enum Height {
     /// As everything else, where it differs from its styles.
     Differs,
-    /// In any case.
-    Said,
     /// As Word's own superscript and subscript.
     ByName,
 }
@@ -428,7 +426,6 @@ impl Styles {
         let mut says = Says::all(f).beside(&known);
         match height {
             Height::Differs => {}
-            Height::Said => says.vertical = Some(f.vertical),
             // Not raised twice where its style raises it too.
             Height::ByName => {
                 let level = Some(VerticalPosition::Normal);

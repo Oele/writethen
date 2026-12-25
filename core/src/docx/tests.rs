@@ -1,4 +1,5 @@
 use super::*;
+use crate::document::{Pages, Position};
 use crate::docx_read::read;
 use crate::format::Rgb;
 use crate::rtf_read::tests::Even;
@@ -75,6 +76,80 @@ fn looks() {
     assert_eq!(of(small), "<w:position w:val=\"6\"/><w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>");
 }
 
+/// The end of a paragraph is raised as its last text by name: LibreOffice raises all of the paragraph if it says
+/// by how much. It comes back as it was.
+#[test]
+fn raised_ends() {
+    let mut doc = Document::from_text("ab\nc", false);
+    let raised =
+        |f: &CharFormat| CharFormat { vertical: VerticalPosition::Superscript(6), size: 9, ..f.clone() };
+    doc.body.paragraphs[0].change_format(1..2, raised);
+    doc.body.paragraphs[0].mark = None;
+    let mark = |doc: &Document| {
+        let body = part(doc, "word/document.xml");
+        between(&body, "<w:pPr><w:rPr>", "</w:rPr></w:pPr>").to_owned()
+    };
+    assert_eq!(mark(&doc), "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/><w:vertAlign w:val=\"superscript\"/>");
+    assert!(!part(&doc, "word/document.xml").contains("<w:position w:val=\"0\"/>"));
+    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let [back, own] = [&back, &doc].map(|doc| &doc.body.paragraphs[0]);
+    assert_eq!((back.runs(), back.format_after(2)), (own.runs(), own.format_after(2)));
+    // If it is raised otherwise than the text, it is not raised.
+    let format = raised(doc.body.paragraphs[0].format_at(0));
+    doc.body.paragraphs[0]
+        .change_format(1..2, |f| CharFormat { vertical: VerticalPosition::Normal, ..f.clone() });
+    doc.body.paragraphs[0].mark = Some(format);
+    assert_eq!(mark(&doc), "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/>");
+}
+
+/// Headers start at the top of the paper, and footers at the top of their room, though Word has these end so
+/// far above the paper's end.
+#[test]
+fn places_of_bands() {
+    let mut doc = with_header(2, Position::new(0, 0), "top");
+    (doc.footers, doc.footer_pages) = (vec![doc.headers[1].clone()], vec![Pages::Both]);
+    let footer = |doc: &Document| {
+        let body = part(doc, "word/document.xml");
+        assert_eq!(between(&body, "w:header=\"", "\""), "0");
+        between(&body, "w:footer=\"", "\"").parse::<i32>().unwrap()
+    };
+    let lines = doc.footers[0].paragraphs.len() as i32;
+    let left = doc.paper.footer.0 - lines * 320;
+    assert_eq!(footer(&doc), left);
+    doc.footers[0].paragraphs.pop();
+    assert_eq!(footer(&doc), left + 320);
+    // A footer that is higher than its room ends with the paper.
+    let line = doc.footers[0].paragraphs[0].clone();
+    doc.footers[0].paragraphs.extend(vec![line; 9]);
+    assert_eq!(footer(&doc), 0);
+}
+
+/// The room around a paragraph is said where it is another than its style's, and nowhere if there is none.
+#[test]
+fn rooms() {
+    let mut doc = Document::from_text("a\nb\nc", false);
+    assert!(!part(&doc, "word/document.xml").contains("w:spacing"));
+    assert!(!part(&doc, "word/styles.xml").contains("w:after"));
+    let room = |above, below, none_between| Room { above: Twips(above), below: Twips(below), none_between };
+    let body = doc.styles.get_mut(style::BODY).unwrap();
+    body.para.as_mut().unwrap().room = room(0, 160, true);
+    for (p, room) in
+        doc.body.paragraphs.iter_mut().zip([room(0, 160, true), room(120, 160, true), room(0, 0, false)])
+    {
+        p.format.room = room;
+    }
+    let styles = part(&doc, "word/styles.xml");
+    assert!(styles.contains(" w:after=\"160\"") && styles.contains("<w:contextualSpacing/>"), "{styles}");
+    let body = part(&doc, "word/document.xml");
+    let says = [
+        "<w:p><w:r>",
+        "<w:spacing w:before=\"120\"/>",
+        "<w:spacing w:after=\"0\"/><w:contextualSpacing w:val=\"0\"/>",
+    ];
+    let at = says.map(|says| body.find(says).unwrap_or_else(|| panic!("{says} in {body}")));
+    assert!(at.is_sorted());
+}
+
 /// A heading is Word's own, under whatever name, and comes back with the name it had here.
 #[test]
 fn headings() {
@@ -137,17 +212,20 @@ fn headers_and_sections() {
     assert!(part(&doc, "word/_rels/document.xml.rels").contains("/header\" Target=\"header2.xml\"/>"));
     assert!(part(&doc, "word/header2.xml").contains("<w:pStyle w:val=\"Header\"/>"));
     assert!(part(&doc, "[Content_Types].xml").contains("PartName=\"/word/header2.xml\""));
-    // In the midst: the section before ends with the paragraph before.
-    let mut doc = with_header(3, Position::new(2, 0), "top");
+    // Wherever the marker is on the first page, all of that shows it.
+    assert_eq!(part(&with_header(2, Position::new(1, 3), "top"), "word/document.xml"), body);
+    // On a later one the section starts with the paragraph at the page's top, after the one before has ended.
+    let plain = Document::from_text(&vec!["alpha bravo"; 200].join("\n"), false);
+    let top = crate::print::starts(&plain, &Even).tops[2].unwrap().paragraph;
+    let mut doc = with_header(200, Position::new(top + 4, 3), "top");
     let body = part(&doc, "word/document.xml");
-    let sections: Vec<&str> = body.split("<w:sectPr>").skip(1).collect();
-    assert!(sections[0].starts_with("<w:pgSz") && sections[0].contains("</w:sectPr></w:pPr>"), "{body}");
+    let sections: Vec<&str> = body.split("<w:sectPr>").collect();
+    assert_eq!((sections.len(), sections[0].matches("<w:p>").count()), (3, top));
+    assert!(sections[1].starts_with("<w:pgSz") && sections[1].contains("</w:sectPr></w:pPr>"), "{body}");
     assert!(
-        sections[1].contains("w:headerReference") && sections[1].contains("<w:type w:val=\"continuous\"/>")
+        sections[2].contains("w:headerReference") && sections[2].contains("<w:type w:val=\"continuous\"/>")
     );
-    // On the third page; on the second it is the title page's.
-    doc.body.paragraphs[1].break_before = Break::Page;
-    doc.body.paragraphs[2].break_before = Break::Page;
+    doc.body.paragraphs[top].break_before = Break::Page;
     assert!(part(&doc, "word/document.xml").contains("<w:type w:val=\"nextPage\"/>"));
     // For the even pages only.
     let mut doc = with_header(2, Position::new(0, 0), "top");
@@ -160,7 +238,8 @@ fn headers_and_sections() {
 #[test]
 fn a_title_page() {
     let plain = Document::from_text(&vec!["alpha bravo"; 150].join("\n"), false);
-    let at = crate::rtf_read::second_page(&plain, &Even).unwrap();
+    let top = crate::rtf_read::second_page(&plain, &Even).unwrap();
+    let at = Position::new(top.paragraph, top.offset);
     let doc = with_header(150, at, "top");
     let body = part(&doc, "word/document.xml");
     assert_eq!((body.matches("<w:sectPr>").count(), body.matches("<w:titlePg/>").count()), (1, 1));
@@ -180,9 +259,9 @@ fn a_title_page() {
     let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
     assert_eq!(back.body.paragraphs[0].markers(), [special::HEADER]);
     assert_eq!(back.body.paragraphs[at.paragraph].markers(), [special::FOOTER]);
-    // One a line further down is a section's.
+    // From the page on that the marker is on, so also one a line further down.
     let doc = with_header(150, Position::new(at.paragraph + 1, 0), "top");
-    assert!(!part(&doc, "word/document.xml").contains("titlePg"));
+    assert!(part(&doc, "word/document.xml").contains("titlePg"));
 }
 
 #[test]

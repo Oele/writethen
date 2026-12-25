@@ -568,8 +568,8 @@ fn one_picture(out: &mut String, graphic: &Graphic, form: &str, size: [i64; 2], 
     out.push('}');
 }
 
-/// A paragraph's room with that of the tables next to it, which have none in RTF.
-fn room_beside_tables(story: &Story, i: usize) -> Room {
+/// A paragraph's room with that of the tables next to it, which have none in RTF and in Word.
+pub(crate) fn room_beside_tables(story: &Story, i: usize) -> Room {
     let table = |i: usize| story.paragraphs.get(i)?.table_before.as_deref().map(|t| t.ruler.room);
     let mut room = story.paragraphs[i].format.room;
     room.above = room.above.max(table(i).map_or(Twips(0), |t| t.below));

@@ -365,6 +365,13 @@ pub fn note_heights(doc: &Document, metrics: &dyn Metrics) -> Vec<Vec<f64>> {
     (0..doc.footnotes.len()).map(|i| StoryLines::note(i, doc, metrics).heights()).collect()
 }
 
+/// How high the text of a header or a footer is.
+pub(crate) fn band_height(doc: &Document, story: &Story, metrics: &dyn Metrics) -> f64 {
+    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let first = usize::from(doc.numbering.first_page);
+    StoryLines::band(story, first, doc, metrics).heights().iter().sum()
+}
+
 /// A header's, footer's or note's lines and tables (PA1 table-head, table-note), one below the other.
 pub(crate) struct StoryLines<'a> {
     story: &'a Story,
@@ -468,6 +475,8 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
     let bands = bands_of(doc, &body, &windows);
     let height = doc.paper.height.as_points();
     let column_width = doc.paper.column_width().as_points();
+    // A note that goes over many pages is laid out once.
+    let mut latest: Option<(usize, StoryLines)> = None;
     (0..bands.len())
         .map(|k| {
             let mut placed = Placed::default();
@@ -511,7 +520,9 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                 if let Some(mut y) = window.notes_top {
                     let mut line = window.lines.len();
                     for (k, part) in window.notes.iter().enumerate() {
-                        let story = StoryLines::note(part.note, doc, metrics);
+                        let known = latest.take().filter(|(note, _)| *note == part.note);
+                        let story = known
+                            .map_or_else(|| StoryLines::note(part.note, doc, metrics), |(_, story)| story);
                         for n in part.lines.clone() {
                             let top = y + window.spread_before(line);
                             if k == 0 && n == part.lines.start {
@@ -521,6 +532,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                             y += story.height(n);
                             line += 1;
                         }
+                        latest = Some((part.note, story));
                     }
                 }
             }
@@ -557,6 +569,15 @@ pub(crate) fn bands(doc: &Document, metrics: &dyn Metrics) -> Vec<[usize; 2]> {
 }
 
 fn bands_of(doc: &Document, body: &[Item], windows: &[Page]) -> Vec<[usize; 2]> {
+    let [header_from, footer_from] = markers_of(doc, body, windows);
+    let count = windows.last().map_or(0, |w| w.page + 1);
+    (0..count)
+        .map(|k| [in_force(doc, &header_from, false, k), in_force(doc, &footer_from, true, k)])
+        .collect()
+}
+
+/// The pages (from 0) that the markers of headers and of footers are on, each with the number of its story.
+fn markers_of(doc: &Document, body: &[Item], windows: &[Page]) -> [Vec<(usize, usize)>; 2] {
     let page_of = |line: usize| windows.iter().find(|w| w.lines.contains(&line)).map_or(0, |w| w.page);
     let (mut header_from, mut footer_from) = (Vec::new(), Vec::new());
     for (n, item) in body.iter().enumerate() {
@@ -578,10 +599,47 @@ fn bands_of(doc: &Document, body: &[Item], windows: &[Page]) -> Vec<[usize; 2]> 
             }
         }
     }
+    [header_from, footer_from]
+}
+
+/// Where headers and footers begin, and what is at the top of each page.
+pub(crate) struct Starts {
+    /// The page (from 0) of each marker, whether it is a footer's, and the number of its story; in the order of the
+    /// pages.
+    pub bands: Vec<(usize, (bool, usize))>,
+    /// What is at the top of each page, if it has any main text.
+    pub tops: Vec<Option<Top>>,
+}
+
+/// The first line of a page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Top {
+    pub paragraph: usize,
+    /// Whether it is the paragraph's text and not the table before it.
+    pub after_table: bool,
+    /// Where in the text the line begins.
+    pub offset: usize,
+}
+
+pub(crate) fn starts(doc: &Document, metrics: &dyn Metrics) -> Starts {
+    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let Column { lines, body, notes } = column(doc, metrics);
+    let windows = paginate(&lines, &notes, &PageFrame::of(&doc.paper));
+    let [headers, footers] = markers_of(doc, &body, &windows);
+    let of =
+        |footer: bool, from: Vec<(usize, usize)>| from.into_iter().map(move |(page, n)| (page, (footer, n)));
+    let mut bands: Vec<_> = of(false, headers).chain(of(true, footers)).collect();
+    bands.sort_by_key(|(page, _)| *page);
     let count = windows.last().map_or(0, |w| w.page + 1);
-    (0..count)
-        .map(|k| [in_force(doc, &header_from, false, k), in_force(doc, &footer_from, true, k)])
-        .collect()
+    let mut tops = vec![None; count];
+    for window in &windows {
+        let first = window.lines.clone().next().map(|n| match &body[n] {
+            Item::Line(p, line) => Top { paragraph: *p, after_table: true, offset: line.range.start },
+            Item::Table(p) => Top { paragraph: *p, after_table: false, offset: 0 },
+        });
+        tops[window.page] = tops[window.page].or(first);
+    }
+    Starts { bands, tops }
 }
 
 /// A line of the main text on the page with that number, if it shows it: the page is only known once the
