@@ -946,6 +946,8 @@ impl Test {
         self.press(&["Escape"]).await;
         self.file_dialog(None).await;
         self.front(&second).await;
+        self.raised(&second).await;
+        self.wide_page(&second).await;
         self.paragraph_space(&second).await;
         self.ruler_and_table(&second).await;
         self.press(&["ctrl+w"]).await;
@@ -953,6 +955,52 @@ impl Test {
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
+    }
+
+    /// The keys of Superscript and Subscript, which also put the text back on the line, and those that leave the field
+    /// for the line spacing.
+    async fn raised(&self, window: &Window) {
+        let height =
+            "((up) => Math.abs(up) > 1 ? Math.sign(up) : up)(writethen.session.json('format_json').vertical)";
+        self.press(&["ctrl+a"]).await;
+        for (key, up) in [
+            ("ctrl+l", -1),
+            ("ctrl+l", 0),
+            ("ctrl+period", 1),
+            ("ctrl+l", -1),
+            ("ctrl+period", 1),
+            ("ctrl+period", 0),
+        ] {
+            self.press(&[key]).await;
+            self.page(window, &format!("{key} makes the height"), height, json!(up)).await;
+        }
+        let spacing = "[writethen.session.json('format_json').ruler.spacing, document.activeElement.id]";
+        for (typed, key, wanted) in [("30", "Return", 30), ("40", "Escape", 30), ("16", "Return", 16)] {
+            self.click(window, "the line spacing", "document.querySelector('#ruler input')").await;
+            self.press(&["ctrl+a"]).await;
+            self.write(typed).await;
+            self.press(&[key]).await;
+            let what = format!("{key} after {typed} goes back to the text");
+            self.page(window, &what, spacing, json!([wanted, "keys"])).await;
+        }
+    }
+
+    /// On a page that is wider than the window a new line begins in sight.
+    async fn wide_page(&self, window: &Window) {
+        self.press(&["ctrl+0", "ctrl+equal", "ctrl+equal", "ctrl+equal", "ctrl+equal", "ctrl+equal"]).await;
+        self.page(window, "four times as large", "writethen.pages.zoom", json!(4)).await;
+        // How far the desk is scrolled, or null while the line's start is beside it.
+        let start = "((desk, { left }) => writethen.pages.toScreen(left, 0)[0] < desk.getBoundingClientRect().left ? null : desk.scrollLeft)
+            (document.getElementById('desk'), writethen.session.json('format_json').ruler)";
+        self.press(&["ctrl+a"]).await;
+        self.write("The quick brown fox jumps over the lazy dog, and the dog").await;
+        self.page(window, "the end of a long line shows, and not its start", start, json!(null)).await;
+        self.picture("wide-page").await;
+        self.press(&["Return"]).await;
+        self.page(window, "the next line's start does", start, json!(0)).await;
+        self.write("Two").await;
+        self.page(window, "and the page stays there", start, json!(0)).await;
+        self.press(&["ctrl+0"]).await;
     }
 
     /// Format ▸ Space Between Paragraphs…, by the keys once it is there.
