@@ -28,7 +28,7 @@ extension SelfTest {
             ], "the menu bar: \(titles())")
         expect(listed() == before && NSApp.windowsMenu?.title == "Venster", "the Window menu lists the window as before: \(listed()), \(before)")
         menusSpeak()
-        wordsInDutch(controller)
+        wordsInDutch()
         guideSpeaks()
         for look in ["modern", "classic"] {
             Look.isClassic = look == "classic"
@@ -61,27 +61,12 @@ extension SelfTest {
         }
     }
 
-    /// The language that spelling is checked in: WriteThen's own, and another once that is chosen in the preferences.
-    private func wordsInDutch(_ controller: DocumentWindowController) {
+    /// The language that spelling is checked in: WriteThen's own, until another is chosen in Check Spelling.
+    private func wordsInDutch() {
         let kept = WordLists.chosen
         defer { WordLists.chosen = kept }
         WordLists.chosen = nil
         expect(WordLists.checked == ["nl", "en"], "the Dutch words go first: \(WordLists.checked)")
-        for (name, code) in [("Automatisch", nil), ("English", "en"), ("Nederlands", "nl"), ("Automatisch", nil)] {
-            choose("File", "WriteThen Preferences…", in: controller)
-            wait()
-            guard let window = controller.window, let sheet = window.attachedSheet, let content = sheet.contentView,
-                let popUp = popUps(in: content).first(where: { $0.itemTitles == ["Automatisch", "English", "Nederlands"] })
-            else { return expect(false, "a pop-up in the preferences") }
-            popUp.selectItem(withTitle: name)
-            window.endSheet(sheet, returnCode: NSApplication.ModalResponse(1))
-            wait()
-            expect(WordLists.chosen == code, "\(name) in the preferences: \(WordLists.chosen ?? "not chosen")")
-        }
-    }
-
-    private func popUps(in view: NSView) -> [NSPopUpButton] {
-        (view as? NSPopUpButton).map { [$0] } ?? view.subviews.flatMap(popUps)
     }
 
     private func sheets(_ controller: DocumentWindowController, _ look: String) {

@@ -24,8 +24,8 @@ const keptOwn = async () => (host ? JSON.parse(await host.kept(OWN)) : keeping(a
 /** Fills the panel; `current` gives the document's session, or null once the core has stopped, `act` runs one of the core's
     commands and shows the result, `textOf` reads a file's bytes as text. Returns `open`, which shows it, `ready`,
     which gives a new session the words and closes the panel, `learned`, which gives a session those that are kept,
-    `fetchWords`, which gets the words before anybody asks for them, `checkIn`, which takes another language or "" for
-    whatever each paragraph is in, and `follow`, which looks whether that was changed elsewhere. */
+    `fetchWords`, which gets the words before anybody asks for them, and `follow`, which looks whether the languages were
+    changed elsewhere. */
 export function buildSpelling(panel, Session, current, act, textOf, focusText, mac) {
   const lists = new Map(); // the words of each language that was needed, {text, words}, those of `own` among them
   const failed = new Set(); // the languages of which they could not be had
@@ -149,7 +149,7 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
       for (const what of [6, 0]) s.call("spelling", what);
     });
   };
-  /** Checks in another language, from now on. */
+  /** Checks in another language from now on, or with "" in the one that each paragraph is in. */
   const checkIn = async (code) => {
     const before = choose(code);
     failed.clear();
@@ -230,5 +230,5 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     await getWords(!!unasked, unasked);
     if (lists.size > before && !panel.hidden && !waiting) lookAgain();
   };
-  return { open, ready, learned, fetchWords, checkIn, follow };
+  return { open, ready, learned, fetchWords, follow };
 }

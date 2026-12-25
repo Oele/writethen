@@ -1086,13 +1086,12 @@ const commands = {
   },
   preferences: () => preferencesDialog(preferences()).then((chosen) => {
     if (!chosen) return;
-    const { language, spelling: checked, ...others } = chosen;
+    const { language, ...others } = chosen;
     keepPreferences(others);
     keepLanguage(language);
     inLanguage();
     act(applyPreferences);
-    if (checked !== null) spelling.checkIn(checked);
-    else spelling.follow();
+    spelling.follow();
   }),
   look: lookLike,
   looks: chooseLook,

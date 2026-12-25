@@ -247,33 +247,30 @@ pageTest("while the words are fetched the panel waits, and can be shut", async (
   assert.deepEqual(files.filter((name) => name === "dutch.txt"), ["dutch.txt"]);
 }, { worker: "block" });
 
-pageTest("the language to check in is in the preferences too; until it is chosen the page's own goes first", async (tab) => {
+pageTest("until a language to check in is chosen the page's own goes first", async (tab) => {
   const { page } = tab;
-  const prefer = async (menu, item, field, name) => {
+  const speak = async (menu, item, field, name) => {
     await tab.menu(menu, item);
-    const before = await tab.field(/^Spelling/).inputValue();
-    if (field) await tab.field(field).selectOption({ label: name });
+    await tab.field(field).selectOption({ label: name });
     await tab.answer("OK");
-    return before;
   };
   const word = () => page.locator("#spelling .guesses button:disabled").allTextContents();
   await tab.type("het fiets");
   await tab.press("⌘e");
   await stopsAt(tab, "het");
   // With the panel open it shows at once. By two words nothing tells what the paragraph is in.
-  assert.equal(await prefer("File", "WriteThen Preferences…", "Language", "Nederlands"), "");
+  await speak("File", "WriteThen Preferences…", "Language", "Nederlands");
   await becomes("the word in Dutch", word, ["het"]);
   await becomes("the pop-up", () => languages(tab).locator("option:checked").textContent(), "Automatisch");
-  assert.equal(await prefer("Bestand", "Voorkeuren voor WriteThen…", /^Spelling/, "English"), "");
-  await becomes("English for the words alone", () => languages(tab).inputValue(), "en");
+  await languages(tab).selectOption("en");
   await becomes("the word in English", async () => (await shown(tab))[0], "het");
   await page.locator("#spelling .close").click();
   await tab.reload();
-  assert.equal(await prefer("Bestand", "Voorkeuren voor WriteThen…", "Taal", "English"), "en");
-  assert.equal(await prefer("File", "WriteThen Preferences…", /^Spelling/, "Nederlands"), "en");
+  await speak("Bestand", "Voorkeuren voor WriteThen…", "Taal", "English");
   await tab.type("een fietz");
   await tab.press("⌘e");
-  await becomes("kept", () => languages(tab).inputValue(), "nl");
+  await becomes("kept", () => languages(tab).inputValue(), "en");
+  await languages(tab).selectOption("nl");
   await stopsAt(tab, "fietz");
 });
 
