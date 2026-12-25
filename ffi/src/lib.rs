@@ -1428,7 +1428,10 @@ pub unsafe extern "C" fn wt_color(session: *mut WtSession, red: u16, green: u16,
 }
 
 fn into_c(s: String) -> *mut c_char {
-    CString::new(s.replace('\0', "")).unwrap_or_default().into_raw()
+    // All pages for printing are long: they stay where they are.
+    let mut bytes = s.into_bytes();
+    bytes.retain(|&byte| byte != 0);
+    CString::new(bytes).unwrap_or_default().into_raw()
 }
 
 /// Edit ▸ Clear: deletes the selection, or empties the chosen cells.
@@ -3124,35 +3127,34 @@ pub unsafe extern "C" fn wt_print_json(session: *mut WtSession) -> *mut c_char {
     // Date and time fields print the time of printing (P16).
     let (date, time) = (s.clock.date_text(s.language), s.clock.time_text(s.language));
     let metrics = printing(s.metrics(), &date, &time);
-    let pages: Vec<String> = print::print(&doc, &metrics)
-        .iter()
-        .map(|page| {
-            let lines: Vec<String> = page
-                .lines
-                .iter()
-                .map(|l| {
-                    let pieces = print::pieces(&doc, page, l, &metrics);
-                    line_json(l.top, l.height, l.baseline, &pieces, pictures)
-                })
-                .collect();
-            let rules: Vec<String> = page.rules.iter().map(rect_json).collect();
-            let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
-            format!(
-                r#"{{"number":{},"rules":[{}],"lines":[{}],"boxes":[{}]}}"#,
-                page.number,
-                rules.join(","),
-                lines.join(","),
-                boxes.join(",")
-            )
-        })
-        .collect();
-    into_c(format!(
-        r#"{{"paper":[{},{}],"scale":{},"pages":[{}]}}"#,
+    let mut out = format!(
+        r#"{{"paper":[{},{}],"scale":{},"pages":["#,
         doc.paper.full_width().as_points(),
         doc.paper.height.as_points(),
         doc.paper.scale,
-        pages.join(",")
-    ))
+    );
+    // One after the other into the same text: of a book it is tens of megabytes.
+    for (k, page) in print::print(&doc, &metrics).into_iter().enumerate() {
+        let lines: Vec<String> = page
+            .lines
+            .iter()
+            .map(|l| {
+                let pieces = print::pieces(&doc, &page, l, &metrics);
+                line_json(l.top, l.height, l.baseline, &pieces, pictures)
+            })
+            .collect();
+        let rules: Vec<String> = page.rules.iter().map(rect_json).collect();
+        let boxes: Vec<String> = page.boxes.iter().map(cell_box_json).collect();
+        out += if k == 0 { "" } else { "," };
+        out += &format!(
+            r#"{{"number":{},"rules":[{}],"lines":[{}],"boxes":[{}]}}"#,
+            page.number,
+            rules.join(","),
+            lines.join(","),
+            boxes.join(",")
+        );
+    }
+    into_c(out + "]}")
 }
 
 fn view_json(

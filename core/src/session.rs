@@ -1132,11 +1132,11 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let first = self.selected_text().into_iter().find_map(|(part, selection)| {
-            let story = self.story_of(part);
-            let place = Place { story, paragraphs: 0..story.paragraphs.len() };
-            let first = spelling::words(&place)
-                .into_iter()
-                .find(|(start, end, _)| *end > selection.start() && *start < selection.end());
+            let (from, to) = (selection.start(), selection.end());
+            let mut paragraphs = from.paragraph..=to.paragraph;
+            let first = paragraphs.find_map(|p| {
+                self.words_in(part, p).into_iter().find(|(start, end, _)| *end > from && *start < to)
+            });
             first.map(|(start, end, word)| (part, start, end, word))
         });
         let right = first
@@ -1177,6 +1177,9 @@ impl<M: Metrics> Session<M> {
         let mut wrong_in = |k: usize, near: &dyn Fn(Position) -> bool| {
             let (part, mut paragraphs) = places[k].clone();
             paragraphs.find_map(|p| {
+                if ![0, usize::MAX].iter().any(|&offset| near(Position::new(p, offset))) {
+                    return None;
+                }
                 let words = self.words_in(part, p);
                 if !words.iter().any(|(_, end, _)| near(*end)) {
                     return None;
