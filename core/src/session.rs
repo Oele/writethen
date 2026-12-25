@@ -4561,12 +4561,7 @@ impl<M: Metrics> Session<M> {
             self.story.paragraphs[at.paragraph].hold(at.offset, &held);
         }
         self.story.paragraphs[after.paragraph].hold(after.offset, &text);
-        let mut note = Story::default();
-        let number =
-            CharFormat { size: 9, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() };
-        note.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
-        let typed = CharFormat { size: 10, ..CharFormat::default() };
-        note.paragraphs[0].hold(special::FOOTNOTE_NUMBER.len_utf8(), &typed);
+        let (note, typed) = self.new_note(index);
         self.rest.footnotes.insert(index, note);
         self.main_selection = Selection::caret(after);
         self.main_part = self.target;
@@ -4577,6 +4572,34 @@ impl<M: Metrics> Session<M> {
         self.typing = Some(typed);
         self.show_from_quarter();
         self.end_step();
+    }
+
+    /// A new note with its number, and the format that is typed in behind it: WriteNow's own (V3, F3). In today's
+    /// habits it has the ruler, the font and the size of the note before it, or else of the one after it.
+    fn new_note(&self, index: usize) -> (Story, CharFormat) {
+        let mut number =
+            CharFormat { size: 9, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() };
+        let mut typed = CharFormat { size: 10, ..CharFormat::default() };
+        let mut note = Story::default();
+        let behind = special::FOOTNOTE_NUMBER.len_utf8();
+        let beside = index.checked_sub(1).unwrap_or(index);
+        if let Some(beside) = self.rest.footnotes.get(beside).filter(|_| self.habits == Habits::Today) {
+            let first = &beside.paragraphs[0];
+            note.paragraphs[0].format = first.format.clone();
+            let mut text = 0;
+            if first.text().starts_with(special::FOOTNOTE_NUMBER) {
+                (number, text) = (first.format_at(0).clone(), behind);
+            }
+            let CharFormat { font, size, .. } = if text < first.text().len() {
+                first.format_after(text).clone()
+            } else {
+                first.format_typed_at(text)
+            };
+            typed = CharFormat { font, size, ..typed };
+        }
+        note.paragraphs[0].insert(0, &special::FOOTNOTE_NUMBER.to_string(), &number);
+        note.paragraphs[0].hold(behind, &typed);
+        (note, typed)
     }
 
     /// Format ▸ Insert New Header (⇧⌘H) or Insert New Footer (⇧⌘F): a marker at the insertion

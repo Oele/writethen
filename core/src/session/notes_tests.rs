@@ -35,6 +35,37 @@ fn texts(stories: &[Story]) -> Vec<String> {
     stories.iter().map(|s| s.text().replace(special::FOOTNOTE_NUMBER, "")).collect()
 }
 
+/// A new note looks as the one before it in today's habits, and in WriteNow's as every other.
+#[test]
+fn a_new_note_looks_as_the_others() {
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let mut s = two_notes();
+        s.set_habits(habits);
+        // As a chapter from another program has them.
+        for story in &mut s.rest.footnotes {
+            let p = &mut story.paragraphs[0];
+            (p.format.left_margin, p.format.first_line) = (Twips(2160), Twips(1800));
+            p.change_format_on(0, |f| CharFormat { font: "Times".to_owned(), italic: true, ..f.clone() });
+        }
+        let made = |s: &mut S, at: usize, index: usize| {
+            s.show(ViewKind::Document);
+            s.caret(Position::new(0, at));
+            s.insert_footnote();
+            s.type_text("New");
+            assert_eq!(s.target, Part::Footnote(index));
+            let p = &s.story.paragraphs[0];
+            let (number, typed) = (p.format_at(0), p.format_after(special::FOOTNOTE_NUMBER.len_utf8()));
+            assert!(!typed.italic && number.vertical == VerticalPosition::Superscript(4));
+            (number.font.clone(), typed.font.clone(), typed.size, p.format.left_margin)
+        };
+        let has = |font: &str, left| (font.to_owned(), font.to_owned(), 10, Twips(left));
+        let wanted = if habits == Habits::Today { has("Times", 2160) } else { has("Geneva", 1440) };
+        let end = s.main_story().paragraphs[0].text().len();
+        assert_eq!(made(&mut s, end, 2), wanted, "behind the others");
+        assert_eq!(made(&mut s, 0, 0), wanted, "before them");
+    }
+}
+
 fn all_bold(story: &Story) -> bool {
     story.paragraphs.iter().flat_map(|p| p.runs()).all(|r| r.format.bold)
 }
