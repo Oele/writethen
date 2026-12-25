@@ -30,6 +30,15 @@ enum Zoom: Equatable {
             return min(max((room - 2 * beside) / max(width, 1), least), most)
         }
     }
+
+    /// A window that is so much wider, as far as there is `room` on the screen. It stays where it is, or goes to the
+    /// left as far as it must.
+    static func widened(_ window: NSRect, by more: Double, in room: NSRect) -> NSRect {
+        let width = min(window.width + more, room.width)
+        guard width > window.width else { return window }
+        let left = max(room.minX, min(window.minX, room.maxX - width))
+        return NSRect(x: left, y: window.minY, width: width, height: window.height)
+    }
 }
 
 extension Kept {

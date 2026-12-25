@@ -47,6 +47,8 @@ extension SelfTest {
         let (onPaper, ends) = (paper(), inkEnds(controller))
         let file = try document.data(ofType: Document.writeNow)
         for size in Zoom.sizes.map({ "\($0)%" }) + ["Fit Width"] {
+            // By now it is as wide as the screen.
+            if size == "Fit Width" { window.setContentSize(NSSize(width: 760, height: 640)) }
             choose(zoom: size, in: controller)
             expect(controller.top == 0, "\(size): the document's start still shows: \(controller.top)")
             expect(paper() == onPaper, "\(size): the same lines on the same pages")
@@ -81,6 +83,9 @@ extension SelfTest {
         expect(Kept.zoom == .fitWidth, "it is kept: \(Kept.zoom)")
         picture(controller, "5-zoom-fit")
 
+        widens(controller, window, clip)
+        try toTheSide()
+        controller.comeToFront()
         try sharpLines(controller)
         rulerZoomed(controller)
         handles(controller)
@@ -102,6 +107,89 @@ extension SelfTest {
         Look.isClassic = false
         choose(zoom: "100%", in: controller)
         expect(Kept.zoom == .percent(100), "and back")
+    }
+
+    /// In Modern the window gets as wide as larger pages need, as far as the screen allows, and no narrower again.
+    private func widens(_ controller: DocumentWindowController, _ window: NSWindow, _ clip: NSClipView) {
+        guard let screen = window.screen?.visibleFrame else { return expect(false, "the window is on a screen") }
+        let page = controller.page
+        choose(zoom: "100%", in: controller)
+        for isAtTheEdge in [false, true] {
+            window.setContentSize(NSSize(width: 660, height: 560))
+            let left = isAtTheEdge ? screen.maxX - window.frame.width : screen.minX + 20
+            window.setFrameOrigin(NSPoint(x: left, y: screen.maxY - window.frame.height))
+            wait()
+            for size in ["150%", "200%"] {
+                let before = window.frame
+                choose(zoom: size, in: controller)
+                let (now, needed) = (window.frame, page.zoom * controller.shown.size.width + 2 * page.margin)
+                let name = "\(size)\(isAtTheEdge ? " at the screen's edge" : "")"
+                expect(
+                    abs(clip.bounds.width - needed) <= 1 || now.width == screen.width,
+                    "\(name): the window is as wide as the page with its grey: \(clip.bounds.width) for \(needed), of \(screen.width)")
+                expect(now.minX >= screen.minX && now.maxX <= screen.maxX, "\(name): and on the screen: \(now) in \(screen)")
+                expect(now.minY == before.minY && now.height == before.height, "\(name): as high as it was: \(before), \(now)")
+                expect(now.minX == before.minX || now.maxX == screen.maxX, "\(name): to the left as far as it must: \(before), \(now)")
+                picture(window.contentView, "5-wider-\(size.dropLast())\(isAtTheEdge ? "-edge" : "")")
+            }
+            let wide = window.frame
+            choose(zoom: "100%", in: controller)
+            expect(window.frame == wide, "it does not get narrower by itself: \(wide), \(window.frame)")
+        }
+        // A small screen, with the Dock at its left.
+        let (small, narrow) = (NSRect(x: 60, y: 0, width: 964, height: 700), NSRect(x: 200, y: 40, width: 660, height: 600))
+        for (more, left, width) in [(-50.0, 200.0, 660.0), (100, 200, 760), (200, 164, 860), (900, 60, 964)] {
+            let now = Zoom.widened(narrow, by: more, in: small)
+            let wanted = NSRect(x: left, y: 40, width: width, height: 600)
+            expect(now == wanted, "\(more) wider on a small screen: \(now), for \(wanted)")
+        }
+        let across = NSRect(x: 0, y: 0, width: 1200, height: 600)
+        expect(Zoom.widened(across, by: 100, in: small) == across, "one that is wider than the screen stays as it is")
+        Look.isClassic = true
+        window.setContentSize(NSSize(width: 660, height: 560))
+        choose(zoom: "150%", in: controller)
+        expect(window.frame.width == 660, "in Classic it stays as wide as it is: \(window.frame.width)")
+        choose(zoom: "100%", in: controller)
+        Look.isClassic = false
+        window.setContentSize(NSSize(width: 900, height: 640))
+        wait()
+    }
+
+    /// Where the page is wider than the window, that goes to the side only as far as it must: with every new line its
+    /// start comes back.
+    private func toTheSide() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController, let window = controller.window,
+            let clip = controller.page.enclosingScrollView?.contentView
+        else { return expect(false, "a document has a window") }
+        let page = controller.page
+        for (size, width) in [("150%", 660.0), ("150%", 860), ("300%", 660)] {
+            choose(zoom: size, in: controller)
+            window.setContentSize(NSSize(width: width, height: 560))
+            wait()
+            let ruler = controller.format.ruler
+            let start = { page.inView(NSPoint(x: ruler.origin + min(ruler.left, ruler.first), y: 0)).x }
+            let isInSight = { (x: Double) in x >= clip.bounds.minX && x <= clip.bounds.maxX }
+            controller.act { $0.key("Return") }
+            var (line, aside, lines) = (controller.shown.caret?.y, clip.bounds.minX, 1)
+            var (back, hidden, lost) = (0, 0, 0)
+            for letter in String(repeating: "somebody writes a letter ", count: 9) {
+                controller.act { $0.type(String(letter)) }
+                guard let caret = controller.shown.caret else { return expect(false, "\(size): an insertion point") }
+                let x = page.inView(caret).minX
+                if !isInSight(x) { lost += 1 }
+                if x + 20 - start() <= clip.bounds.width, start() < clip.bounds.minX - 1 { hidden += 1 }
+                if caret.y != line { lines += 1 } else if clip.bounds.minX < aside { back += 1 }
+                (line, aside) = (caret.y, clip.bounds.minX)
+            }
+            let name = "\(size) in a window of \(width)"
+            expect(lines > 2 && lost == 0, "\(name): the insertion point shows in \(lines) lines, but \(lost) times")
+            expect(hidden == 0, "\(name): so does the line's start where there is room for both, but \(hidden) times")
+            expect(back == 0, "\(name): within a line it does not go back: \(back)")
+            picture(controller, "5-aside-\(size.dropLast())-\(Int(width))")
+        }
+        choose(zoom: "100%", in: controller)
     }
 
     /// In Modern a document opens at the top of its page, where WriteNow's window is just above the text.
@@ -356,6 +444,9 @@ extension SelfTest {
     private func byHand(_ controller: DocumentWindowController) {
         let page = controller.page
         choose(zoom: "100%", in: controller)
+        // Larger pages made it wider than this.
+        controller.window?.setContentSize(NSSize(width: 900, height: 640))
+        wait()
         guard let clip = page.enclosingScrollView?.contentView else { return }
         let spot = clip.convert(NSPoint(x: clip.bounds.minX + 400, y: clip.bounds.minY + 300), to: nil)
         let under = { page.onPaper(page.convert(spot, from: nil)) }

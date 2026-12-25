@@ -289,15 +289,24 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     private var went: (at: Rect?, first: Rect?, last: Rect?) = (nil, nil, nil)
 
     /// The core scrolls up and down to follow the insertion point. Where the page is wider than the window, this goes
-    /// along to its sides, once it has moved.
+    /// along to its sides, once it has moved: when it is out of sight, and in another line also when that line's start
+    /// is and there is room for both. Within a line that is in sight nothing moves.
     private func showCaret() {
         let at = active
+        let before = went.at
         defer { went = (at, shown.highlight.first, shown.highlight.last) }
         // A drag scrolls by itself.
-        guard let at, at != went.at, NSEvent.pressedMouseButtons == 0 else { return }
+        guard let at, at != before, NSEvent.pressedMouseButtons == 0 else { return }
         let (x, seen) = (page.inView(at).minX, scrollView.contentView.bounds)
-        if x < seen.minX || x + 2 > seen.maxX { scroll(aside: x - seen.midX) }
+        let isInSight = x >= seen.minX && x + 2 <= seen.maxX
+        let isSameLine = before.map { at.y < $0.bottom && $0.y < at.bottom } ?? false
+        let start = page.inView(NSPoint(x: format.ruler.origin + min(format.ruler.left, format.ruler.first), y: 0)).x
+        if isInSight, isSameLine || start >= seen.minX || start < leastAside(for: x) { return }
+        scroll(aside: leastAside(for: x) - seen.minX)
     }
+
+    /// How far to the side the window has to be scrolled to show a place at `x`, with a little room behind it.
+    private func leastAside(for x: Double) -> Double { max(0, x + 20 - scrollView.contentView.bounds.width) }
 
     /// The core gives what the pages in the window show, and no others.
     @objc private func scrolled() {
@@ -351,15 +360,34 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         if let next = nextZoom(larger: larger) { choose(next) } else { NSSound.beep() }
     }
 
-    /// From the menu: the insertion point stays where it is in the window, or the middle does.
+    /// From the menu: the insertion point stays as high as it is in the window, with the start of its line in sight if
+    /// there is room for both. If it does not show, the middle stays where it is.
     func choose(_ next: Zoom) {
+        widen(for: next)
         let seen = scrollView.contentView.bounds
         var spot = NSPoint(x: seen.midX, y: seen.midY)
-        if let at = active.map(page.inView), seen.contains(at.origin) { spot = at.origin }
+        let at = active.map(page.inView).flatMap { seen.contains($0.origin) ? $0.origin : nil }
+        if let at { spot = at }
         show(next, page.onPaper(spot), at: spot)
+        if at != nil, let now = active.map(page.inView) {
+            scroll(aside: leastAside(for: now.minX) - scrollView.contentView.bounds.minX)
+        }
         // From the document's start it still shows that, if the insertion point does too.
         if seen.minY <= 0, active.map({ page.inView($0).maxY < seen.height }) ?? true { scroll(to: 0) }
         Voice.say(next.name.said, in: window)
+    }
+
+    /// In Modern the window gets as wide as the pages will be, with the grey beside them, if the screen has the room.
+    /// It never gets narrower by itself.
+    private func widen(for next: Zoom) {
+        guard case .percent = next, !Look.isClassic, let window, !window.styleMask.contains(.fullScreen),
+            let room = (window.screen ?? .main)?.visibleFrame
+        else { return }
+        let wide: Double = shown.size.width * next.scale(of: shown.size.width, in: 0) + 2 * page.margin
+        let frame = Zoom.widened(window.frame, by: wide.rounded(.up) - scrollView.contentView.bounds.width, in: room)
+        guard frame != window.frame else { return }
+        window.setFrame(frame, display: true)
+        window.layoutIfNeeded()
     }
 
     /// By a hand: `times` as large, and what is under the pointer stays there.
