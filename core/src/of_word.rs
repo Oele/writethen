@@ -160,6 +160,9 @@ pub struct WordFile {
     /// Line spacing that the file has in lines, 240 to one, where a document has points: by the numbers of the styles
     /// that say it, and by 0 those of the text, the most frequent first.
     pub(crate) lines: Vec<(u8, i32)>,
+    /// The styles, by number and name, that keep a paragraph with the next one, keep all of it on one page or begin a
+    /// page, which WriteNow's styles cannot.
+    pub(crate) keeps: Vec<(u8, String, [bool; 3])>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
 }

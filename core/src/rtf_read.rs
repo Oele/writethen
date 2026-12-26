@@ -415,6 +415,8 @@ pub(crate) struct Reader<'a> {
     /// Spacing in lines, 240 to one, by the document's number of the style that has it, and in text how often.
     pub(crate) lines_of_styles: BTreeMap<u8, i32>,
     pub(crate) lines_of_text: BTreeMap<i32, usize>,
+    /// The styles that keep a paragraph with the next one, keep all of it on one page or begin a page.
+    pub(crate) keeps_of_styles: BTreeMap<u8, [bool; 3]>,
     color: [Option<i32>; 3],
     pub(crate) entries: Vec<Entry<'a>>,
     /// The document's numbers of the file's styles, of characters or not, and their places in
@@ -501,6 +503,7 @@ impl<'a> Reader<'a> {
             of_word: None,
             lines_of_styles: BTreeMap::new(),
             lines_of_text: BTreeMap::new(),
+            keeps_of_styles: BTreeMap::new(),
             color: [None; 3],
             entries: Vec::new(),
             numbers: HashMap::new(),
@@ -963,7 +966,15 @@ impl<'a> Reader<'a> {
             self.fill_tabs(&mut paragraph, &para, in_cell);
         }
         if in_cell {
+            let keeps = [para.keep_next, para.keep];
+            paragraph.keeps_in_word = (self.literal && keeps != [false; 2]).then_some(keeps);
             return self.builder().cell.push(paragraph);
+        }
+        // The table stays on its page if the text below it begins another one.
+        if self.literal && para.new_page && self.in_body() && !self.builder().rows.is_empty() {
+            let between = self.between();
+            let between = self.end_table(between);
+            self.done(between);
         }
         if !self.builder().rows.is_empty() {
             paragraph = self.end_table(paragraph);
@@ -1211,8 +1222,14 @@ impl<'a> Reader<'a> {
             // The file has no place for Keep on Same Page after a table.
             p.keep = keep && p.table_before.is_none() && self.stories.len() == 1 && self.last_story();
             p.keep_anew = p.keep && kept && !kept_with;
+            p.keeps_in_word = self.literal.then_some([done.keep_next, done.keep]);
             (kept, kept_with) = (p.keep, done.keep_next);
             paragraphs.push(p);
+        }
+        for i in 0..paragraphs.len() {
+            let together = paragraphs.get(i + 1).is_some_and(|next| next.keep && !next.keep_anew);
+            let p = &mut paragraphs[i];
+            p.keeps_in_word = p.keeps_in_word.filter(|said| *said != [p.keep && together, p.keep]);
         }
         story_of(paragraphs)
     }

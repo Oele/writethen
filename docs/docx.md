@@ -28,6 +28,7 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - The form of page numbers, dates and times.
 - The descriptions of pictures, for a screen reader.
 - Line spacing in lines, such as Word's 1.08 or 1.5, for as long as it is as high here.
+- What is kept with the next paragraph, is all on one page or begins one, of paragraphs and of styles. *Keep on Same Page* keeps all of the text below a heading with it, where Word does so with its first lines; Word goes on doing that, unless somebody chooses *Keep on Same Page* or *Allow to Cross Page* there.
 - Tables that are longer than a page, which are several here, are one again if nobody has typed between their parts. The colour, kind and width of lines come back where nobody has chosen another line; so do the height of rows that are as high as they were, rows that are repeated on each page or may go on over its end, columns that grow with their text, the room between lines and text, and the place of the text in a cell's height and the way it runs.
 - Half points in the size of letters, and room between letters; the language of each part of the text, unless it shows that it is in the other one.
 - Margins of the page and indents as they were divided between them, the room between default tab stops, hyphenation, whether single lines are kept together, whether changes are tracked, and protection against changes.
@@ -49,7 +50,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 |---|---|
 | Fonts, sizes, bold, italic, underlines, strikethrough, colours, superscript and subscript, shadow, outline, spacing | The same. Half a point is not shown. Small and full capitals are typed as capitals. Hidden text shows, with a dotted underline. |
 | Styles, of paragraphs and characters, on others and followed by others | Those in use and those that Word offers in its list, under the names that Word shows, with what they take from the ones they are based on |
-| Alignment, indents, tabs with leaders, line spacing, space between paragraphs, keeping with the next paragraph | The same |
+| Alignment, indents, tabs with leaders, line spacing, space between paragraphs, keeping with the next paragraph | The same. All of the text below a heading stays with it. |
 | Numbered lists and bullets | Each number or bullet is typed, with a tab after it, as Word had it when the file was saved |
 | Tracked changes | As if all were accepted: what was put in is there, what was taken out is not, *and that is said* |
 | Comments | Left out, *and their number is said* |

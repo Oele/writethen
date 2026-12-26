@@ -645,19 +645,18 @@ impl Writer<'_> {
             let ends_section = self.section_at((i + 1, false)).is_some();
             let section = if ends_section { std::mem::take(&mut self.section) } else { String::new() };
             let room = room_beside_tables(story, i);
-            self.paragraph(p, room, own, None, [p.keep && together, p.keep, on_new_page], &section);
+            self.paragraph(p, room, own, None, keeps(p, together, on_new_page, i == 0), &section);
         }
     }
 
-    /// Writes a paragraph, in a cell this wide or on the page. `keeps` are whether it stays with the next one, on
-    /// one page and starts one; `room` is that above and below it; `section` is the section that ends with it.
+    /// Writes a paragraph, in a cell this wide or on the page. `keeps` are those of [`keeps`]; `room` is that above and below it; `section` is the section that ends with it.
     fn paragraph(
         &mut self,
         p: &Paragraph,
         room: Room,
         own: u8,
         cell: Option<(Twips, Edges)>,
-        keeps: [bool; 3],
+        keeps: [Option<bool>; 3],
         section: &str,
     ) {
         let n = self.styles.number(if p.format.style == 0 { own } else { p.format.style }, own);
@@ -675,9 +674,7 @@ impl Writer<'_> {
         if n != style::BODY {
             write!(says, "<w:pStyle w:val=\"{}\"/>", self.styles.id(n)).unwrap();
         }
-        for (_, word) in keeps.into_iter().zip(["keepNext", "keepLines", "pageBreakBefore"]).filter(|k| k.0) {
-            write!(says, "<w:{word}/>").unwrap();
-        }
+        keep_words(&mut says, keeps, self.styles.keeps(n));
         let item = self.numbers.item(p);
         says.push_str(&self.numbers.words(item.as_ref(), n, &self.styles));
         let in_full = self.numbers.has_indents(item.as_ref(), n, &self.styles);
@@ -876,6 +873,25 @@ fn raise_of(format: &CharFormat, metrics: &dyn Metrics) -> u16 {
 
 /// Writes what differs of a ruler from that of the paragraph's style. `leaders` fill the room before the tab stops
 /// at these places. With `in_full` the indents at the left are said whatever the style has.
+/// Whether a paragraph stays with the next one, is all on one page and starts one; None where its style may say it.
+fn keeps(p: &Paragraph, together: bool, on_new_page: bool, is_first: bool) -> [Option<bool>; 3] {
+    let [next, whole] = p.keeps_in_word.unwrap_or([p.keep && together, p.keep]);
+    // At the start of the text or of a section there is a page already.
+    let starts = (on_new_page || !is_first && p.break_before != Break::Page).then_some(on_new_page);
+    [Some(next), Some(whole), starts]
+}
+
+/// The words for that, on a style of which these are true.
+fn keep_words(out: &mut String, keeps: [Option<bool>; 3], of_style: [bool; 3]) {
+    for ((word, own), under) in ["keepNext", "keepLines", "pageBreakBefore"].iter().zip(keeps).zip(of_style) {
+        match own.filter(|own| *own != under) {
+            Some(true) => write!(out, "<w:{word}/>").unwrap(),
+            Some(false) => write!(out, "<w:{word} w:val=\"0\"/>").unwrap(),
+            None => {}
+        }
+    }
+}
+
 fn paragraph_format(
     out: &mut String,
     own: &Ruler,

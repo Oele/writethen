@@ -132,6 +132,9 @@ pub struct Content {
     /// A run of its own starts here, though the paragraph before is kept too: two pictures below each other
     /// are each kept by themselves (P21, MK7).
     pub keep_anew: bool,
+    /// What its Word file says of keeping it with the next paragraph and all of it on one page, where that is not
+    /// the same: Word keeps only the first lines of the text below a heading with that.
+    pub keeps_in_word: Option<[bool; 2]>,
     /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
     /// text only).
     pub table_before: Option<Box<Table>>,
@@ -315,6 +318,7 @@ impl Paragraph {
             break_before: Break::None,
             keep: false,
             keep_anew: false,
+            keeps_in_word: None,
             table_before: None,
         })
     }
@@ -802,6 +806,7 @@ impl Content {
             break_before: Break::None,
             keep: self.keep && !empty,
             keep_anew: false,
+            keeps_in_word: self.keeps_in_word.filter(|_| !empty),
             table_before: None,
         };
         tail.normalize();
@@ -1356,10 +1361,12 @@ impl Story {
         if from.offset == 0 {
             let last = &self.paragraphs[to.paragraph];
             let (format, keep, anew) = (last.format.clone(), last.keep, last.keep_anew);
+            let in_word = last.keeps_in_word;
             let first = &mut self.paragraphs[from.paragraph];
             // The file has no place for Keep on Same Page after a table.
             (first.format, first.keep) = (format, keep && first.table_before.is_none());
             first.keep_anew = first.keep && (first.keep_anew || anew);
+            first.keeps_in_word = in_word;
         }
         let first_len = self.paragraphs[from.paragraph].text().len();
         self.paragraphs[from.paragraph].delete(from.offset..first_len);
@@ -1454,6 +1461,7 @@ impl Story {
         for p in &mut self.paragraphs[chosen] {
             (p.keep, p.keep_anew) = (!alone || p.table_before.is_none(), false);
         }
+        self.forget_word(&edges);
         for (p, joined) in edges.into_iter().zip(joined) {
             if p > 0 && p < self.paragraphs.len() {
                 let both = self.paragraphs[p - 1].keep && self.paragraphs[p].keep;
@@ -1473,6 +1481,16 @@ impl Story {
         }
         for i in (*chosen.start()).max(1)..=(chosen.end() + 1).min(self.paragraphs.len() - 1) {
             self.paragraphs[i].keep_anew = self.paragraphs[i].keep && self.paragraphs[i - 1].keep;
+        }
+        self.forget_word(&[*chosen.start(), chosen.end() + 1]);
+    }
+
+    /// Somebody has chosen for these paragraphs, and with that for the one before them, whether they are kept.
+    fn forget_word(&mut self, &[first, end]: &[usize; 2]) {
+        for p in &mut self.paragraphs[first.saturating_sub(1)..end] {
+            if p.keeps_in_word.is_some() {
+                p.keeps_in_word = None;
+            }
         }
     }
 

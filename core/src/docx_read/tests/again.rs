@@ -2,7 +2,7 @@
 //! said of that.
 
 use super::*;
-use crate::document::{Document, Position, Run};
+use crate::document::{Break, Document, Position, Run};
 use crate::docx_read::{Loss, Losses};
 use crate::session::Session;
 
@@ -445,6 +445,72 @@ fn a_table_as_it_was() {
     assert_eq!(rows.len(), 4);
 }
 
+/// WriteNow keeps the whole paragraph below a heading on its page, and Word only the first lines.
+#[test]
+fn a_page_may_end_where_it_did() {
+    let of =
+        |props: &str, text: &str| format!("<w:p><w:pPr>{props}</w:pPr><w:r><w:t>{text}</w:t></w:r></w:p>");
+    let body = [
+        of("<w:keepNext/>", "Heading"),
+        p("Text below it"),
+        p("More"),
+        of("<w:keepLines/>", "Whole"),
+        of("<w:keepNext/><w:keepLines/>", "Both"),
+        p("End"),
+    ];
+    let mut doc = opened(&body.concat(), &[]).document;
+    let keeps = |doc: &Document| doc.body.paragraphs.iter().map(|p| u8::from(p.keep)).collect::<Vec<_>>();
+    assert_eq!(keeps(&doc), [1, 1, 0, 1, 1, 1]);
+    let said = |doc: &Document| {
+        let parts = saved(doc);
+        let of = |p: &str| ["keepNext", "keepLines"].map(|word| u8::from(p.contains(word)));
+        parts.part("word/document.xml").split("<w:p>").skip(1).map(of).collect::<Vec<_>>()
+    };
+    let as_it_was = [[1, 0], [0, 0], [0, 0], [0, 1], [1, 1], [0, 0]];
+    assert_eq!(said(&doc), as_it_was);
+    assert_eq!(said(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document), as_it_was);
+    // Whoever chooses that here has all of it on one page, and whoever does the other has it on two.
+    doc.body.keep_on_page(0..=1);
+    assert_eq!(said(&doc)[..2], [[1, 1], [0, 1]]);
+    doc.body.allow_to_cross(5..=5);
+    assert_eq!(said(&doc)[4..], [[0, 1], [0, 0]]);
+
+    // Styles do so too, and the next heading has it from there. A paragraph below a table or in one is never kept here.
+    let styles = "<w:styles><w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/>\
+        </w:style><w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:pPr><w:keepNext/>\
+        <w:keepLines/><w:pageBreakBefore/></w:pPr></w:style></w:styles>";
+    let heading = |props: &str| of(&format!("<w:pStyle w:val=\"Heading1\"/>{props}"), "Heading");
+    let cell = "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc>\
+        <w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>In it</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+    let other = "<w:keepNext w:val=\"0\"/><w:pageBreakBefore w:val=\"0\"/>";
+    let body =
+        [heading(""), p("a"), heading(""), p("b"), heading(other), cell.into(), heading(""), p("c")].concat();
+    let doc = opened(&body, &[("styles", styles)]).document;
+    // That table stays on its page.
+    let breaks: Vec<_> = doc.body.paragraphs.iter().map(|p| p.break_before == Break::Page).collect();
+    assert_eq!(breaks, [false, false, true, false, false, false, true, false]);
+    assert!(doc.body.paragraphs[5].table_before.is_some());
+    let check = |doc: &Document| {
+        let parts = saved(doc);
+        assert!(
+            parts.part("word/styles.xml").contains(
+                "<w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/>"
+            ) || parts
+                .part("word/styles.xml")
+                .contains("<w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/>")
+        );
+        let text = parts.part("word/document.xml");
+        assert_eq!(text.matches("<w:pStyle w:val=\"Heading1\"/></w:pPr>").count(), 3, "{text}");
+        assert!(text.contains(&format!("<w:pStyle w:val=\"Heading1\"/>{other}")), "{text}");
+        assert!(
+            text.contains("<w:pPr><w:keepNext/></w:pPr><w:r><w:t xml:space=\"preserve\">In it"),
+            "{text}"
+        );
+    };
+    check(&doc);
+    check(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document);
+}
+
 fn twips_of(text: &str) -> i32 {
     text.split('"').next().unwrap().parse().unwrap_or(0)
 }
@@ -879,9 +945,18 @@ fn a_copy_for_a_crash() {
          </w:r>{link}<w:r><w:commentReference w:id=\"1\"/></w:r></w:p>"
     );
     let long = table("", 0..150);
-    let body =
-        [item(7, 0, "one"), words, item(7, 0, "two"), item(7, 0, "one"), item(8, 0, "sign"), long, p("end")]
-            .concat();
+    let heading = "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>Heading</w:t></w:r></w:p>".to_owned();
+    let body = [
+        item(7, 0, "one"),
+        words,
+        item(7, 0, "two"),
+        item(7, 0, "one"),
+        item(8, 0, "sign"),
+        long,
+        heading,
+        p("end"),
+    ]
+    .concat();
     let core =
         "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:title>Plan</dc:title></cp:coreProperties>";
     let opened = opened(&body, &[("numbering", NUMBERS), LINKS, ("docProps/core.xml", core)]);

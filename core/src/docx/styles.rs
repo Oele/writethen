@@ -324,6 +324,8 @@ pub(super) struct Styles<'a> {
     sheet: StyleSheet,
     /// Line spacing in lines, of a document that came from Word.
     lines: Vec<(u8, i32)>,
+    /// What the styles of its file keep together: [`crate::of_word::WordFile::keeps`].
+    keeps: Vec<(u8, [bool; 3])>,
     /// Text of which no style says anything.
     default: CharFormat,
     /// The rulers of the paragraph styles as other programs see them.
@@ -393,8 +395,20 @@ impl<'a> Styles<'a> {
         let default = default.unwrap_or_default();
         let (rulers, tabs) = (Vec::new(), Vec::new());
         let lines = doc.word.as_ref().map(|word| word.lines.clone()).unwrap_or_default();
-        let mut styles =
-            Styles { metrics, names, says: Vec::new(), sheet: sheet.clone(), lines, default, rulers, tabs };
+        let keeps = doc.word.iter().flat_map(|word| &word.keeps);
+        let keeps = keeps.filter(|(n, name, _)| doc.styles.get(*n).is_some_and(|s| s.name == *name));
+        let keeps = keeps.map(|(n, _, keeps)| (*n, *keeps)).collect();
+        let mut styles = Styles {
+            metrics,
+            names,
+            says: Vec::new(),
+            sheet: sheet.clone(),
+            lines,
+            keeps,
+            default,
+            rulers,
+            tabs,
+        };
         styles.says = (0..=u8::MAX).map(|n| styles.says(n).map(|(own, base)| own.on(&base))).collect();
         styles.rule(doc, origin);
         styles
@@ -549,6 +563,11 @@ impl<'a> Styles<'a> {
         self.rulers[usize::from(n)].as_ref()
     }
 
+    /// Whether style `n` keeps a paragraph with the next one, all of it on one page, and begins a page with it.
+    pub(super) fn keeps(&self, n: u8) -> [bool; 3] {
+        self.keeps.iter().find(|(style, _)| *style == n).map(|(_, keeps)| *keeps).unwrap_or_default()
+    }
+
     /// The line spacing of a paragraph of style `n` with text of this format, its tallest. In lines, as the file that
     /// the document came from had it, if that is as high as it is here.
     pub(super) fn spacing(&self, f: &ParaFormat, text: &CharFormat, n: u8) -> Option<Spacing> {
@@ -675,6 +694,8 @@ impl<'a> Styles<'a> {
         out.push_str("<w:qFormat/>");
         let mut says = String::new();
         if let Some(ruler) = self.ruler(n).filter(|_| !character) {
+            let under = base.map(|base| self.keeps(base)).unwrap_or_default();
+            super::keep_words(&mut says, self.keeps(n).map(Some), under);
             says.push_str(&numbers.words_of_style(n));
             let in_full = numbers.has_indents(None, n, self);
             paragraph_format(&mut says, ruler, &[], base.and_then(|base| self.ruler(base)), in_full);

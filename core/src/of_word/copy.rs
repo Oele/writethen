@@ -109,6 +109,7 @@ fn give(doc: &mut Document, mut from: Document) {
         let other = if same.len() > 1 { same.pop() } else { same.last().copied() };
         let Some(other) = other else { return };
         rule(&mut p.format, &other.format);
+        p.keeps_in_word = other.keeps_in_word;
         p.take_of_word(other);
     });
 }

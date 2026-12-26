@@ -187,9 +187,10 @@ impl<'a> Reader<'a> {
         let chars = Chars { style: None, capitals: false, small_capitals: false, language: 0, ..chars };
         let in_cell = self.ours && self.entries[i].number == Some(style::TABLE);
         let mut ruler = self.ruler(&para, in_cell);
+        let number = self.entries[i].number.filter(|_| !character);
+        self.keeps_of_styles.extend(number.map(|n| (n, [para.keep_next, para.keep, para.new_page])));
         if para.multiple && para.spacing > 0 {
-            let entry = &self.entries[i];
-            self.lines_of_styles.extend(entry.number.filter(|_| !character).map(|n| (n, para.spacing)));
+            self.lines_of_styles.extend(number.map(|n| (n, para.spacing)));
             ruler.line_spacing = super::spaced(para.spacing, &self.format(chars), self.metrics);
         }
         (self.format(chars), ruler)

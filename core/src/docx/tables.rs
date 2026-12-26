@@ -224,7 +224,7 @@ impl Writer<'_> {
                 } else {
                     let place = (crate::table::text_width(cell), Edges::in_cell(self.doc, cell));
                     for p in &cell.story.paragraphs {
-                        let keeps = [false, false, std::mem::take(&mut new_page)];
+                        let keeps = super::keeps(p, false, std::mem::take(&mut new_page), false);
                         self.paragraph(p, p.format.room, style::TABLE, Some(place), keeps, "");
                     }
                 }
