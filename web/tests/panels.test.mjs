@@ -59,6 +59,41 @@ pageTest("and in a dialog", async (tab) => {
   await becomes("the table", async () => (await tab.text()).includes("\t\t\t\t"), true);
 });
 
+pageTest("the keys of Save, Open, Print and Find work from a panel and the ruler, and are never the browser's", async (tab) => {
+  const { page } = tab;
+  await page.evaluate(() => {
+    window.left = []; // what the browser does something with
+    window.addEventListener("keydown", (e) => setTimeout(() => e.defaultPrevented || (e.key.length === 1 && (e.ctrlKey || e.metaKey) && window.left.push(e.key))));
+    window.print = () => window.left.push("printed");
+  });
+  const left = () => page.evaluate(() => window.left.splice(0).join());
+  const find = page.locator("#find input").first();
+  await tab.type("Alpha");
+  await tab.press("⌘f");
+  await find.waitFor();
+  // From the panel, for a document that has no name yet. In the dialog that comes then the keys do nothing.
+  await tab.press("⌘s");
+  assert.equal(await tab.asks(), "Save As");
+  await tab.press("⌘s", "⌘o", "⌘p", "⌘f", "⌘g", "⇧⌘s");
+  assert.equal(await tab.asks(), "Save As");
+  const saved = await tab.saved(() => tab.answer("Save"));
+  assert.equal(saved.name, "Untitled.wn");
+  assert.equal(await left(), "");
+  // And with a name, from the ruler too.
+  await tab.press("⌘f");
+  assert.equal((await tab.saved(() => tab.press("⌘s"))).name, "Untitled.wn");
+  await page.locator("#ruler input").first().focus();
+  assert.equal((await tab.saved(() => tab.press("⌘s"))).name, "Untitled.wn");
+  await page.locator("#ruler input").first().focus();
+  await tab.press("⌘f");
+  await becomes("Find has the keyboard", () => find.evaluate((e) => e === document.activeElement), true);
+  // What belongs to a field stays its own.
+  await find.fill("one");
+  await tab.press("⌘a");
+  assert.equal(await find.evaluate((e) => e.selectionEnd - e.selectionStart), 3);
+  assert.equal(await left(), "a");
+});
+
 pageTest("a table's columns are made wider with the mouse, and make room for another", async (tab) => {
   const columns = async () => (await tab.view()).columns.map((line) => line.x);
   const { mouse } = tab.page;

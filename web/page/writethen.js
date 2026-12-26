@@ -1444,6 +1444,18 @@ document.addEventListener("keydown", (e) => {
   e.stopPropagation();
 }, true);
 
+// The commands for the whole document and its window have their keys in the ruler and the panels too, and nowhere the
+// browser's own, which would save or print the page itself. Under a dialog, a menu and the preview they do nothing.
+const EVERYWHERE = [..."sopfg", ...(host ? "nwq" : "")];
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (e.defaultPrevented || e.target === keys || e.altKey || !(MAC ? e.metaKey : e.ctrlKey)) return;
+  if (!EVERYWHERE.includes(key) || (e.shiftKey && key !== "s")) return;
+  e.preventDefault();
+  if ($("dialog").open || !$("preview").hidden || !$("context").hidden || document.querySelector(".menu.open")) return;
+  keys.dispatchEvent(new KeyboardEvent(e.type, e));
+});
+
 buildWindow($("window"), $("title"), $("zoom-box"), $("size-box"), $("menus"));
 buildPanels(["find", "spelling", "merge"].map($), ["styles", "clipboard"].map($), $("menus"));
 
