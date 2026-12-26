@@ -8,7 +8,8 @@ names of WriteNow's own styles are translated on the screen only.
 
 **Another language** is another table: `i18n/xx.json`, and its line in `TABLES` in `core/src/words.rs`.
 What the systems say of WriteThen themselves is in their own files: `mac/xx.lproj`, the lines with `nl` in
-`desktop/package/`, and `[Languages]` in `desktop/windows/writethen.iss`. Copy `nl.json` and translate what
+`desktop/package/`, `[Languages]` in `desktop/windows/writethen.iss`, and `desktop/windows/store/strings/`
+with a `Resource` in the manifest beside it. Copy `nl.json` and translate what
 is on the right; the preferences show it by the name under `English [name]`. The tests in
 `core/tests/words.rs` say what is missing.
 
