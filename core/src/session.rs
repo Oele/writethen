@@ -44,6 +44,8 @@ mod menus;
 mod notes_tests;
 mod pointed;
 mod reader;
+#[cfg(test)]
+mod scroll_tests;
 mod window;
 
 pub use history::Habits;
@@ -235,9 +237,15 @@ pub struct Session<M: Metrics> {
     /// How much of the page view the window shows: the pages' headers, footers and notes are
     /// laid out only for the pages that reach into it.
     pub window_height: f64,
+    /// How much of the window is above the first page while it is scrolled to the start: grey that a shell shows
+    /// there, and below the last page as well.
+    pub above: f64,
+    /// How much of that shows, where a shell has scrolled over some of it.
+    over: Option<f64>,
     /// Where the lines and pages are, as worked out last.
     kept: std::cell::RefCell<Kept>,
     work: std::cell::Cell<Work>,
+    seen: window::Seen,
     /// The last thing to happen was ⌘↓, and it left its line at the window's bottom, or typing that
     /// came to a tall line near it.
     low: bool,
@@ -642,6 +650,9 @@ impl<M: Metrics> Session<M> {
             ruler_step: false,
             scroll: opening_scroll(&paper),
             window_height: WINDOW_HEIGHT,
+            above: 0.0,
+            over: None,
+            seen: window::Seen::default(),
             kept: Default::default(),
             work: Default::default(),
             low: false,
@@ -1340,7 +1351,7 @@ impl<M: Metrics> Session<M> {
         let [headers, footers] = [now[0] != before[0], now[1] != before[1]];
         self.fit_bands(edited[0] || headers, edited[1] || footers);
         self.clicked = None;
-        self.reveal(self.selection.start());
+        self.show_step();
     }
 
     /// Takes the selection's ends out of what a reader sees as one character: an edit may have put an
@@ -4529,13 +4540,6 @@ impl<M: Metrics> Session<M> {
             _ => self.story.end(),
         });
         self.show_from_quarter();
-    }
-
-    /// Another view than the main text's has opened: the line with the insertion point stands a quarter of
-    /// the window down, as far as there is something above and below it (TH2 many…).
-    fn show_from_quarter(&mut self) {
-        self.low = true;
-        self.reveal(self.selection.start());
     }
 
     /// Before a note or a header goes in: only the start of the selection counts, for Undo too (IS1

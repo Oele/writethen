@@ -63,7 +63,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     // MARK: Showing
 
     /// How the pages lie on the desk: so many of the window's points to one of the paper (Zoom.swift), and so much grey
-    /// above the first page and below the last. The core knows nothing of either.
+    /// above the first page and below the last. The core is told only how much of its window that takes.
     private(set) var (zoom, margin) = (1.0, 0.0)
 
     /// Where the paper's left edge is: in the middle of a window wider than it.

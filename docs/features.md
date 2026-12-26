@@ -105,7 +105,7 @@ The commands for styles are under Styles.
 | Show Invisibles | yes | yes | yes | yes | |
 | Hide Graphics | yes | yes | yes | yes | |
 | Go to Page… and Go to Selection | yes | yes | yes | yes | |
-| Scrolling along with the typing | yes | yes | yes | yes | |
+| Scrolling along with the typing | yes | yes | yes | yes | In Classic from a third of the window down, as WriteNow; in Modern where the line would leave the window. |
 | Zoom: 50 to 400 % and Fit Width, by a pop-up, commands, keys, the wheel with Control (⌘) and two fingers on a trackpad | yes | yes | yes | yes | WriteNow has none. On a touch screen by the pop-up at the top right. In Modern by ⌘+, ⌘- and ⌘0, in Classic by keys that WriteNow does not have. |
 | Clean Up Windows… | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may place its windows, and the command is dimmed. Web: a page has one document. |
 | Send Window Behind | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may do it, and the command is dimmed. Web: a page has one document. |
