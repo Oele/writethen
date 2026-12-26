@@ -52,6 +52,34 @@ pageTest("Check Spelling… from word to word", async (tab) => {
   await becomes("after a reload", async () => { const [word, guesses] = await shown(tab); return [word, guesses.split(" ")[0]]; }, ["wrod", "word"]);
 });
 
+for (const look of ["Modern", "Classic"]) pageTest(`the panel's buttons keep their place however many guesses there are, in ${look}`, async (tab) => {
+  const { page } = tab;
+  await tab.look(look);
+  await tab.type("The quikc brown fox jmps over the lan dog. Zorkle end.");
+  await tab.press("⌘Home", "⌘e");
+  await begun(tab);
+  if (look === "Classic") await press(tab, "Check");
+  // Where they are, how high the window for the text is, and how many lines of guesses there are.
+  const place = () => page.locator("#spelling .buttons").evaluate((buttons) => [
+    buttons.getBoundingClientRect().y, document.querySelector("#desk canvas").getBoundingClientRect().height,
+    new Set([...document.querySelectorAll("#spelling .guesses button")].map((b) => b.getBoundingClientRect().y)).size,
+  ]);
+  const [y, height, first] = await place();
+  assert.equal(first, 1);
+  const lines = [];
+  for (const word of ["jmps", "lan", "Zorkle", ""]) {
+    await press(tab, "Ignore");
+    await becomes("the next", async () => (await shown(tab))[0], word || "Zorkle");
+    const [now, room, most] = await place();
+    assert.deepEqual([now, room], [y, height], `${word}: ${await shown(tab)}`);
+    lines.push(most);
+  }
+  assert.ok(Math.max(...lines) > 1 && lines.includes(0), `the words have none, one line and more: ${lines}`);
+  // Of more than two lines the others are a scroll away, and nothing is wider than the panel.
+  const cut = await page.locator("#spelling .guesses").evaluate((g) => [g.scrollWidth - g.clientWidth, getComputedStyle(g).overflowY]);
+  assert.deepEqual(cut, [0, "auto"]);
+}, { width: 700, height: 600 });
+
 pageTest("Load… puts a list of the user's beside WriteThen's own", async (tab) => {
   const message = () => tab.page.locator("#spelling .guesses").textContent();
   const check = async (wanted) => {

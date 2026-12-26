@@ -118,7 +118,7 @@ html[data-appearance=classic] {
   :is(#find, #spelling, #merge, #styles, #clipboard)[data-moved] { inset: var(--top) auto auto var(--left); }
   #find, #spelling, #merge { width: min(46rem, 100% - 2 * var(--edge)); margin-top: 8px; padding-top: 21px; border: 1px solid; box-shadow: 1px 1px 0 #000; }
   :is(#find, #spelling, #merge) form { padding: .6rem .8rem; }
-  #spelling .guesses { border-top-style: dotted; }
+  #spelling .guesses { --high: 24px; border-top-style: dotted; }
   #spelling .guesses button:disabled { color: #000; }
   /* The close box; the cross shows when it is pointed at. */
   :is(#clipboard, #find, #spelling form, #merge form) .close { position: absolute; z-index: 1; left: 9px; right: auto; top: 3px; width: 13px; height: 13px; padding: 0; border: 1px solid; border-radius: 0; background: #fff; box-shadow: 0 0 0 1px #fff; font-size: 0; }
