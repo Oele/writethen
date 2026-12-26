@@ -1391,6 +1391,47 @@ impl Test {
         self.picture("small").await;
     }
 
+    /// In Modern the text stands still until a line is typed that is not whole in the window, and then goes up by as
+    /// little as shows it.
+    pub async fn typing_down(&self, window: &Window) {
+        self.press(&["ctrl+n"]).await;
+        let next = self.newest(2).await;
+        self.resize(&next, 760, 480).await;
+        let desk = "const desk = document.getElementById('desk'); const { view, pages } = writethen;
+            const [top, bottom] = [view.caret.y, view.caret.y + view.caret.height].map((y) => (y - pages.start) * pages.zoom - desk.scrollTop);";
+        let run = |script: &str| format!("(() => {{ {desk} {script} }})()");
+        self.page(&next, "from the top of its page", &run("return desk.scrollTop"), json!(0)).await;
+        let fits = run("return Math.floor((desk.clientHeight - top) / (bottom - top))");
+        let fits = next.run(&fits).await.ok().and_then(|n| n.as_u64()).unwrap_or_default();
+        self.expect(fits > 5, &format!("{fits} lines fit in the window"));
+        for line in 1..=fits {
+            self.write(&format!("Line {line} of {fits}")).await;
+            if line < fits {
+                self.press(&["Return"]).await;
+            }
+        }
+        let text = |last: &str| format!("writethen.session.text('export', 0).endsWith({})", json!(last));
+        self.page(&next, "typed to the bottom", &text(&format!("of {fits}")), json!(true)).await;
+        self.page(&next, "the text stands still", &run("return desk.scrollTop"), json!(0)).await;
+        self.picture("typed-to-the-bottom").await;
+        let rises = run("const line = bottom - top, rest = desk.clientHeight - bottom;
+            return [desk.scrollTop > 0, desk.scrollTop <= 28 + 2 * line, rest >= 0 && rest < line]");
+        for line in ["one further", "and another"] {
+            self.press(&["Return"]).await;
+            self.write(line).await;
+            self.page(&next, line, &text(line), json!(true)).await;
+            self.page(&next, "it goes up by no more than shows the line", &rises, json!([true, true, true]))
+                .await;
+            if line == "one further" {
+                self.picture("typed-one-further").await;
+            }
+        }
+        self.press(&["ctrl+w"]).await;
+        self.answer(&next, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.windows(1).await;
+        self.front(window).await;
+    }
+
     /// Dutch, chosen in the preferences: in the windows there are and in new ones, and in the dialogs that are not the
     /// page's; and the computer's language again. The page's own tests look at all its texts.
     pub async fn in_dutch(&self, window: &Window) {

@@ -375,6 +375,7 @@ impl Test {
         self.places(&window).await;
         self.first_look(&window).await;
         self.appearance(&window).await;
+        self.typing_down(&window).await;
         self.in_dutch(&window).await;
         self.merging(&window).await;
         self.guide(&window).await;
