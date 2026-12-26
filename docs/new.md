@@ -4,8 +4,10 @@ What the next release says to those who have an older version: in the applicatio
 
 ## English
 
-- WriteThen tells you when there is a new version, and installs it when you say so.
+- On a Mac, WriteThen tells you when there is a new version, and installs it when you say so.
+- On Linux, new versions come with your computer's ordinary updates.
 
 ## Nederlands
 
-- WriteThen vertelt je als er een nieuwe versie is, en zet die klaar als je dat wilt.
+- Op de Mac vertelt WriteThen je als er een nieuwe versie is, en installeert die als je dat wilt.
+- Op Linux komen nieuwe versies mee met de gewone updates van je computer.
