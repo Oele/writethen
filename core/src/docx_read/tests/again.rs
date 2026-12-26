@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::document::{Document, Position, Run};
+use crate::docx_read::{Loss, Losses};
 use crate::session::Session;
 
 /// The parts of a file by their names.
@@ -117,7 +118,7 @@ fn a_list_is_a_list_again() {
     assert!(numbering.contains("<w:numFmt w:val=\"lowerLetter\"/>"), "{numbering}");
     // It comes back the same, and the same again.
     let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap();
-    assert_eq!(lines(&back.document.body), lines(&doc.body));
+    assert_eq!((lines(&back.document.body), back.lost), (lines(&doc.body), Losses::default()));
     assert_eq!(differs(&doc, &back.document, &Even), None);
     assert_eq!(items(&saved(&back.document)), "######");
 }
@@ -148,6 +149,11 @@ fn a_list_that_was_edited() {
         s.type_text("5");
     });
     assert_eq!(changed, ("1.\tone|5.\ttwo|a.\tfirst|b.\tsecond|3.\tthree|•\tsign".into(), "#-####".into()));
+    let shorter = shows(&|s| {
+        choose(s, (1, 1), (1, 2));
+        s.key("BackSpace").unwrap();
+    });
+    assert_eq!(shorter, ("1.\tone|2\ttwo|a.\tfirst|b.\tsecond|3.\tthree|•\tsign".into(), "#-####".into()));
     // Something before the number.
     let before = shows(&|s| {
         s.caret(Position::new(0, 0));
@@ -388,6 +394,7 @@ fn fields_stay_as_long_as_their_text() {
         field("DATE \\@ &quot;d MMMM yyyy&quot;", "3 May 2026")
     );
     let opened = opened(&body, &[]);
+    assert!(opened.lost.has(Loss::Fields));
     let doc = opened.document;
     let instructions = |doc: &Document| {
         let parts = saved(doc);
@@ -430,6 +437,7 @@ fn what_nobody_sees_comes_back() {
         </property></Properties>";
     let parts = [("_rels/.rels", rels), ("docProps/core.xml", core), ("docProps/custom.xml", custom)];
     let opened = opened(&body, &[&[("settings", settings)], &parts[..]].concat());
+    assert_eq!(opened.lost.said(Language::ENGLISH), None);
     let doc = opened.document;
     // None of it shows.
     let sizes: Vec<u16> = doc.body.paragraphs[0].runs().iter().map(|r: &Run| r.format.size).collect();
@@ -469,6 +477,155 @@ fn words_own_tab_stops() {
     doc.body.paragraphs[0].format.tabs.clear();
     let parts = saved(&doc);
     assert!(parts.part("word/settings.xml").contains("<w:defaultTabStop w:val=\"31680\"/>"));
+}
+
+/// What is asked about: what a file has that does not come back, each kind once.
+#[test]
+fn what_is_lost_is_known() {
+    let said = |body: &str, parts: &[(&str, &str)]| {
+        opened(body, parts).lost.said(Language::ENGLISH).unwrap_or_default()
+    };
+    let run = |props: &str| format!("<w:p><w:r><w:rPr>{props}</w:rPr><w:t>a</w:t></w:r></w:p>");
+    let para = |props: &str| format!("<w:p><w:pPr>{props}</w:pPr><w:r><w:t>a</w:t></w:r></w:p>");
+    // A text as most are has nothing to lose.
+    let usual = format!(
+        "{}{}<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:left=\"1417\"/><w:cols w:space=\"708\"/>\
+         <w:docGrid w:linePitch=\"360\"/></w:sectPr>",
+        run(
+            "<w:b/><w:bCs/><w:color w:val=\"FF0000\" w:themeColor=\"accent1\"/><w:lang w:val=\"en-US\"/><w:caps w:val=\"0\"/>"
+        ),
+        para("<w:jc w:val=\"center\"/><w:spacing w:after=\"120\"/><w:widowControl/>")
+    );
+    assert_eq!(said(&usual, &[]), "");
+    for (body, expected) in [
+        ("<w:p><w:ins w:id=\"1\"><w:r><w:t>a</w:t></w:r></w:ins></w:p>".to_owned(), "the tracked changes"),
+        ("<w:p><w:del w:id=\"1\"><w:r><w:delText>a</w:delText></w:r></w:del></w:p>".into(), "the tracked changes"),
+        (run("<w:rPrChange w:id=\"1\"><w:rPr/></w:rPrChange>"), "the tracked changes"),
+        ("<w:p><w:r><w:commentReference w:id=\"1\"/></w:r></w:p>".into(), "1 comment"),
+        (run("<w:highlight w:val=\"yellow\"/>"), "highlighting"),
+        (run("<w:smallCaps/>"), "small caps and all caps"),
+        (run("<w:vanish/>"), "hidden text, which is hidden no more"),
+        (run("<w:rtl/>"), "text that runs from right to left or upright"),
+        (run("<w:something/>"), "something that WriteThen does not know"),
+        (para("<w:pBdr><w:top w:val=\"single\"/></w:pBdr>"), "borders and background colours"),
+        (para("<w:framePr w:dropCap=\"drop\"/>"), "drop caps"),
+        ("<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>".into(), "links within the document"),
+        ("<w:something/>".into(), "something that WriteThen does not know"),
+        (
+            "<w:sdt><w:sdtPr><w:date/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>".into(),
+            "fields to fill in",
+        ),
+        (
+            "<w:p/><w:sectPr><w:pgSz w:w=\"11906\"/><w:lnNumType w:countBy=\"5\"/></w:sectPr>".into(),
+            "some of the page settings",
+        ),
+        (
+            "<w:p><w:pPr><w:sectPr><w:pgSz w:w=\"1000\"/></w:sectPr></w:pPr></w:p><w:p/><w:sectPr><w:pgSz w:w=\"2000\"/>\
+             </w:sectPr>"
+                .into(),
+            "some of the page settings",
+        ),
+        (
+            "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc><w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr>\
+             </w:tbl><w:p/></w:tc></w:tr></w:tbl><w:p/>"
+                .into(),
+            "tables within tables",
+        ),
+        (
+            "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p/>\
+             </w:tc></w:tr></w:tbl><w:p/>"
+                .into(),
+            "some of the looks of the tables",
+        ),
+        ("<w:p><w:r><w:endnoteReference w:id=\"2\"/></w:r></w:p>".into(), "the endnotes, which become footnotes"),
+        (
+            "<w:p/><w:sectPr><w:footnotePr><w:numFmt w:val=\"lowerRoman\"/></w:footnotePr></w:sectPr>".into(),
+            "how the notes are numbered or where they stand",
+        ),
+        (
+            "<w:p><w:r><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>a</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict>\
+             </w:r></w:p>"
+                .into(),
+            "1 text box or drawing",
+        ),
+        ("<w:p><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath></w:p>".into(), "1 formula"),
+    ] {
+        assert_eq!(said(&body, &[]), expected, "{body}");
+    }
+    // Things that are parts of their own.
+    for (part, expected) in [
+        ("word/fonts/font1.odttf", "the fonts within the file"),
+        ("_xmlsignatures/sig1.xml", "the digital signature"),
+        ("word/vbaProject.bin", "something that WriteThen does not know"),
+    ] {
+        assert_eq!(said(&p("a"), &[(part, "x")]), expected);
+    }
+    // What stands in a table of contents is no more than that.
+    let sign = |kind: &str| format!("<w:r><w:fldChar w:fldCharType=\"{kind}\"/></w:r>");
+    let contents = format!(
+        "<w:p>{}<w:r><w:instrText> TOC \\o </w:instrText></w:r>{}<w:hyperlink w:anchor=\"_Toc1\"><w:r><w:t>One</w:t>\
+         </w:r></w:hyperlink></w:p><w:p>{}</w:p>",
+        sign("begin"),
+        sign("separate"),
+        sign("end")
+    );
+    assert_eq!(said(&contents, &[]), "fields that Word brings up to date, such as a table of contents");
+    // A style counts only if there is text in it.
+    let styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Loud\"><w:name w:val=\"Loud\"/><w:qFormat/><w:rPr><w:caps/></w:rPr></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Louder\"><w:name w:val=\"Louder\"/><w:basedOn w:val=\"Loud\"/></w:style>";
+    assert_eq!(said(&para(""), &[("styles", styles)]), "");
+    let loud = para("<w:pStyle w:val=\"Louder\"/>");
+    assert_eq!(said(&loud, &[("styles", styles)]), "small caps and all caps");
+    // Several, in the program's words for a list.
+    let two = "<w:p><w:r><w:commentReference w:id=\"1\"/><w:commentReference w:id=\"2\"/></w:r></w:p>"
+        .to_owned()
+        + &run("<w:highlight w:val=\"yellow\"/><w:em w:val=\"dot\"/>");
+    let lost = opened(&two, &[]).lost;
+    assert_eq!(lost.said(Language::ENGLISH).unwrap(), "2 comments, highlighting and text effects");
+    assert_eq!(
+        lost.said(Language::find("nl", false)).unwrap(),
+        "2 opmerkingen, markeringen en teksteffecten"
+    );
+    assert!(lost.beside(&lost).is_empty());
+    for (loss, n) in Loss::ALL.into_iter().flat_map(|loss| [(loss, 1), (loss, 2)]) {
+        let mut lost = Losses::default();
+        lost.add(loss, n);
+        let said = |code: &str| lost.said(Language::find(code, false)).unwrap();
+        assert_ne!(said("nl"), said("en"), "it has its words in Dutch");
+    }
+}
+
+/// And what the document has by now that Word has no place for.
+#[test]
+fn what_word_has_no_place_for() {
+    let doc = opened(&p("a\u{9}b"), &[]).document;
+    let lost = |doc: &Document| {
+        let written = crate::docx::to_docx_with(doc, &Even, &|_| None);
+        written.lost().said(Language::ENGLISH).unwrap_or_default()
+    };
+    assert_eq!(lost(&doc), "");
+    let with = |change: &dyn Fn(&mut Document)| {
+        let mut doc = doc.clone();
+        change(&mut doc);
+        lost(&doc)
+    };
+    const OWN: &str = "settings that only WriteThen has";
+    assert_eq!(with(&|doc| doc.paper.wrap = Twips::points(30)), OWN);
+    assert_eq!(with(&|doc| doc.paper.ruler = 80), OWN);
+    assert_eq!(with(&|doc| doc.numbering.auto_notes = false), OWN);
+    assert_eq!(with(&|doc| doc.body.paragraphs[0].insert_leader(1, '=', &CharFormat::default())), OWN);
+    assert_eq!(with(&|doc| doc.body.paragraphs[0].insert_leader(1, '.', &CharFormat::default())), "");
+    assert_eq!(with(&|doc| doc.paper.height = Twips::points(23 * 72)), "the size of the pages");
+    // What the binding, the columns and the header are is in the file.
+    assert_eq!(
+        with(&|doc| {
+            doc.paper.binding = [Twips(720), Twips(0)];
+            (doc.paper.alternate, doc.paper.columns) = (true, 2);
+            doc.numbering.first_page = 5;
+        }),
+        ""
+    );
 }
 
 /// The number of an endnote is as large as the text beside it, and stays that.

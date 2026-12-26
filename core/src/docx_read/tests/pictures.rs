@@ -163,5 +163,10 @@ fn what_is_no_picture() {
     assert_eq!(of("<c:chart r:id=\"r0\"/>", &[chart.as_bytes()]), ("[Chart: Rain in May]".to_owned(), 0, 1));
     let list = "<a:p><a:r><a:t>one</a:t></a:r></a:p><a:p/><a:p><a:r><a:t>t</a:t></a:r><a:r><a:t>wo</a:t></a:r></a:p>";
     let list = format!("<dgm:dataModel {NAMES}>{list}</dgm:dataModel>");
-    assert_eq!(of("<dgm:relIds r:dm=\"r0\"/>", &[list.as_bytes()]), is("\none\ntwo", 0));
+    let drawn = "<dgm:relIds r:dm=\"r0\"/>";
+    assert_eq!(of(drawn, &[list.as_bytes()]), is("\none\ntwo", 0));
+    // Its text is there, but the drawing would not come back.
+    let runs = format!("<w:r><w:object {NAMES}>{drawn}</w:object></w:r>");
+    let lost = read(&with(&runs, &[list.as_bytes()]), &[], &Even).unwrap().lost;
+    assert!(lost.has(crate::docx_read::Loss::Boxes));
 }

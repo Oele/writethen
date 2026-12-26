@@ -143,7 +143,23 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
     }
     let is_large = |side: i32| side > FARTHEST;
     let too_large = paper_size(&doc.paper).into_iter().any(is_large);
-    Written { bytes: zip.finish(), unseen: media.unseen, too_large }
+    Written { bytes: zip.finish(), unseen: media.unseen, too_large, own: has_own(doc) }
+}
+
+/// Whether a document has what only WriteThen's own files hold: of Page Setup, of the notes, and tabs that are filled
+/// with `=`, which Word has none of.
+fn has_own(doc: &Document) -> bool {
+    let Paper { wrap, scale, ruler, .. } = Paper::LETTER;
+    let paper = &doc.paper;
+    fn has_equals(s: &Story) -> bool {
+        s.paragraphs.iter().any(|p| {
+            let mut cells = p.table_before.iter().flat_map(|table| &table.cells);
+            p.runs().iter().any(|run| run.leader == Some('=')) || cells.any(|cell| has_equals(&cell.story))
+        })
+    }
+    (paper.wrap, paper.scale, paper.ruler) != (wrap, scale, ruler)
+        || !doc.numbering.auto_notes
+        || doc.stories().any(has_equals)
 }
 
 /// Where a paragraph is measured from.

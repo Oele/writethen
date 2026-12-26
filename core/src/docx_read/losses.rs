@@ -1,0 +1,887 @@
+//! What of a Word document would be gone from its file if WriteThen saved it there.
+//!
+//! [`LeftOut`] counts what did not come in at all. This looks through the file by itself for what came in only in
+//! part: marks of changes, borders, fields that Word keeps up to date. It knows what comes back into the file and what
+//! nobody misses there (docs/docx.md); whatever else a file has counts as a loss too, so that nothing goes in silence
+//! because nobody thought of it.
+
+use std::collections::HashSet;
+
+use super::left_out::LeftOut;
+use super::package::{Package, Text};
+use super::{address, field_kind};
+use crate::docx::xml::{Element, Event, Node, Ns, Xml};
+use crate::of_word::is_kept;
+use crate::words::Language;
+
+/// One kind of what can be lost, in the order in which it is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Loss {
+    Comments,
+    Changes,
+    Pictures,
+    /// Text boxes and other drawings, whose text comes as paragraphs.
+    Boxes,
+    /// Where pictures stand beside the text, their frames and effects.
+    Looks,
+    Bands,
+    Documents,
+    Fields,
+    InnerLinks,
+    Formulas,
+    Endnotes,
+    NoteNumbers,
+    Hidden,
+    Capitals,
+    Highlight,
+    Borders,
+    DropCaps,
+    Effects,
+    Pages,
+    Direction,
+    NestedTables,
+    Tables,
+    Forms,
+    Signature,
+    Fonts,
+    Other,
+    Damaged,
+    /// Of the document as it is now: pictures that Word cannot show, pages that are too large for it, and settings that
+    /// it has no place for.
+    Unseen,
+    TooLarge,
+    Own,
+}
+
+impl Loss {
+    pub const ALL: [Loss; 30] = [
+        Loss::Comments,
+        Loss::Changes,
+        Loss::Pictures,
+        Loss::Boxes,
+        Loss::Looks,
+        Loss::Bands,
+        Loss::Documents,
+        Loss::Fields,
+        Loss::InnerLinks,
+        Loss::Formulas,
+        Loss::Endnotes,
+        Loss::NoteNumbers,
+        Loss::Hidden,
+        Loss::Capitals,
+        Loss::Highlight,
+        Loss::Borders,
+        Loss::DropCaps,
+        Loss::Effects,
+        Loss::Pages,
+        Loss::Direction,
+        Loss::NestedTables,
+        Loss::Tables,
+        Loss::Forms,
+        Loss::Signature,
+        Loss::Fonts,
+        Loss::Other,
+        Loss::Damaged,
+        Loss::Unseen,
+        Loss::TooLarge,
+        Loss::Own,
+    ];
+
+    /// What it is called: one of them, and more, where they are counted.
+    fn named(self) -> [&'static str; 2] {
+        let same = |name| [name; 2];
+        match self {
+            Loss::Comments => ["1 comment", "{} comments"],
+            Loss::Changes => same("the tracked changes"),
+            Loss::Pictures => ["1 picture that it cannot show", "{} pictures that it cannot show"],
+            Loss::Boxes => ["1 text box or drawing", "{} text boxes and drawings"],
+            Loss::Looks => ["the place or the looks of 1 picture", "the place or the looks of {} pictures"],
+            Loss::Bands => ["1 header or footer", "{} headers or footers"],
+            Loss::Documents => ["1 document within it", "{} documents within it"],
+            Loss::Fields => same("fields that Word brings up to date, such as a table of contents"),
+            Loss::InnerLinks => same("links within the document"),
+            Loss::Formulas => ["1 formula", "{} formulas"],
+            Loss::Endnotes => same("the endnotes, which become footnotes"),
+            Loss::NoteNumbers => same("how the notes are numbered or where they stand"),
+            Loss::Hidden => same("hidden text, which is hidden no more"),
+            Loss::Capitals => same("small caps and all caps"),
+            Loss::Highlight => same("highlighting"),
+            Loss::Borders => same("borders and background colours"),
+            Loss::DropCaps => same("drop caps"),
+            Loss::Effects => same("text effects"),
+            Loss::Pages => same("some of the page settings"),
+            Loss::Direction => same("text that runs from right to left or upright"),
+            Loss::NestedTables => same("tables within tables"),
+            Loss::Tables => same("some of the looks of the tables"),
+            Loss::Forms => same("fields to fill in"),
+            Loss::Signature => same("the digital signature"),
+            Loss::Fonts => same("the fonts within the file"),
+            Loss::Other => same("something that WriteThen does not know"),
+            Loss::Damaged => same("what could not be read of the damaged file"),
+            Loss::Unseen => ["1 picture, which Word cannot show", "{} pictures, which Word cannot show"],
+            Loss::TooLarge => same("the size of the pages"),
+            Loss::Own => same("settings that only WriteThen has"),
+        }
+    }
+}
+
+/// What would be lost, each with how often.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Losses([usize; Loss::ALL.len()]);
+
+impl Losses {
+    pub fn add(&mut self, loss: Loss, count: usize) {
+        self.0[loss as usize] += count;
+    }
+
+    pub fn has(&self, loss: Loss) -> bool {
+        self.0[loss as usize] > 0
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.iter().all(|n| *n == 0)
+    }
+
+    /// These and others.
+    pub fn and(mut self, others: Losses) -> Losses {
+        Loss::ALL.into_iter().for_each(|loss| self.add(loss, others.0[loss as usize]));
+        self
+    }
+
+    /// Those of which there is nothing among others.
+    pub fn beside(mut self, others: &Losses) -> Losses {
+        Loss::ALL.into_iter().filter(|&loss| others.has(loss)).for_each(|loss| self.0[loss as usize] = 0);
+        self
+    }
+
+    /// As a list in a sentence: "3 comments, the tracked changes and highlighting". None if there is nothing.
+    pub fn said(&self, language: Language) -> Option<String> {
+        let names = Loss::ALL.into_iter().filter_map(|loss| {
+            let [one, more] = loss.named();
+            match self.0[loss as usize] {
+                0 => None,
+                1 => Some(language.say(one, "left out")),
+                n => Some(language.say(&more.replace("{}", &n.to_string()), "left out")),
+            }
+        });
+        let names: Vec<String> = names.collect();
+        match names.as_slice() {
+            [] => None,
+            [one] => Some(one.clone()),
+            [first @ .., last] => Some(language.say(&format!("{} and {last}", first.join(", ")), "left out")),
+        }
+    }
+
+    /// Those of a file, of whose styles the text uses these.
+    pub(super) fn of(package: &Package, used: &HashSet<String>, left_out: &LeftOut) -> Losses {
+        let mut scan = Scan::default();
+        let bands = package.bands.values();
+        let parts = [&package.document, &package.footnotes, &package.endnotes].into_iter().chain(bands);
+        parts.for_each(|part| scan.part(part));
+        scan.sections(&package.document.text);
+        scan.styles(&package.styles, used);
+        scan.settings(&package.settings);
+        let mut lost = scan.lost;
+        // Things that are parts of their own.
+        for (name, loss) in [
+            ("_xmlsignatures/", Loss::Signature),
+            ("word/fonts/", Loss::Fonts),
+            ("word/activex/", Loss::Forms),
+            ("word/vbaproject.bin", Loss::Other),
+            ("docmetadata/", Loss::Other),
+        ] {
+            lost.add(loss, usize::from(package.has_part_in(name)));
+        }
+        lost.add(Loss::Comments, left_out.comments);
+        lost.add(Loss::Changes, left_out.deletions);
+        lost.add(Loss::Pictures, left_out.pictures + left_out.drawings);
+        lost.add(Loss::Boxes, left_out.diagrams);
+        lost.add(Loss::Bands, left_out.bands);
+        lost.add(Loss::Documents, left_out.documents);
+        lost.add(Loss::Formulas, left_out.formulas);
+        lost.add(Loss::Damaged, usize::from(left_out.damaged));
+        lost
+    }
+}
+
+/// What a drawing has in it.
+#[derive(Default)]
+struct Drawn {
+    /// How deep it is in the part.
+    depth: usize,
+    pictures: usize,
+    shapes: usize,
+    boxes: usize,
+    /// It stands beside the text, or looks as no picture does here.
+    is_special: bool,
+}
+
+/// A field while it is read.
+struct Instruction {
+    text: String,
+    /// It is whole, and what comes now is what the field shows.
+    shows: bool,
+    /// Another field is a part of it.
+    is_nested: bool,
+    simple: bool,
+}
+
+#[derive(Default)]
+struct Scan {
+    lost: Losses,
+    fields: Vec<Instruction>,
+    drawings: Vec<Drawn>,
+}
+
+impl Scan {
+    fn lose(&mut self, loss: Loss) {
+        self.lost.add(loss, 1);
+    }
+
+    fn lose_if(&mut self, loss: Loss, is_lost: bool) {
+        self.lost.add(loss, usize::from(is_lost));
+    }
+
+    /// Looks through a part with text.
+    fn part(&mut self, part: &Text) {
+        let mut xml = Xml::new(&part.text);
+        // For each open element what its end means.
+        let mut ends: Vec<Open> = Vec::new();
+        let mut tables = 0;
+        while let Some(event) = xml.next() {
+            let e = match event {
+                Event::Start(e) => e,
+                Event::End => {
+                    match ends.pop() {
+                        Some(Open::Table) => tables -= 1,
+                        Some(Open::Drawing) => self.end_drawing(),
+                        Some(Open::Field) => self.end_field(),
+                        _ => {}
+                    }
+                    continue;
+                }
+                Event::Text(text) => {
+                    let is_instruction = matches!(ends.last(), Some(Open::Instruction));
+                    if let Some(field) = self.fields.last_mut().filter(|f| is_instruction && !f.shows) {
+                        field.text.push_str(&text);
+                    }
+                    continue;
+                }
+            };
+            let open = match e.ns {
+                Ns::Mc if e.name == "AlternateContent" => Open::Alternate(false),
+                Ns::Mc => {
+                    if let Some(Open::Alternate(read)) = ends.last_mut() {
+                        if *read || !super::is_known(&e) {
+                            xml.skip();
+                            continue;
+                        }
+                        *read = true;
+                    }
+                    Open::Nothing
+                }
+                Ns::W => match e.name {
+                    "rPr" | "pPr" | "tblPr" | "tblPrEx" | "trPr" | "tcPr" | "sdtPr" => {
+                        let node = xml.node(e);
+                        self.properties(&node);
+                        continue;
+                    }
+                    // Sections are compared with each other.
+                    "sectPr" => {
+                        xml.skip();
+                        continue;
+                    }
+                    "del" | "moveFrom" => {
+                        self.lose(Loss::Changes);
+                        xml.skip();
+                        continue;
+                    }
+                    "fldChar" => {
+                        let node = xml.node(e);
+                        self.field_sign(&node);
+                        continue;
+                    }
+                    _ => self.word(&e, part, &mut tables),
+                },
+                // What stands in the place of a formula is counted where it is read.
+                Ns::M => {
+                    xml.skip();
+                    continue;
+                }
+                Ns::Pic if e.name == "pic" => {
+                    let node = xml.node(e);
+                    if let Some(drawn) = self.drawings.last_mut() {
+                        drawn.pictures += 1;
+                        drawn.is_special |= is_special(&node);
+                    }
+                    continue;
+                }
+                _ => {
+                    self.drawing(&e);
+                    Open::Nothing
+                }
+            };
+            ends.push(open);
+        }
+        self.fields.clear();
+        self.drawings.clear();
+    }
+
+    fn word(&mut self, e: &Element, part: &Text, tables: &mut usize) -> Open {
+        match e.name {
+            "tbl" => {
+                *tables += 1;
+                self.lose_if(Loss::NestedTables, *tables > 1);
+                return Open::Table;
+            }
+            "drawing" | "pict" | "object" => {
+                self.drawings.push(Drawn { depth: self.drawings.len(), ..Drawn::default() });
+                return Open::Drawing;
+            }
+            "instrText" => return Open::Instruction,
+            "fldSimple" => {
+                self.begin_field(e.get("instr").unwrap_or_default().to_owned(), true);
+                self.show_field();
+                return Open::Field;
+            }
+            "hyperlink" => {
+                let is_outside = e.get_in(Ns::R, "id").and_then(|id| part.outside(id)).is_some();
+                self.lose_if(Loss::InnerLinks, !is_outside && !self.is_in_contents());
+            }
+            "txbxContent" => {
+                if let Some(drawn) = self.drawings.last_mut() {
+                    drawn.boxes += 1;
+                }
+            }
+            "endnoteReference" => self.lose(Loss::Endnotes),
+            "control" => self.lose(Loss::Forms),
+            "background" => self.lose(Loss::Borders),
+            // The mark of a text that was put in, or that came from elsewhere.
+            "ins" | "moveTo" | "numberingChange" => self.lose(Loss::Changes),
+            name if name.starts_with("customXml") && name.contains("Range")
+                || name.starts_with("moveFromRange")
+                || name.starts_with("moveToRange") => {}
+            // They are read as they are, are counted where they are read, or are nobody's.
+            "document"
+            | "body"
+            | "hdr"
+            | "ftr"
+            | "footnotes"
+            | "footnote"
+            | "endnotes"
+            | "endnote"
+            | "p"
+            | "r"
+            | "t"
+            | "tab"
+            | "br"
+            | "cr"
+            | "tr"
+            | "tc"
+            | "tblGrid"
+            | "gridCol"
+            | "bookmarkStart"
+            | "bookmarkEnd"
+            | "proofErr"
+            | "lastRenderedPageBreak"
+            | "commentRangeStart"
+            | "commentRangeEnd"
+            | "commentReference"
+            | "separator"
+            | "continuationSeparator"
+            | "footnoteRef"
+            | "endnoteRef"
+            | "footnoteReference"
+            | "noBreakHyphen"
+            | "softHyphen"
+            | "sym"
+            | "pgNum"
+            | "smartTag"
+            | "smartTagPr"
+            | "customXml"
+            | "customXmlPr"
+            | "attr"
+            | "sdt"
+            | "sdtContent"
+            | "sdtEndPr"
+            | "annotationRef"
+            | "delText"
+            | "delInstrText"
+            | "altChunk"
+            | "altChunkPr"
+            | "matchSrc"
+            | "subDoc"
+            | "permEnd"
+            | "placeholder"
+            | "docPart"
+            | "movie" => {}
+            _ => self.lose(Loss::Other),
+        }
+        Open::Nothing
+    }
+
+    // Fields.
+
+    fn field_sign(&mut self, node: &Node) {
+        match node.get("fldCharType") {
+            Some("begin") => {
+                self.lose_if(Loss::Forms, node.child("ffData").is_some());
+                self.begin_field(String::new(), false);
+            }
+            Some("separate") => self.show_field(),
+            Some("end") => {
+                // One without a result.
+                self.show_field();
+                self.end_field();
+            }
+            _ => {}
+        }
+    }
+
+    fn begin_field(&mut self, text: String, simple: bool) {
+        if let Some(around) = self.fields.last_mut().filter(|f| !f.shows) {
+            around.is_nested = true;
+        }
+        self.fields.push(Instruction { text, shows: false, is_nested: false, simple });
+    }
+
+    fn show_field(&mut self) {
+        let Some(field) = self.fields.last_mut().filter(|f| !f.shows) else { return };
+        field.shows = true;
+        let (text, is_nested) = (field.text.trim().to_owned(), field.is_nested);
+        let word = text.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
+        let is_in_contents = self.is_in_contents_but_last();
+        match word.as_str() {
+            // What stands in a table of contents is a part of it.
+            _ if is_in_contents => {}
+            "FORMTEXT" | "FORMCHECKBOX" | "FORMDROPDOWN" => self.lose(Loss::Forms),
+            "HYPERLINK" if address(&text).is_some() => {}
+            "HYPERLINK" => self.lose(Loss::InnerLinks),
+            // These are counted as formulas, or are the sign itself.
+            "EQ" | "SYMBOL" => {}
+            "" => {}
+            _ if !is_nested && (is_kept(&text) || field_kind(&text).is_some()) => {}
+            _ => self.lose(Loss::Fields),
+        }
+    }
+
+    fn end_field(&mut self) {
+        self.fields.pop();
+    }
+
+    fn is_in_contents(&self) -> bool {
+        self.fields.iter().any(Instruction::is_contents)
+    }
+
+    fn is_in_contents_but_last(&self) -> bool {
+        self.fields.iter().rev().skip(1).any(Instruction::is_contents)
+    }
+
+    // Drawings.
+
+    fn drawing(&mut self, e: &Element) {
+        let Some(drawn) = self.drawings.last_mut() else { return };
+        match (e.ns, e.name) {
+            (Ns::Wp, "anchor") => drawn.is_special = true,
+            (Ns::A, "hlinkClick") => drawn.is_special = true,
+            (Ns::Wps, "wsp") => drawn.shapes += 1,
+            // What a shape is filled with is read as a picture.
+            (Ns::A, "blip") => drawn.pictures += 1,
+            (Ns::V, "imagedata") => drawn.pictures += 1,
+            (
+                Ns::V,
+                "shape" | "rect" | "roundrect" | "oval" | "line" | "polyline" | "arc" | "curve" | "image",
+            ) => {
+                drawn.shapes += 1;
+                let style = e.get("style").unwrap_or_default().replace(' ', "");
+                drawn.is_special |= style.contains("position:absolute");
+            }
+            _ => {}
+        }
+    }
+
+    fn end_drawing(&mut self) {
+        let Some(drawn) = self.drawings.pop() else { return };
+        let Drawn { depth, pictures, shapes, boxes, is_special } = drawn;
+        // One without a picture or a text in it is counted where it is read.
+        let is_older_picture = boxes == 0 && shapes == pictures;
+        self.lose_if(Loss::Boxes, boxes > 0 || (pictures > 0 && shapes > 0 && !is_older_picture));
+        self.lose_if(Loss::Looks, pictures > 0 && is_special);
+        // What is within another one belongs to that.
+        if let Some(around) = self.drawings.last_mut().filter(|_| depth > 0) {
+            around.boxes += boxes;
+        }
+    }
+
+    // Properties.
+
+    fn properties(&mut self, node: &Node) {
+        match node.name {
+            "rPr" => self.of_text(node),
+            "pPr" => self.of_paragraph(node),
+            "sdtPr" => self.of_control(node),
+            _ => self.of_table(node),
+        }
+    }
+
+    fn of_text(&mut self, node: &Node) {
+        for n in &node.children {
+            let is_on = super::on(n);
+            let val = n.val().unwrap_or_default();
+            let lost = match (n.ns, n.name) {
+                (
+                    Ns::W14,
+                    "glow" | "shadow" | "reflection" | "textOutline" | "textFill" | "scene3d" | "props3d",
+                ) => Loss::Effects,
+                // How letters are joined and figures stand, which newer versions say of all text.
+                (Ns::W14 | Ns::Other, _) => continue,
+                (Ns::W, "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange") => Loss::Changes,
+                (Ns::W, "caps" | "smallCaps") if is_on => Loss::Capitals,
+                (Ns::W, "vanish") if is_on => Loss::Hidden,
+                (Ns::W, "highlight") if val != "none" => Loss::Highlight,
+                (Ns::W, "shd") if has_color(n) => Loss::Highlight,
+                (Ns::W, "bdr") if is_line(n) => Loss::Borders,
+                (Ns::W, "emboss" | "imprint") if is_on => Loss::Effects,
+                (Ns::W, "effect" | "em") if val != "none" => Loss::Effects,
+                (Ns::W, "w") if val.trim_end_matches('%') != "100" => Loss::Effects,
+                (Ns::W, "fitText" | "eastAsianLayout") => Loss::Effects,
+                (Ns::W, "rtl" | "cs") if is_on => Loss::Direction,
+                (
+                    Ns::W,
+                    "rStyle" | "rFonts" | "b" | "bCs" | "i" | "iCs" | "caps" | "smallCaps" | "strike"
+                    | "dstrike" | "outline" | "shadow" | "emboss" | "imprint" | "noProof" | "snapToGrid"
+                    | "vanish" | "webHidden" | "color" | "spacing" | "w" | "kern" | "position" | "sz"
+                    | "szCs" | "highlight" | "u" | "effect" | "bdr" | "shd" | "vertAlign" | "rtl" | "cs"
+                    | "em" | "lang" | "specVanish" | "oMath",
+                ) => continue,
+                _ => Loss::Other,
+            };
+            self.lose(lost);
+        }
+    }
+
+    fn of_paragraph(&mut self, node: &Node) {
+        for n in &node.children {
+            let lost = match (n.ns, n.name) {
+                (Ns::W, "rPr") => {
+                    self.of_text(n);
+                    continue;
+                }
+                (Ns::W, "pPrChange") => Loss::Changes,
+                (Ns::W, "framePr") if n.get("dropCap").is_some_and(|kind| kind != "none") => Loss::DropCaps,
+                (Ns::W, "framePr") => Loss::Boxes,
+                (Ns::W, "pBdr") if n.children.iter().any(|n| is_line(n)) => Loss::Borders,
+                (Ns::W, "shd") if has_color(n) => Loss::Borders,
+                (Ns::W, "bidi") if super::on(n) => Loss::Direction,
+                (Ns::W, "textDirection") if n.val().is_some_and(|v| v != "lrTb" && v != "tb") => {
+                    Loss::Direction
+                }
+                (
+                    Ns::W,
+                    "pStyle"
+                    | "keepNext"
+                    | "keepLines"
+                    | "pageBreakBefore"
+                    | "widowControl"
+                    | "numPr"
+                    | "suppressLineNumbers"
+                    | "pBdr"
+                    | "shd"
+                    | "tabs"
+                    | "suppressAutoHyphens"
+                    | "kinsoku"
+                    | "wordWrap"
+                    | "overflowPunct"
+                    | "topLinePunct"
+                    | "autoSpaceDE"
+                    | "autoSpaceDN"
+                    | "bidi"
+                    | "adjustRightInd"
+                    | "snapToGrid"
+                    | "spacing"
+                    | "ind"
+                    | "contextualSpacing"
+                    | "mirrorIndents"
+                    | "suppressOverlap"
+                    | "jc"
+                    | "textDirection"
+                    | "textAlignment"
+                    | "textboxTightWrap"
+                    | "outlineLvl"
+                    | "divId"
+                    | "cnfStyle"
+                    | "sectPr",
+                ) => continue,
+                (Ns::W, _) => Loss::Other,
+                _ => continue,
+            };
+            self.lose(lost);
+        }
+    }
+
+    /// A table, a row or a cell.
+    fn of_table(&mut self, node: &Node) {
+        for n in &node.children {
+            let val = n.val().unwrap_or_default();
+            let lost = match (n.ns, n.name) {
+                (Ns::W, name) if name.ends_with("Change") || matches!(name, "ins" | "del" | "cellMerge") => {
+                    Loss::Changes
+                }
+                (Ns::W, "cellIns" | "cellDel") => Loss::Changes,
+                (Ns::W, "tblHeader") if super::on(n) => Loss::Tables,
+                (Ns::W, "tblpPr" | "tblCellSpacing") => Loss::Tables,
+                (Ns::W, "vAlign") if val != "top" => Loss::Tables,
+                (Ns::W, "tblBorders" | "tcBorders") if n.children.iter().any(|n| is_colored(n)) => {
+                    Loss::Tables
+                }
+                (Ns::W, "bidiVisual") if super::on(n) => Loss::Direction,
+                (Ns::W, "textDirection") if !matches!(val, "lrTb" | "tb") => Loss::Direction,
+                (Ns::W, "tblCaption" | "tblDescription") if !val.trim().is_empty() => Loss::Tables,
+                (
+                    Ns::W,
+                    "tblStyle"
+                    | "tblOverlap"
+                    | "bidiVisual"
+                    | "tblStyleRowBandSize"
+                    | "tblStyleColBandSize"
+                    | "tblW"
+                    | "jc"
+                    | "tblInd"
+                    | "tblBorders"
+                    | "shd"
+                    | "tblLayout"
+                    | "tblCellMar"
+                    | "tblLook"
+                    | "tblCaption"
+                    | "tblDescription"
+                    | "cnfStyle"
+                    | "divId"
+                    | "gridBefore"
+                    | "gridAfter"
+                    | "wBefore"
+                    | "wAfter"
+                    | "cantSplit"
+                    | "trHeight"
+                    | "tblHeader"
+                    | "hidden"
+                    | "tcW"
+                    | "gridSpan"
+                    | "hMerge"
+                    | "vMerge"
+                    | "tcBorders"
+                    | "noWrap"
+                    | "tcMar"
+                    | "textDirection"
+                    | "tcFitText"
+                    | "vAlign"
+                    | "hideMark"
+                    | "headers",
+                ) => continue,
+                (Ns::W, _) => Loss::Other,
+                _ => continue,
+            };
+            self.lose(lost);
+        }
+    }
+
+    /// A content control: a place to fill something in, or only the mark that something came from Word's own
+    /// collection, such as a page number.
+    fn of_control(&mut self, node: &Node) {
+        let is = |names: &[&str]| node.children.iter().any(|n| names.contains(&n.name));
+        if is(&["citation", "bibliography"]) {
+            self.lose(Loss::Fields);
+        } else if is(&["dataBinding"]) || !is(&["docPartObj", "docPartList"]) {
+            self.lose(Loss::Forms);
+        }
+    }
+
+    // The document as a whole.
+
+    /// The first section's page is that of all, as far as a document has a place for its settings.
+    fn sections(&mut self, text: &str) {
+        let mut xml = Xml::new(text);
+        let mut first: Option<Vec<String>> = None;
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.is(Ns::W, "sectPrChange") {
+                self.lose(Loss::Changes);
+                xml.skip();
+            }
+            if !e.is(Ns::W, "sectPr") {
+                continue;
+            }
+            let node = xml.node(e);
+            self.lose_if(Loss::Changes, node.child("sectPrChange").is_some());
+            let is_first = first.is_none();
+            let page = page(&node);
+            let is_other = first.get_or_insert_with(|| page.clone()) != &page;
+            let of_page = |n: &Node| match n.name {
+                "vAlign" => n.val() != Some("top"),
+                "lnNumType" | "pgBorders" => true,
+                "pgNumType" => {
+                    let is_other =
+                        n.get("fmt").is_some_and(|f| f != "decimal") || n.get("chapStyle").is_some();
+                    is_other || !is_first && n.get("start").is_some()
+                }
+                "cols" => {
+                    let widths: HashSet<_> =
+                        n.children.iter().filter(|c| c.name == "col").map(|c| c.get("w")).collect();
+                    n.get("sep").is_some_and(|v| matches!(v, "1" | "true" | "on")) || widths.len() > 1
+                }
+                "type" => matches!(n.val(), Some("evenPage" | "oddPage")),
+                _ => false,
+            };
+            self.lose_if(Loss::Pages, is_other || node.children.iter().any(of_page));
+            for n in &node.children {
+                match n.name {
+                    "bidi" => self.lose_if(Loss::Direction, super::on(n)),
+                    "textDirection" => self.lose_if(Loss::Direction, n.val().is_some_and(|v| v != "lrTb")),
+                    "footnotePr" => self.lose_if(Loss::NoteNumbers, is_other_note(n)),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The styles that the text has, and those that these are based on.
+    fn styles(&mut self, text: &str, used: &HashSet<String>) {
+        let mut xml = Xml::new(text);
+        let mut styles: Vec<Node> = Vec::new();
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.is(Ns::W, "style") {
+                styles.push(xml.node(e));
+            } else if e.ns == Ns::W && matches!(e.name, "rPrDefault" | "pPrDefault") {
+                let node = xml.node(e);
+                node.children.iter().for_each(|n| self.properties(n));
+            }
+        }
+        let of = |name: &str| {
+            styles.iter().find(|s| s.get("styleId") == Some(name)).and_then(|s| s.child("basedOn")?.val())
+        };
+        let mut wanted: HashSet<&str> = HashSet::new();
+        let normal =
+            styles.iter().filter(|s| s.get("default").is_some_and(|v| matches!(v, "1" | "true" | "on")));
+        for name in normal.filter_map(|s| s.get("styleId")).chain(used.iter().map(String::as_str)) {
+            let mut next = Some(name);
+            while let Some(name) = next.filter(|name| wanted.insert(name)) {
+                next = of(name);
+            }
+        }
+        for style in styles.iter().filter(|s| s.get("styleId").is_some_and(|id| wanted.contains(id))) {
+            // What a table's style says of its first row, of every second one…
+            let parts = style.children.iter().filter(|n| n.name == "tblStylePr").flat_map(|n| &n.children);
+            let looks = |n: &&Node| matches!(n.name, "rPr" | "pPr" | "tblPr" | "trPr" | "tcPr");
+            style.children.iter().chain(parts).filter(looks).for_each(|n| self.properties(n));
+        }
+    }
+
+    fn settings(&mut self, text: &str) {
+        let mut xml = Xml::new(text);
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.ns != Ns::W || e.name == "settings" {
+                continue;
+            }
+            let node = xml.node(e);
+            match node.name {
+                "footnotePr" => self.lose_if(Loss::NoteNumbers, is_other_note(&node)),
+                "gutterAtTop" | "bookFoldPrinting" | "bookFoldRevPrinting" | "printTwoOnOne" => {
+                    self.lose_if(Loss::Pages, super::on(&node));
+                }
+                "mailMerge" => self.lose(Loss::Other),
+                "documentProtection" => self.lose_if(
+                    Loss::Forms,
+                    node.get("edit") == Some("forms")
+                        && node.get("enforcement").is_some_and(|v| matches!(v, "1" | "true" | "on")),
+                ),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// What the end of an element means.
+enum Open {
+    Nothing,
+    Alternate(bool),
+    Table,
+    Drawing,
+    Instruction,
+    Field,
+}
+
+impl Instruction {
+    fn is_contents(&self) -> bool {
+        let word = self.text.split_whitespace().next().unwrap_or_default().to_ascii_uppercase();
+        self.shows && !self.simple && matches!(word.as_str(), "TOC" | "INDEX" | "TOA" | "BIBLIOGRAPHY")
+    }
+}
+
+/// What a section says of its page that a whole document has alike.
+fn page(node: &Node) -> Vec<String> {
+    let says = |name: &str, what: &[(&str, &str)]| -> Vec<String> {
+        let n = node.child(name);
+        what.iter().map(|&(name, usual)| n.and_then(|n| n.get(name)).unwrap_or(usual).to_owned()).collect()
+    };
+    let columns = node.child("cols").and_then(|n| n.get("num")).unwrap_or("1") != "1";
+    [
+        says("pgSz", &[("w", ""), ("h", "")]),
+        says("pgMar", &[("left", ""), ("right", ""), ("top", ""), ("bottom", ""), ("gutter", "0")]),
+        says("cols", &[("num", "1")]),
+        if columns { says("cols", &[("space", "720")]) } else { Vec::new() },
+    ]
+    .concat()
+}
+
+/// Whether notes are numbered otherwise than 1, 2, 3 to the end, or stand elsewhere than at the foot of the page.
+fn is_other_note(node: &Node) -> bool {
+    let val = |name: &str| node.child(name).and_then(|n| n.val());
+    val("numFmt").is_some_and(|v| v != "decimal")
+        || val("numRestart").is_some_and(|v| v != "continuous")
+        || val("pos").is_some_and(|v| v != "pageBottom")
+}
+
+fn is_line(node: &Node) -> bool {
+    node.val().is_some_and(|kind| !matches!(kind, "nil" | "none"))
+}
+
+fn is_colored(node: &Node) -> bool {
+    is_line(node) && node.get("color").is_some_and(|c| !matches!(c, "auto" | "000000"))
+}
+
+/// Whether there is something behind the text: a colour or a pattern.
+fn has_color(node: &Node) -> bool {
+    let fill = node.get("fill").unwrap_or("auto");
+    let has_pattern = !matches!(node.val(), None | Some("clear" | "nil"));
+    has_pattern || !(fill == "auto" || fill.eq_ignore_ascii_case("ffffff"))
+}
+
+/// Whether a picture has a frame, a form or an effect that it would lose.
+fn is_special(node: &Node) -> bool {
+    let of = |names: &[&str]| {
+        let mut node = Some(node);
+        for name in names {
+            node = node.and_then(|n| n.children.iter().find(|c| c.name == *name));
+        }
+        node
+    };
+    let line = of(&["spPr", "ln"])
+        .is_some_and(|n| !n.children.is_empty() && !n.children.iter().any(|c| c.name == "noFill"));
+    let form = of(&["spPr", "custGeom"]).is_some()
+        || of(&["spPr", "prstGeom"]).is_some_and(|n| n.get_in(Ns::None, "prst").is_some_and(|p| p != "rect"));
+    let has_effect = |n: &Node| !n.children.is_empty();
+    let effect = ["effectLst", "effectDag", "scene3d", "sp3d"]
+        .iter()
+        .any(|name| of(&["spPr", name]).is_some_and(has_effect));
+    // What a newer form of the picture has besides, or how its colours are changed.
+    let blip = of(&["blipFill", "blip"]).is_some_and(|blip| {
+        let own =
+            blip.children.iter().filter(|n| n.name != "extLst").any(|n| {
+                n.name != "alphaModFix" || n.get_in(Ns::None, "amt").is_some_and(|amt| amt != "100000")
+            });
+        let more = blip.children.iter().filter(|n| n.name == "extLst").flat_map(|n| &n.children);
+        own || more.flat_map(|ext| &ext.children).any(|n| matches!(n.name, "svgBlip" | "imgProps"))
+    });
+    line || form || effect || blip || of(&["nvPicPr", "cNvPr", "hlinkClick"]).is_some()
+}

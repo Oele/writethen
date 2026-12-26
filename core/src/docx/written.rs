@@ -1,5 +1,6 @@
 //! A .docx that was written, and what its reader is told of it.
 
+use crate::docx_read::{Loss, Losses};
 use crate::words::Language;
 
 /// The file, and what Word has no place for that somebody would miss there (docs/docx.md has the rest).
@@ -10,9 +11,20 @@ pub struct Written {
     pub unseen: usize,
     /// Whether the pages are larger than Word's largest, and so are smaller in the file.
     pub too_large: bool,
+    /// Whether the document has settings of WriteNow's own, which are gone when the file is opened again.
+    pub own: bool,
 }
 
 impl Written {
+    /// What of the document would be gone if this were its only file.
+    pub fn lost(&self) -> Losses {
+        let mut lost = Losses::default();
+        lost.add(Loss::Unseen, self.unseen);
+        lost.add(Loss::TooLarge, usize::from(self.too_large));
+        lost.add(Loss::Own, usize::from(self.own));
+        lost
+    }
+
     /// What the user is told once the copy is saved, if there is anything to tell.
     pub fn said(&self, language: Language) -> Option<String> {
         let pictures = match self.unseen {

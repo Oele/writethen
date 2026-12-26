@@ -101,6 +101,12 @@ impl<'d> Package<'d> {
     pub(super) fn part(&self, name: &str) -> Option<Vec<u8>> {
         self.zip.part(name).map(|part| part.bytes)
     }
+
+    /// Whether there is a part whose name begins so.
+    pub(super) fn has_part_in(&self, folder: &str) -> bool {
+        self.zip.names().any(|name| name.starts_with(folder))
+    }
+
     pub(super) fn text(&self, name: &str) -> Option<String> {
         self.part(name).map(|bytes| decode(&bytes).into_owned())
     }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use writethen_core::words::{Language, split_context, split_end};
 
 /// The sources with texts for the screen; of a folder all but the tests.
-const SOURCES: [&str; 18] = [
+const SOURCES: [&str; 19] = [
     "core/src/session.rs",
     "core/src/session",
     "core/src/definition.rs",
@@ -20,6 +20,7 @@ const SOURCES: [&str; 18] = [
     "core/src/macwrite/write.rs",
     "core/src/docx/written.rs",
     "core/src/docx_read/left_out.rs",
+    "core/src/docx_read/losses.rs",
     "mac/Sources/Core",
     "mac/Sources/WriteThen",
     "web/page",
@@ -123,6 +124,9 @@ const NOT_SHOWN: &[&str] = &[
      tells the version",
     // Names that systems know.
     "Accept-Language",
+    "AlternateContent",
+    "Range",
+    "Change",
     "Cache-Control",
     "Content-Security-Policy",
     "Content-Type",

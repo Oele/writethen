@@ -12,6 +12,7 @@
 mod kept;
 mod left_out;
 pub(crate) mod lists;
+mod losses;
 mod package;
 mod pictures;
 mod styles;
@@ -34,6 +35,7 @@ use crate::rtf_read::{
 use crate::style::{FOOTNOTE_NUMBER, FOOTNOTE_REFERENCE};
 pub use left_out::LeftOut;
 use lists::{Label, Lists};
+pub use losses::{Loss, Losses};
 use package::Package;
 use package::{Kind, kind};
 pub use pictures::Wanted;
@@ -70,6 +72,8 @@ pub enum Refusal {
 pub struct Opened {
     pub document: Document,
     pub left_out: LeftOut,
+    /// What would be gone from the file if the document were saved in its place.
+    pub lost: Losses,
 }
 
 /// The images in a .docx that a shell is to decode, in the order in which [`read`] takes the pictures of them.
@@ -95,7 +99,8 @@ pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) ->
     let mut document = walker.names.r.document();
     left_out.bands += walker.names.r.lost_bands;
     document.word = Some(Arc::new(WordFile::of(&walker, lists, &document)));
-    Ok(Opened { document, left_out })
+    let lost = if package.ours { Losses::default() } else { Losses::of(&package, &walker.used, &left_out) };
+    Ok(Opened { document, left_out, lost })
 }
 
 /// Why a file that has to do with Word is not opened; None for one that is, and for any other file.
@@ -517,6 +522,7 @@ struct Walker<'p> {
     styles: Styles,
     lists: Lists,
     /// The styles that the text has, by their names in the file.
+    used: HashSet<String>,
     sections: Vec<Sect>,
     /// How many sections have begun.
     section: usize,
@@ -570,6 +576,7 @@ impl<'p> Walker<'p> {
             part: &package.document,
             styles,
             lists,
+            used,
             sections,
             section: 0,
             flow: Flow::new(),
@@ -1023,6 +1030,7 @@ impl<'p> Walker<'p> {
             return;
         }
         self.drawn += 1;
+        self.left_out.diagrams += 1;
         let ends = self.names.r.innermost();
         self.begin_story(ends);
         for text in paragraphs {
