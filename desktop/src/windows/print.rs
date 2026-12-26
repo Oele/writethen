@@ -41,9 +41,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Pdf::PdfCreateRenderer;
 use windows::Win32::System::WinRT::{BSOS_DEFAULT, CreateRandomAccessStreamOverStream};
 use windows::Win32::UI::Controls::Dialogs::{
-    DEVNAMES, PD_HIDEPRINTTOFILE, PD_NOCURRENTPAGE, PD_NOSELECTION, PD_PAGENUMS, PD_RESULT_CANCEL,
-    PD_RESULT_PRINT, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PRINTPAGERANGE,
-    PrintDlgExW, START_PAGE_GENERAL,
+    DEVNAMES, PD_HIDEPRINTTOFILE, PD_NOCURRENTPAGE, PD_NOPAGENUMS, PD_NOSELECTION, PD_PAGENUMS,
+    PD_RESULT_CANCEL, PD_RESULT_PRINT, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW,
+    PRINTPAGERANGE, PrintDlgExW, START_PAGE_GENERAL,
 };
 use windows::Win32::UI::Controls::{
     BST_CHECKED, CheckDlgButton, CheckRadioButton, CreatePropertySheetPageW, DLG_BUTTON_CHECK_STATE,
@@ -120,11 +120,12 @@ fn wrong(error: &Error) -> String {
 
 impl Chosen {
     /// What Windows prints with unless something else is chosen; nothing without a printer.
-    fn usual(owner: HWND) -> Self {
+    pub fn usual(owner: HWND) -> Self {
         let mut ask = PRINTDLGEXW {
             lStructSize: size_of::<PRINTDLGEXW>() as u32,
             hwndOwner: owner,
-            Flags: PD_RETURNDEFAULT,
+            // Without a list of pages it answers only when it is told that there are none.
+            Flags: PD_RETURNDEFAULT | PD_NOPAGENUMS,
             nStartPage: START_PAGE_GENERAL,
             ..Default::default()
         };
@@ -151,7 +152,7 @@ impl Chosen {
     }
 
     /// The printer and its port.
-    fn printer(&self) -> Option<[HSTRING; 2]> {
+    pub fn printer(&self) -> Option<[HSTRING; 2]> {
         if self.names.len() < size_of::<DEVNAMES>() {
             return None;
         }
@@ -348,7 +349,24 @@ fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Resu
     if before.mode.is_empty() {
         before = Chosen::usual(owner);
     }
-    before.on(size);
+    let told = |what: &str, chosen: &Chosen| {
+        use std::io::Write;
+        let log = std::fs::OpenOptions::new().append(true).create(true).open("C:\\Users\\Public\\print.log");
+        let mode = chosen.mode().map(|m| unsafe {
+            let p = m.Anonymous1.Anonymous1;
+            (m.dmSize, m.dmDriverExtra, m.dmFields.0, p.dmOrientation, p.dmPaperSize, p.dmPaperWidth, p.dmPaperLength)
+        });
+        if let Ok(mut log) = log {
+            let _ = writeln!(log, "{what}: names {:?} len {} mode {mode:?}", chosen.printer(), chosen.mode.len());
+        }
+    };
+    told("before", &before);
+    let done = before.on(size);
+    told(&format!("on {size:?} {done:?}"), &before);
+    if let Some([printer, port]) = before.printer() {
+        let known = papers(&printer, &port);
+        told(&format!("papers {} {:?}", known.len(), known.iter().filter(|p| p.0 == 9).collect::<Vec<_>>()), &before);
+    }
     let mut ranges = [PRINTPAGERANGE { nFromPage: 1, nToPage: pages }; 20];
     let given = |bytes: &[u8]| Memory::new(bytes).map(|memory| memory.0);
     let some = !before.mode.is_empty();
@@ -385,6 +403,7 @@ fn dialog(owner: HWND, mut before: Chosen, size: (f64, f64), pages: u32) -> Resu
     // SAFETY: all it points to is there until it returns.
     unsafe { PrintDlgExW(&mut ask)? };
     let chosen = Chosen::take(&ask);
+    told(&format!("after {}", ask.dwResultAction), &chosen);
     let wanted: Vec<_> = match ask.dwResultAction {
         PD_RESULT_PRINT if ask.Flags.contains(PD_PAGENUMS) => ranges[..ask.nPageRanges as usize]
             .iter()
