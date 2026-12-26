@@ -531,8 +531,14 @@ function zoomTo(size, x, y, at) {
     const isAtTop = desk.scrollTop === 0;
     at = active();
     [x, y] = at ? pages.toScreen(at.x, at.y) : [left, top];
-    if (x < left || x > left + desk.clientWidth || y < top || y > bottom) [x, y] = [left + desk.clientWidth / 2, (top + bottom) / 2];
+    const isAway = x < left || x > left + desk.clientWidth || y < top || y > bottom;
+    if (isAway) [x, y] = [left + desk.clientWidth / 2, (top + bottom) / 2];
     view = pages.zoomTo(size, x, y);
+    if (at && !isAway) {
+      // As after typing: with the line's start in sight, where there is room.
+      went = {};
+      showCaret();
+    }
     // From the document's start it still shows that, if the insertion point does too.
     if (isAtTop && (!at || (at.y + at.height - pages.start) * pages.zoom < bottom - top)) desk.scrollTop = 0;
   } else view = pages.zoomTo(size, x, y, at);

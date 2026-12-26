@@ -440,6 +440,38 @@ pageTest("the start of a new line is in sight, and the page stays still within o
   assert.deepEqual([await at(), await startShows()], [0, true]);
 }, { width: 500 });
 
+pageTest("larger pages show the start of the line where there is room for it", async (tab) => {
+  await tab.type("The quick brown fox jumps over it");
+  const shows = async () => {
+    const { caret, lines } = await tab.view();
+    const { left, right } = await deskIs(tab);
+    const [start, end] = await Promise.all([lines[0].pieces[0].x, caret.x].map(async (x) => (await toScreen(tab, x, 0))[0]));
+    return [start >= left, end < right];
+  };
+  for (const size of [150, 200, 100, 200]) {
+    await choose(tab, size);
+    assert.deepEqual(await shows(), [true, true], `at ${size} %`);
+  }
+  // Where there is none, the insertion point goes before.
+  await choose(tab, 400);
+  assert.deepEqual(await shows(), [false, true]);
+  // Who reads elsewhere keeps the middle of what the window shows.
+  await choose(tab, 100);
+  await tab.type("\n".repeat(60));
+  await tab.press("⌘Home", "⌘ArrowRight");
+  const middle = () => tab.page.evaluate(() => {
+    const desk = document.getElementById("desk");
+    const { left } = desk.getBoundingClientRect();
+    const [start, next] = [0, 1].map((x) => window.writethen.pages.toScreen(x, 0)[0]);
+    return (left + desk.clientWidth / 2 - start) / (next - start);
+  });
+  await tab.page.evaluate(() => (document.getElementById("desk").scrollTop = 700));
+  await becomes("the insertion point is out of sight", () => caretShows(tab), false);
+  const before = await middle();
+  await choose(tab, 200);
+  assert.ok(Math.abs((await middle()) - before) < 2, `from ${before} to ${await middle()}`);
+}, { width: 700 });
+
 pageTest("a drag past the side of the window goes on there", async (tab) => {
   await tab.fill("The quick brown fox jumps over the lazy dog, and the dog does not mind it at all. ".repeat(3));
   await choose(tab, 400);
