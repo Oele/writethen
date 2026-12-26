@@ -1,0 +1,9 @@
+name: loop
+description: Does the numbered scripts of a branch, one after the other, and hands back what each leaves.
+inputs:
+  steps:
+    description: The branch with the scripts.
+    required: true
+runs:
+  using: node24
+  main: index.js
