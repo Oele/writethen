@@ -1,9 +1,12 @@
 # Publishes the site once more: the web page as main published it last, with the lists of the newest release beside it.
 # release.yml starts this, and whoever has withdrawn a release (docs/releasing.md). It is not part of release.yml, as
-# GitHub lets only main publish the site.
+# GitHub lets only main publish the site. So no branch can try it out: a change to it is tried on main at once.
 name: site
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/site.yml, .github/site.sh, .github/newest.sh]
 permissions:
   contents: read
 jobs:
@@ -34,10 +37,11 @@ jobs:
             | select((.expired | not) and .workflow_run.head_branch == "main"
               and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at).workflow_run.id // empty')
           [ -n "$run" ] || { echo "::error::there is no page of the last 90 days: run check on main again"; exit 1; }
-          bash .github/gh.sh run download "$run" --name page --dir web
-      - run: bash .github/site.sh web
+          # In a folder of its own: it does not write over files that are there.
+          bash .github/gh.sh run download "$run" --name page --dir target/site
+      - run: bash .github/site.sh target/site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: web
+          path: target/site
       - id: deploy
         uses: actions/deploy-pages@v5
