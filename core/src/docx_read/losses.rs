@@ -40,6 +40,8 @@ pub enum Loss {
     Pages,
     Direction,
     NestedTables,
+    /// Tables with a row that fits on no page, which are text here.
+    TallRows,
     Tables,
     Forms,
     Signature,
@@ -54,7 +56,7 @@ pub enum Loss {
 }
 
 impl Loss {
-    pub const ALL: [Loss; 30] = [
+    pub const ALL: [Loss; 31] = [
         Loss::Comments,
         Loss::Changes,
         Loss::Pictures,
@@ -76,6 +78,7 @@ impl Loss {
         Loss::Pages,
         Loss::Direction,
         Loss::NestedTables,
+        Loss::TallRows,
         Loss::Tables,
         Loss::Forms,
         Loss::Signature,
@@ -112,6 +115,7 @@ impl Loss {
             Loss::Pages => same("some of the page settings"),
             Loss::Direction => same("text that runs from right to left or upright"),
             Loss::NestedTables => same("tables within tables"),
+            Loss::TallRows => same("tables with a row that is longer than a page, which become text"),
             Loss::Tables => same("some of the looks of the tables"),
             Loss::Forms => same("fields to fill in"),
             Loss::Signature => same("the digital signature"),
@@ -213,6 +217,8 @@ impl Losses {
         lost.add(Loss::Pictures, left_out.pictures + left_out.drawings);
         lost.add(Loss::Boxes, left_out.diagrams);
         lost.add(Loss::Bands, left_out.bands);
+        lost.add(Loss::TallRows, left_out.tall_rows);
+        lost.add(Loss::Tables, left_out.narrowed_tables);
         lost.add(Loss::Documents, left_out.documents);
         lost.add(Loss::Formulas, left_out.formulas);
         lost.add(Loss::Damaged, usize::from(left_out.damaged));
@@ -300,6 +306,7 @@ impl Scan {
                     "rPr" | "pPr" | "tblPr" | "tblPrEx" | "trPr" | "tcPr" | "sdtPr" => {
                         let node = xml.node(e);
                         self.properties(&node);
+                        self.lose_if(Loss::Other, node.name == "pPr" && is_tight(&node));
                         continue;
                     }
                     // Sections are compared with each other.
@@ -644,14 +651,14 @@ impl Scan {
                     Loss::Changes
                 }
                 (Ns::W, "cellIns" | "cellDel") => Loss::Changes,
-                (Ns::W, "tblHeader") if super::on(n) => Loss::Tables,
                 (Ns::W, "tblpPr" | "tblCellSpacing") => Loss::Tables,
-                (Ns::W, "vAlign") if val != "top" => Loss::Tables,
-                (Ns::W, "tblBorders" | "tcBorders") if n.children.iter().any(|n| is_colored(n)) => {
+                // From corner to corner.
+                (Ns::W, "tcBorders")
+                    if n.children.iter().any(|n| matches!(n.name, "tl2br" | "tr2bl") && is_line(n)) =>
+                {
                     Loss::Tables
                 }
                 (Ns::W, "bidiVisual") if super::on(n) => Loss::Direction,
-                (Ns::W, "textDirection") if !matches!(val, "lrTb" | "tb") => Loss::Direction,
                 (Ns::W, "tblCaption" | "tblDescription") if !val.trim().is_empty() => Loss::Tables,
                 (
                     Ns::W,
@@ -858,12 +865,16 @@ fn is_other_note(node: &Node) -> bool {
         || val("pos").is_some_and(|v| v != "pageBottom")
 }
 
-fn is_line(node: &Node) -> bool {
-    node.val().is_some_and(|kind| !matches!(kind, "nil" | "none"))
+/// Whether a paragraph's lines are closer to each other than those of its font. A document has no such ones, and only
+/// a style can say it of itself (`of_word.rs`).
+fn is_tight(node: &Node) -> bool {
+    let Some(spacing) = node.child("spacing") else { return false };
+    let lines = spacing.get("line").and_then(super::twips);
+    lines.is_some_and(|n| n < 240) && matches!(spacing.get("lineRule"), None | Some("auto"))
 }
 
-fn is_colored(node: &Node) -> bool {
-    is_line(node) && node.get("color").is_some_and(|c| !matches!(c, "auto" | "000000"))
+fn is_line(node: &Node) -> bool {
+    node.val().is_some_and(|kind| !matches!(kind, "nil" | "none"))
 }
 
 /// Whether there is something behind the text: a colour or a pattern.

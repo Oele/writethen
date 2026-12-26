@@ -2,10 +2,12 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::sync::Arc;
 
-use super::Writer;
+use super::{Edges, Writer};
 use crate::document::{Cell, Table};
 use crate::format::{Alignment, Rgb};
+use crate::of_word::table::OfLine;
 use crate::style;
 use crate::table::{INSET, line};
 use crate::units::Twips;
@@ -16,27 +18,58 @@ const NEAR: i32 = INSET as i32 * 20;
 const FAR: i32 = NEAR - 20;
 /// How much higher a row is than the text in it, with the line above it.
 pub(crate) const BESIDE_TEXT: i32 = NEAR + FAR;
+/// The room at the right, the bottom and the left of the text in the cells of a table of WriteThen's own.
+pub(crate) const OWN_ROOM: [i32; 3] = [FAR, FAR, NEAR];
+
+/// A row as Word has it: where it is, and all cells that are in it.
+struct Row<'a> {
+    /// Which part of the table it is in.
+    part: usize,
+    top: i16,
+    /// Where the next one of its part starts, if there is one, and where it ends.
+    below: Option<i16>,
+    end: i16,
+    cells: Vec<&'a Cell>,
+}
+
+fn rows(part: usize, table: &Table) -> Vec<Row<'_>> {
+    let tops: Vec<i16> =
+        table.cells.iter().map(|c| c.rect.top).collect::<BTreeSet<i16>>().into_iter().collect();
+    // Next cells share the line between them, so a cell ends where the next one starts.
+    let row = |(r, &top): (usize, &i16)| {
+        let crosses = |c: &&Cell| c.rect.top == top || c.rect.top < top && c.rect.bottom - 1 > top;
+        let mut cells: Vec<&Cell> = table.cells.iter().filter(crosses).collect();
+        cells.sort_by_key(|c| c.rect.left);
+        let below = tops.get(r + 1).copied();
+        Row { part, top, below, end: below.unwrap_or(table.rect.bottom - 1), cells }
+    };
+    tops.iter().enumerate().map(row).collect()
+}
+
+/// Whether a cell at the end of one part of a table goes on in one at the start of the next, with nothing in it there.
+fn goes_on((cell, part): (&Cell, &Table), rest: &Cell) -> bool {
+    let is_rest = rest.rect.top == 0 && rest.of_word.as_ref().is_some_and(|of| of.goes_on);
+    let sides = |c: &Cell| (c.rect.left, c.rect.right);
+    is_rest
+        && cell.rect.bottom == part.rect.bottom
+        && sides(cell) == sides(rest)
+        && rest.story.paragraphs.iter().all(|p| p.text().is_empty() && p.table_before.is_none())
+}
 
 impl Writer<'_> {
     /// Writes a table, a row for each height at which a cell starts. A cell that is higher than its row goes on in
-    /// the next one. `new_page`: it starts a page, as its first paragraph has to say.
-    pub(super) fn table(&mut self, table: &Table, mut new_page: bool) {
+    /// the next one. `parts` are more than one if the table is longer than a page and came from Word. `new_page`: it
+    /// starts a page, as its first paragraph has to say.
+    pub(super) fn table(&mut self, parts: &[&Table], mut new_page: bool) {
+        let Some(&table) = parts.first() else { return };
+        let of_word = table.cells.iter().find_map(|c| Some(Arc::clone(&c.of_word.as_ref()?.table)));
         let twips = |points: i16| i32::from(points) * 20;
-        let tops: Vec<i16> =
-            table.cells.iter().map(|c| c.rect.top).collect::<BTreeSet<i16>>().into_iter().collect();
-        // Next cells share the line between them, so a cell ends where the next one starts.
-        let rows: Vec<Vec<&Cell>> = tops
+        let rows: Vec<Row> = parts.iter().enumerate().flat_map(|(k, table)| rows(k, table)).collect();
+        let start = |row: &Row| row.cells.first().map_or(0, |c| c.rect.left);
+        let edges: BTreeSet<i16> = rows
             .iter()
-            .map(|&top| {
-                let crosses = |c: &&Cell| c.rect.top == top || c.rect.top < top && c.rect.bottom - 1 > top;
-                let mut row: Vec<&Cell> = table.cells.iter().filter(crosses).collect();
-                row.sort_by_key(|c| c.rect.left);
-                row
-            })
+            .flat_map(|row| row.cells.iter().map(|c| c.rect.right - 1).chain([start(row)]))
             .collect();
-        let start = |row: &[&Cell]| row.first().map_or(0, |c| c.rect.left);
-        let edges: BTreeSet<i16> =
-            rows.iter().flat_map(|row| row.iter().map(|c| c.rect.right - 1).chain([start(row)])).collect();
         let edges: Vec<i16> = edges.into_iter().collect();
         let [Some(&first), Some(&last)] = [edges.first(), edges.last()] else { return };
         let place = |at: i16| edges.binary_search(&at).unwrap_or(0);
@@ -46,6 +79,7 @@ impl Writer<'_> {
         let above =
             above.flatten().map(|(kind, width)| i32::from(width / 8) * if kind == "double" { 3 } else { 1 });
         let near = NEAR - 20 * above.max().unwrap_or(0);
+        let beside_text = of_word.as_ref().map_or([near, FAR, FAR, NEAR], |of| of.room);
 
         let left = table.left(self.doc.paper.column_width().as_points());
         let left = Twips((left * 20.0).round() as i32) - self.origin.left + Twips(twips(first));
@@ -62,13 +96,16 @@ impl Writer<'_> {
         if let Some((word, _)) = aligned.filter(|(_, at)| (at - left.0).abs() <= 20) {
             write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
         }
+        write!(out, "<w:tblInd w:w=\"{}\" w:type=\"dxa\"/>", left.0).unwrap();
+        if !of_word.as_ref().is_some_and(|of| of.grows) {
+            out.push_str("<w:tblLayout w:type=\"fixed\"/>");
+        }
+        let [top, right, bottom, left] = beside_text;
         write!(
             out,
-            "<w:tblInd w:w=\"{}\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/><w:tblCellMar>\
-             <w:top w:w=\"{near}\" w:type=\"dxa\"/><w:left w:w=\"{NEAR}\" w:type=\"dxa\"/>\
-             <w:bottom w:w=\"{FAR}\" w:type=\"dxa\"/><w:right w:w=\"{FAR}\" w:type=\"dxa\"/></w:tblCellMar>\
-             </w:tblPr><w:tblGrid>",
-            left.0
+            "<w:tblCellMar><w:top w:w=\"{top}\" w:type=\"dxa\"/><w:left w:w=\"{left}\" w:type=\"dxa\"/>\
+             <w:bottom w:w=\"{bottom}\" w:type=\"dxa\"/><w:right w:w=\"{right}\" w:type=\"dxa\"/></w:tblCellMar>\
+             </w:tblPr><w:tblGrid>"
         )
         .unwrap();
         for pair in edges.windows(2) {
@@ -76,9 +113,10 @@ impl Writer<'_> {
         }
         out.push_str("</w:tblGrid>");
 
-        for (r, row) in rows.iter().enumerate() {
-            let (top, below) = (tops[r], tops.get(r + 1).copied());
-            let height = twips(below.unwrap_or(table.rect.bottom - 1)) - twips(top);
+        // What the cells of each part need, once that is asked.
+        let mut needs: Vec<Option<Vec<i32>>> = vec![None; parts.len()];
+        for row in &rows {
+            let Row { part, top, below, end, ref cells } = *row;
             let mut at = place(start(row));
             self.part.text.push_str("<w:tr><w:trPr>");
             if at > 0 {
@@ -89,18 +127,40 @@ impl Writer<'_> {
                 )
                 .unwrap();
             }
+            let of_row = cells.iter().filter(|c| c.rect.top == top).find_map(|c| c.of_word.as_deref());
+            let height = i32::from(end) - i32::from(top);
             // Word's least height of a row is that of the text in it. A row that is lower than any text has a part of
             // joined cells only.
-            let (height, rule) = match height - BESIDE_TEXT {
-                ..0 => (height.max(0), "exact"),
-                height => (height.min(super::FARTHEST), "atLeast"),
+            let height = match (&of_word, of_row) {
+                (None, _) => Some(match height * 20 - BESIDE_TEXT {
+                    ..0 => (height.max(0) * 20, "exact"),
+                    height => (height.min(super::FARTHEST), "atLeast"),
+                }),
+                (Some(_), Some(of)) if of.height_here == height => {
+                    of.row.height.map(|(height, exact)| (height, if exact { "exact" } else { "atLeast" }))
+                }
+                // It is only as high as its text, or somebody wanted it so.
+                (Some(of), _) => {
+                    let table = parts[part];
+                    let needs = needs[part].get_or_insert_with(|| crate::table::needs(table, self.metrics));
+                    let of_text = table.cells.iter().zip(needs).filter(|(c, _)| c.rect.top == top);
+                    let need = of_text.map(|(_, need)| *need).max().unwrap_or(0);
+                    let beside = of.room[0] + of.room[2];
+                    (height > need).then(|| ((height * 20 - beside).clamp(0, super::FARTHEST), "atLeast"))
+                }
             };
-            write!(
-                self.part.text,
-                "<w:cantSplit/><w:trHeight w:val=\"{height}\" w:hRule=\"{rule}\"/></w:trPr>"
-            )
-            .unwrap();
-            for cell in row {
+            let out = &mut self.part.text;
+            if of_row.is_none_or(|of| of.row.whole) {
+                out.push_str("<w:cantSplit/>");
+            }
+            if let Some((height, rule)) = height {
+                write!(out, "<w:trHeight w:val=\"{height}\" w:hRule=\"{rule}\"/>").unwrap();
+            }
+            if of_row.is_some_and(|of| of.row.heads) {
+                out.push_str("<w:tblHeader/>");
+            }
+            out.push_str("</w:trPr>");
+            for &cell in cells {
                 let end = place(cell.rect.right - 1).max(at + 1).min(edges.len().max(at + 2) - 1);
                 let edge = |k: usize| twips(edges[k.min(edges.len() - 1)]);
                 let out = &mut self.part.text;
@@ -110,25 +170,43 @@ impl Writer<'_> {
                     write!(out, "<w:gridSpan w:val=\"{}\"/>", end - at).unwrap();
                 }
                 at = end;
-                let goes_on = cell.rect.top < top;
-                if goes_on {
+                let before = part.checked_sub(1).map(|before| parts[before]);
+                let is_rest =
+                    before.is_some_and(|before| before.cells.iter().any(|c| goes_on((c, before), cell)));
+                let is_within = cell.rect.top < top || is_rest;
+                let next = parts.get(part + 1).filter(|_| below.is_none());
+                if is_within {
                     out.push_str("<w:vMerge/>");
-                } else if below.is_some_and(|below| cell.rect.bottom - 1 > below) {
+                } else if below.is_some_and(|below| cell.rect.bottom - 1 > below)
+                    || next.is_some_and(|next| next.cells.iter().any(|c| goes_on((cell, parts[part]), c)))
+                {
                     out.push_str("<w:vMerge w:val=\"restart\"/>");
                 }
-                let [top, right, bottom, left] = cell.format.borders.map(|b| border(b[0]));
-                if [top, right, bottom, left] != [None; 4] {
-                    out.push_str("<w:tcBorders>");
-                    for (side, line) in [("top", top), ("left", left), ("bottom", bottom), ("right", right)] {
-                        if let Some((kind, width)) = line {
-                            write!(
-                                out,
-                                "<w:{side} w:val=\"{kind}\" w:sz=\"{width}\" w:space=\"0\" w:color=\"auto\"/>"
-                            )
-                            .unwrap();
+                let of_cell = cell.of_word.as_deref();
+                let mut lines = String::new();
+                for (name, side) in [("top", 0), ("left", 3), ("bottom", 2), ("right", 1)] {
+                    let here = cell.format.borders[side];
+                    let of_word = of_cell.filter(|of| of.lines_here[side] == here).map(|of| of.lines[side]);
+                    let line = match of_word {
+                        Some(line) => line.filter(|line| !matches!(line.kind, "nil" | "none")),
+                        None => border(here[0]).map(|(kind, width)| OfLine {
+                            kind,
+                            width: width.into(),
+                            color: None,
+                        }),
+                    };
+                    let Some(OfLine { kind, width, color }) = line else { continue };
+                    write!(lines, "<w:{name} w:val=\"{kind}\" w:sz=\"{width}\" w:space=\"0\" w:color=\"")
+                        .unwrap();
+                    match color {
+                        Some([red, green, blue]) => {
+                            write!(lines, "{red:02X}{green:02X}{blue:02X}\"/>").unwrap()
                         }
+                        None => lines.push_str("auto\"/>"),
                     }
-                    out.push_str("</w:tcBorders>");
+                }
+                if !lines.is_empty() {
+                    write!(out, "<w:tcBorders>{lines}</w:tcBorders>").unwrap();
                 }
                 let fill = cell.format.fill;
                 if fill != Rgb::WHITE {
@@ -139,14 +217,15 @@ impl Writer<'_> {
                     )
                     .unwrap();
                 }
+                out.extend(of_cell.map(|of| of.more.as_str()));
                 out.push_str("</w:tcPr>");
-                if goes_on {
+                if is_within {
                     out.push_str("<w:p/>");
                 } else {
-                    let width = crate::table::text_width(cell);
+                    let place = (crate::table::text_width(cell), Edges::in_cell(self.doc, cell));
                     for p in &cell.story.paragraphs {
                         let keeps = [false, false, std::mem::take(&mut new_page)];
-                        self.paragraph(p, p.format.room, style::TABLE, Some(width), keeps, "");
+                        self.paragraph(p, p.format.room, style::TABLE, Some(place), keeps, "");
                     }
                 }
                 self.part.text.push_str("</w:tc>");

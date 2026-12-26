@@ -23,13 +23,17 @@ pub struct LeftOut {
     pub formulas: usize,
     /// Lists and the like that Word draws, whose text came as paragraphs.
     pub diagrams: usize,
+    /// Rows of tables that are longer than a page, whose text came as paragraphs, and tables that were wider than the
+    /// text.
+    pub tall_rows: usize,
+    pub narrowed_tables: usize,
     /// Some of the file could not be read.
     pub damaged: bool,
 }
 
 impl LeftOut {
     /// What the user is told once the document is there, if there is anything to tell: what somebody would miss
-    /// who has read it in Word. Links, formulas and diagrams are there, in another form (docs/docx.md).
+    /// who has read it in Word. Links, formulas, diagrams and long rows are there, in another form (docs/docx.md).
     pub fn said(&self, language: Language) -> Option<String> {
         let say = |text: &str| language.say(text, "left out");
         let some = |count: usize, one: &str, more: String| match count {

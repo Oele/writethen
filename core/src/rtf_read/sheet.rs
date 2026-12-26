@@ -126,6 +126,10 @@ impl<'a> Reader<'a> {
     pub(super) fn paragraph_style(&self, n: Option<i32>, in_cell: bool) -> u8 {
         let number = self.number_of(n, false);
         if in_cell {
+            // Word has no style of its own for tables.
+            if self.row.of_word.is_some() {
+                return if number == 0 { style::BODY } else { number };
+            }
             let none = number == 0 || number == style::BODY && !self.ours;
             return if none { style::TABLE } else { number };
         }
@@ -184,7 +188,9 @@ impl<'a> Reader<'a> {
         let in_cell = self.ours && self.entries[i].number == Some(style::TABLE);
         let mut ruler = self.ruler(&para, in_cell);
         if para.multiple && para.spacing > 0 {
-            ruler.line_spacing = self.spaced(para.spacing, chars);
+            let entry = &self.entries[i];
+            self.lines_of_styles.extend(entry.number.filter(|_| !character).map(|n| (n, para.spacing)));
+            ruler.line_spacing = super::spaced(para.spacing, &self.format(chars), self.metrics);
         }
         (self.format(chars), ruler)
     }

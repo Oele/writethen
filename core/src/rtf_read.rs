@@ -412,6 +412,9 @@ pub(crate) struct Reader<'a> {
     pub(crate) languages: Vec<FontName>,
     /// What there is at the text that is being read, in a document of Word.
     pub(crate) of_word: Option<Arc<OfWord>>,
+    /// Spacing in lines, 240 to one, by the document's number of the style that has it, and in text how often.
+    pub(crate) lines_of_styles: BTreeMap<u8, i32>,
+    pub(crate) lines_of_text: BTreeMap<i32, usize>,
     color: [Option<i32>; 3],
     pub(crate) entries: Vec<Entry<'a>>,
     /// The document's numbers of the file's styles, of characters or not, and their places in
@@ -430,6 +433,9 @@ pub(crate) struct Reader<'a> {
     flowing: Vec<(bool, usize)>,
     /// How many of those with text there was no page for.
     pub(crate) lost_bands: usize,
+    /// Rows of tables that are longer than a page, and so are text here; and tables that are narrower.
+    pub(crate) tall_rows: usize,
+    pub(crate) narrowed_tables: usize,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
     pub(crate) fields: Vec<Option<char>>,
@@ -440,6 +446,18 @@ pub(crate) struct Reader<'a> {
     cell: CellDef,
     edge: Edge,
     formats: HashMap<Chars, CharFormat>,
+}
+
+/// Spacing in lines, 240 to one, for text whose tallest letters are in this format: WriteNow's is in points.
+pub(crate) fn spaced(lines: i32, format: &CharFormat, metrics: &dyn Metrics) -> LineSpacing {
+    if lines <= 240 {
+        return LineSpacing::Flexible(Twips::points(1));
+    }
+    let (up, down) = metrics.vertical(format);
+    // A font that is not there has no height.
+    let line = if up + down > 0.0 { up + down } else { f64::from(format.size) * 1.2 };
+    let points = line * f64::from(lines.min(2400)) / 240.0;
+    LineSpacing::Flexible(Twips::quarter_points((points * 4.0).round() as i32))
 }
 
 impl<'a> Reader<'a> {
@@ -481,6 +499,8 @@ impl<'a> Reader<'a> {
             colors: Vec::new(),
             languages: Vec::new(),
             of_word: None,
+            lines_of_styles: BTreeMap::new(),
+            lines_of_text: BTreeMap::new(),
             color: [None; 3],
             entries: Vec::new(),
             numbers: HashMap::new(),
@@ -493,6 +513,8 @@ impl<'a> Reader<'a> {
             flowing: Vec::new(),
             later: Vec::new(),
             lost_bands: 0,
+            tall_rows: 0,
+            narrowed_tables: 0,
             reference: None,
             fields: Vec::new(),
             instruction: String::new(),
@@ -928,7 +950,8 @@ impl<'a> Reader<'a> {
         let mark = self.format(chars);
         let mut format = self.ruler(&para, in_cell);
         if para.multiple && para.spacing > 0 {
-            format.line_spacing = self.spaced(para.spacing, tallest);
+            *self.lines_of_text.entry(para.spacing).or_default() += 1;
+            format.line_spacing = spaced(para.spacing, &self.format(tallest), self.metrics);
         }
         format.style = self.paragraph_style(para.style, in_cell);
         let mut made = Vec::with_capacity(pieces.len());
@@ -1004,14 +1027,12 @@ impl<'a> Reader<'a> {
         let left = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
         let alignment = rows.first().and_then(|r| r.def.alignment);
         let paper = self.paper();
-        let (width, window) = if self.ours {
-            // They are as the document had them.
-            (30_000, 30_000)
-        } else {
-            let width = paper.column_width() - Twips(2 * self.origin().0);
-            (width.0 / 20, crate::paginate::PageFrame::of(&paper).window() as i32)
-        };
-        let parts = tables::build(rows, width, window, !self.ours, self.metrics);
+        // Its own are as the document had them.
+        let is_own = self.ours && rows.iter().all(|r| r.def.of_word.is_none());
+        let width = if self.ours { 30_000 } else { (paper.column_width().0 - 2 * self.origin().0) / 20 };
+        let window = if is_own { 30_000 } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
+        let (parts, is_narrowed) = tables::build(rows, width, window, !self.ours, self.metrics);
+        self.narrowed_tables += usize::from(is_narrowed);
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
@@ -1026,6 +1047,7 @@ impl<'a> Reader<'a> {
                     self.done(between);
                 }
                 tables::Part::Text(paragraphs) => {
+                    self.tall_rows += 1;
                     let origin = Twips(self.origin().0);
                     // The page break before the table is that of its first line now.
                     for mut p in paragraphs {
@@ -1350,7 +1372,7 @@ impl<'a> Reader<'a> {
                 // What the other program does by itself is what WriteThen does so.
                 0 if clipping => own.line_spacing,
                 // Another way to say that the text decides, in the first versions of RTF.
-                1000 if !self.ours => LineSpacing::Flexible(Twips::points(1)),
+                1000 if !self.ours && !self.literal => LineSpacing::Flexible(Twips::points(1)),
                 0 => LineSpacing::Flexible(Twips::points(1)),
                 n if n < 0 => LineSpacing::Fixed(quarter(n.saturating_neg().clamp(20, 10_000))),
                 n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
@@ -1388,20 +1410,6 @@ impl<'a> Reader<'a> {
         tabs.truncate(MOST_TABS);
         format.tabs = tabs;
         format
-    }
-
-    /// Spacing in lines, 240 to one, for text whose tallest letters are `chars`: WriteNow's is in
-    /// points.
-    fn spaced(&mut self, spacing: i32, chars: Chars) -> LineSpacing {
-        if spacing <= 240 {
-            return LineSpacing::Flexible(Twips::points(1));
-        }
-        let format = self.format(chars);
-        let (up, down) = self.metrics.vertical(&format);
-        // A font that is not there has no height.
-        let line = if up + down > 0.0 { up + down } else { f64::from(format.size) * 1.2 };
-        let points = line * f64::from(spacing.min(2400)) / 240.0;
-        LineSpacing::Flexible(Twips::quarter_points((points * 4.0).round() as i32))
     }
 
     // The page.

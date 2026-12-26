@@ -1,10 +1,13 @@
 //! Tables from the rows of an RTF file.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
 
 use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
+use crate::of_word::OfCell;
+use crate::of_word::table::{OfLine, OfRow, OfTable};
 use crate::table::{INSET, line, needs, refit};
 
 pub(crate) const MOST_COLUMNS: usize = 200;
@@ -28,6 +31,8 @@ pub(crate) struct CellDef {
     pub(crate) shade: i32,
     /// The lines at the top, right, bottom and left.
     pub(crate) borders: [Option<u8>; 4],
+    /// The same lines and what else a document of Word says of it.
+    pub(crate) of_word: Option<([Option<OfLine>; 4], String)>,
 }
 
 /// What is said of a row after `\trowd`.
@@ -42,6 +47,8 @@ pub(crate) struct RowDef {
     /// The lines round the table and the level and upright ones between its cells.
     pub(crate) borders: [Option<u8>; 6],
     pub(crate) cells: Vec<CellDef>,
+    /// What a document of Word says of the table and of the row.
+    pub(crate) of_word: Option<(Arc<OfTable>, OfRow)>,
 }
 
 pub(super) struct Row {
@@ -65,6 +72,7 @@ struct Piece {
     spans: bool,
     format: CellFormat,
     paragraphs: Vec<Paragraph>,
+    of_word: Option<OfCell>,
 }
 
 struct Line {
@@ -74,14 +82,14 @@ struct Line {
 
 /// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. A table
 /// stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
-/// white on dark cells, as other programs show it.
+/// white on dark cells, as other programs show it. Also returns whether they had to be made narrower.
 pub(super) fn build(
     rows: Vec<Row>,
     width: i32,
     window: i32,
     lighten: bool,
     metrics: &dyn Metrics,
-) -> Vec<Part> {
+) -> (Vec<Part>, bool) {
     let origin = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
     let last = rows.len().saturating_sub(1);
     let mut lines: Vec<Line> =
@@ -89,7 +97,7 @@ pub(super) fn build(
     if lighten {
         lines.iter_mut().flat_map(|l| &mut l.pieces).for_each(Piece::lighten);
     }
-    narrow(&mut lines, width);
+    let is_narrowed = narrow(&mut lines, width);
 
     // What a cell over several rows needs is shared among them later.
     for i in 1..lines.len() {
@@ -114,7 +122,13 @@ pub(super) fn build(
         page.push(line);
     }
     finish(page, window, metrics, &mut parts);
-    parts
+    for (part, table) in (0..).zip(&mut parts) {
+        let Part::Table(table) = table else { continue };
+        for of_word in table.cells.iter_mut().filter_map(|cell| cell.of_word.as_mut()) {
+            Arc::make_mut(of_word).part = part;
+        }
+    }
+    (parts, is_narrowed)
 }
 
 fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
@@ -158,6 +172,16 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             paragraphs.push(empty(pieces.last()));
         }
         let format = CellFormat { fill: fill(&cell), borders, ..CellFormat::default() };
+        let of_word = def.of_word.clone().zip(cell.of_word).map(|((table, row), (lines, more))| OfCell {
+            table,
+            part: 0,
+            goes_on: false,
+            row,
+            lines,
+            lines_here: [[0; 2]; 4],
+            height_here: 0,
+            more,
+        });
         pieces.push(Piece {
             left,
             right,
@@ -165,6 +189,7 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             spans: false,
             format,
             paragraphs: paragraphs.into_vec(),
+            of_word,
         });
         left = right;
     }
@@ -222,11 +247,11 @@ fn dark(fill: Rgb) -> bool {
     0.3 * red + 0.6 * green + 0.1 * blue < f64::from(u16::MAX) * 0.2
 }
 
-/// Makes a table that is much wider than its column as wide as that.
-fn narrow(lines: &mut [Line], width: i32) {
+/// Makes a table that is much wider than its column as wide as that; whether it was.
+fn narrow(lines: &mut [Line], width: i32) -> bool {
     let right = lines.iter().flat_map(|l| &l.pieces).map(|p| p.right).max().unwrap_or(0);
     if right < width + BEYOND {
-        return;
+        return false;
     }
     let most = (width - 1).max(1);
     for line in lines {
@@ -238,6 +263,7 @@ fn narrow(lines: &mut [Line], width: i32) {
             left = p.right;
         }
     }
+    true
 }
 
 fn same_place(a: &Piece, b: &Piece) -> bool {
@@ -255,7 +281,7 @@ fn need(piece: &Piece, metrics: &dyn Metrics) -> i32 {
 }
 
 fn cell(piece: Piece, top: i32, height: i32) -> Cell {
-    let Piece { left, right, format, mut paragraphs, .. } = piece;
+    let Piece { left, right, format, mut paragraphs, of_word, .. } = piece;
     end_story(&mut paragraphs);
     let rect = CellRect {
         top: top as i16,
@@ -263,7 +289,7 @@ fn cell(piece: Piece, top: i32, height: i32) -> Cell {
         bottom: (top + height + 1) as i16,
         right: (right + 1) as i16,
     };
-    Cell { format, rect, story: Story::new(paragraphs) }
+    Cell { format, rect, story: Story::new(paragraphs), of_word: of_word.map(Arc::new) }
 }
 
 /// All paragraphs of a story but the last have a mark.
@@ -307,12 +333,19 @@ fn table(lines: &[Line], window: i32, metrics: &dyn Metrics) -> Option<Table> {
             let over = above.iter().copied().find(|&i| piece.goes_down && same(&cells[i].rect));
             let Some(i) = over else {
                 here.push(cells.len());
-                cells.push(cell(piece.clone(), top, line.height));
+                let mut new = cell(piece.clone(), top, line.height);
+                if let Some(of_word) = &mut new.of_word {
+                    Arc::make_mut(of_word).goes_on = piece.goes_down;
+                }
+                cells.push(new);
                 continue;
             };
             here.push(i);
             cells[i].rect.bottom = (top + line.height + 1) as i16;
             cells[i].format.borders[2] = piece.format.borders[2];
+            if let (Some(all), Some(last)) = (&mut cells[i].of_word, &piece.of_word) {
+                Arc::make_mut(all).lines[2] = last.lines[2];
+            }
             let all = &mut cells[i].story.paragraphs;
             all.extend(worthy(Story::new(piece.paragraphs.clone())));
             end_story(all);
@@ -330,6 +363,13 @@ fn table(lines: &[Line], window: i32, metrics: &dyn Metrics) -> Option<Table> {
     table.rect.right = table.cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
     table.rect.bottom = table.cells.iter().map(|c| c.rect.bottom).max().unwrap_or(0);
     share_lines(&mut table);
+    let ends: BTreeSet<i16> = table.cells.iter().flat_map(|c| [c.rect.top, c.rect.bottom - 1]).collect();
+    for cell in &mut table.cells {
+        let Some(of_word) = cell.of_word.as_mut().map(Arc::make_mut) else { continue };
+        of_word.lines_here = cell.format.borders;
+        let next = ends.range(cell.rect.top + 1..).next();
+        of_word.height_here = next.map_or(0, |next| i32::from(next - cell.rect.top));
+    }
     (i32::from(table.rect.bottom) <= window).then_some(table)
 }
 

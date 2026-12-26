@@ -5,12 +5,15 @@
 //! each cell gets its own, as RTF has it, whose tables these become.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{Names, Words, on, para_words, twips};
-use crate::docx::BESIDE_TEXT;
 use crate::docx::xml::{Element, Event, Node, Ns, Xml};
+use crate::docx::{BESIDE_TEXT, OWN_ROOM};
 use crate::format::{Alignment, Rgb};
+use crate::of_word::table::{OfLine, OfRow, OfTable};
 use crate::rtf_read::tables::{CellDef, MOST_COLUMNS, RowDef};
 use crate::table::line;
 
@@ -46,8 +49,11 @@ struct Fill {
     shade: i32,
 }
 
+/// One of WriteNow's lines, and what it is in the file.
+type Line = (u8, OfLine);
+
 /// Lines at the top, right, bottom and left, and the level and upright ones between cells.
-type Lines = [Option<u8>; 6];
+type Lines = [Option<Line>; 6];
 
 /// What a style says of a part of a table.
 #[derive(Clone, Debug, Default)]
@@ -63,10 +69,10 @@ struct Style {
     looks: [Look; REGIONS.len()],
     /// How many rows and columns make a band.
     bands: [Option<usize>; 2],
-    margin: Option<i32>,
-    /// The room above and below the text in the cells together.
-    above_and_below: Option<i32>,
+    /// The room in the cells above, at the right of, below and at the left of the text.
+    room: [Option<i32>; 4],
     indent: Option<i32>,
+    is_fixed: Option<bool>,
     alignment: Option<Alignment>,
 }
 
@@ -90,8 +96,8 @@ impl TableStyles {
         if let Some(table) = node.child("tblPr") {
             style.looks[0].lines = lines(table.child("tblBorders"));
             style.looks[0].fill = table.child("shd").map(fill);
-            style.margin = margin(table);
-            style.above_and_below = above_and_below(table);
+            style.room = room(table.child("tblCellMar"));
+            style.is_fixed = is_fixed(table);
             style.indent = table.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
             style.alignment = alignment(table);
             let band = |name: &str| table.child(name)?.val()?.parse().ok().filter(|&n| n > 0);
@@ -138,8 +144,8 @@ impl TableStyles {
                 look.text.extend(&over.text);
             }
             whole.bands = [0, 1].map(|k| style.bands[k].or(whole.bands[k]));
-            whole.margin = style.margin.or(whole.margin);
-            whole.above_and_below = style.above_and_below.or(whole.above_and_below);
+            whole.room = [0, 1, 2, 3].map(|side| style.room[side].or(whole.room[side]));
+            whole.is_fixed = style.is_fixed.or(whole.is_fixed);
             whole.indent = style.indent.or(whole.indent);
             whole.alignment = style.alignment.or(whole.alignment);
         }
@@ -159,9 +165,12 @@ fn lines(node: Option<&Node>) -> Lines {
 }
 
 /// WriteNow's line that is nearest to one of Word's, whose width is in eighths of a point.
-fn line_of(node: &Element) -> Option<u8> {
+fn line_of(node: &Element) -> Option<Line> {
     let width = node.get("sz").and_then(|n| n.parse().ok()).unwrap_or(4);
-    Some(match node.val()? {
+    let kind = OfLine::kind(node.val()?);
+    let color = node.get("color").filter(|c| c.len() == 6).and_then(|c| u32::from_str_radix(c, 16).ok());
+    let color = color.map(|c| [c >> 16, c >> 8, c].map(|part| part as u8));
+    let here = match kind {
         "nil" | "none" => line::NONE,
         "thick" => line::THICK,
         "single" => match width {
@@ -173,7 +182,8 @@ fn line_of(node: &Element) -> Option<u8> {
         "double" | "triple" | "doubleWave" => line::DOUBLE,
         thin if thin.starts_with("thin") || thin.starts_with("thick") => line::DOUBLE,
         _ => line::SINGLE,
-    })
+    };
+    Some((here, OfLine { kind, width, color }))
 }
 
 fn fill(node: &Node) -> Fill {
@@ -197,17 +207,53 @@ fn fill(node: &Node) -> Fill {
     Fill { fore: color("color"), back, shade: shade.clamp(0, 10_000) }
 }
 
-/// The room at the left of the text in the cells.
-fn margin(node: &Node) -> Option<i32> {
-    let cells = node.child("tblCellMar")?;
-    width(cells.child("left").or_else(|| cells.child("start"))?, 0).or(Some(0))
+/// The room in cells between the lines and the text, of a `w:tblCellMar` or `w:tcMar`.
+fn room(node: Option<&Node>) -> [Option<i32>; 4] {
+    let side = |names: [&str; 2]| {
+        let side = names.iter().find_map(|name| node?.child(name))?;
+        width(side, 0).or(Some(0))
+    };
+    [["top"; 2], ["right", "end"], ["bottom"; 2], ["left", "start"]].map(side)
 }
 
-/// The room above and below the text in the cells together.
-fn above_and_below(node: &Node) -> Option<i32> {
-    let cells = node.child("tblCellMar")?;
-    let side = |name: &str| cells.child(name).and_then(|side| width(side, 0)).unwrap_or(0);
-    Some(side("top") + side("bottom"))
+/// Whether the columns of a table stay as wide as they are.
+fn is_fixed(node: &Node) -> Option<bool> {
+    Some(node.child("tblLayout")?.get("type") == Some("fixed"))
+}
+
+/// What a `w:tcPr` ends with, which is not seen here: where the text stands in the cell, and which way it runs.
+fn end_of_cell(node: &Node) -> String {
+    let mut out = String::new();
+    let is_on = |name: &str| node.child(name).is_some_and(|n| on(n));
+    let word = |name: &str, known: &[&'static str]| {
+        let val = node.child(name)?.val()?;
+        known.iter().find(|word| **word == val).map(|word| format!("<w:{name} w:val=\"{word}\"/>"))
+    };
+    if is_on("noWrap") {
+        out.push_str("<w:noWrap/>");
+    }
+    let room = room(node.child("tcMar"));
+    if room != [None; 4] {
+        out.push_str("<w:tcMar>");
+        for (name, side) in [("top", 0), ("left", 3), ("bottom", 2), ("right", 1)] {
+            if let Some(room) = room[side] {
+                write!(out, "<w:{name} w:w=\"{room}\" w:type=\"dxa\"/>").unwrap();
+            }
+        }
+        out.push_str("</w:tcMar>");
+    }
+    out.extend(word(
+        "textDirection",
+        &["btLr", "tbRl", "lrTbV", "tbRlV", "tbLrV", "rl", "lr", "tbV", "rlV", "lrV"],
+    ));
+    if is_on("tcFitText") {
+        out.push_str("<w:tcFitText/>");
+    }
+    out.extend(word("vAlign", &["center", "bottom", "both"]));
+    if is_on("hideMark") {
+        out.push_str("<w:hideMark/>");
+    }
+    out
 }
 
 fn alignment(node: &Node) -> Option<Alignment> {
@@ -242,6 +288,7 @@ struct RawCell {
     across: Option<bool>,
     lines: Lines,
     fill: Option<Fill>,
+    more: String,
 }
 
 #[derive(Default)]
@@ -250,6 +297,8 @@ struct RawRow {
     height: i32,
     /// It is a height that the row has at least.
     at_least: bool,
+    whole: bool,
+    heads: bool,
     gone: bool,
     alignment: Option<Alignment>,
     lines: Lines,
@@ -279,7 +328,14 @@ pub(super) struct Table {
 
 /// Looks through a table that has just started, up to its end. Its column is `column` twips wide; tables of `old`
 /// documents, before Word 2013, stand out at the left by the room in their cells. `ours`: WriteThen wrote it.
-pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, ours: bool) -> Table {
+/// `number` is which one of the file it is.
+pub(super) fn plan(
+    mut xml: Xml,
+    styles: &TableStyles,
+    column: i32,
+    [old, ours]: [bool; 2],
+    number: i32,
+) -> Table {
     let mut grid: Vec<i32> = Vec::new();
     let mut rows: Vec<RawRow> = Vec::new();
     let mut new_page = false;
@@ -294,8 +350,8 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, o
             }
             own.looks[0].lines = lines(node.child("tblBorders"));
             own.looks[0].fill = node.child("shd").map(fill);
-            own.margin = margin(&node);
-            own.above_and_below = above_and_below(&node);
+            own.room = room(node.child("tblCellMar"));
+            own.is_fixed = is_fixed(&node);
             own.indent = node.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
             own.alignment = alignment(&node);
             wanted = node.child("tblW").and_then(|n| width(n, column));
@@ -318,12 +374,17 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, o
     let edges = edges(grid, &rows, wanted, column);
     let count = edges.len() - 1;
     let last = rows.len().saturating_sub(1);
-    let margin = own.margin.or(style.margin).unwrap_or(MARGIN);
+    let room = [(0, 0), (1, MARGIN), (2, 0), (3, MARGIN)]
+        .map(|(side, usual)| own.room[side].or(style.room[side]).unwrap_or(usual));
+    let margin = room[3];
+    // One that WriteThen made, with the room that all of its cells have.
+    let is_own = ours && room[1..] == OWN_ROOM;
+    let of_word = (!is_own).then(|| {
+        let grows = !own.is_fixed.or(style.is_fixed).unwrap_or(false);
+        Arc::new(OfTable { number, room, grows })
+    });
     // The least height of a row is that of the text in it.
-    let more = match ours {
-        true => BESIDE_TEXT,
-        false => own.above_and_below.or(style.above_and_below).unwrap_or(0),
-    };
+    let more = if is_own { BESIDE_TEXT } else { room[0] + room[2] };
     let aligned = own.alignment.or(style.alignment);
     let left = own.indent.or(style.indent).unwrap_or(0) - if old { margin } else { 0 };
     let bands = style.bands.map(|n| n.unwrap_or(1));
@@ -337,6 +398,10 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, o
             left: left + edges[to],
             alignment: row_alignment,
             height: row.height + if row.at_least { more } else { 0 },
+            of_word: of_word.clone().map(|table| {
+                let height = (row.height > 0).then_some((row.height, !row.at_least));
+                (table, OfRow { height, whole: row.whole, heads: row.heads })
+            }),
             ..RowDef::default()
         };
         let mut looks = Vec::with_capacity(row.cells.len());
@@ -364,8 +429,7 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, o
             let whole = place.sides(0).expect("every cell is in the table");
             own_lines = pick(&own.looks[0].lines, whole, own_lines);
             own_lines = pick(&row.lines, whole, own_lines);
-            let own_lines =
-                [0, 1, 2, 3].map(|side| cell.lines[side].or(own_lines[side]).or(Some(line::NONE)));
+            let own_lines = [0, 1, 2, 3].map(|side| cell.lines[side].or(own_lines[side]));
             let fill = cell.fill.or(own.looks[0].fill).or(own_fill).unwrap_or_default();
             def.cells.push(CellDef {
                 right: left + edges[to],
@@ -375,7 +439,8 @@ pub(super) fn plan(mut xml: Xml, styles: &TableStyles, column: i32, old: bool, o
                 fore: fill.fore,
                 back: fill.back,
                 shade: fill.shade,
-                borders: own_lines,
+                borders: own_lines.map(|line| Some(line.map_or(line::NONE, |(here, _)| here))),
+                of_word: Some((own_lines.map(|line| line.map(|(_, word)| word)), cell.more)),
             });
             let text = texts.entry(mask).or_insert_with(|| {
                 let of = style.looks.iter().enumerate().filter(|(k, _)| mask & 1 << k != 0);
@@ -411,6 +476,8 @@ fn raw_row(xml: &mut Xml, column: i32, mut new_page: Option<&mut bool>) -> RawRo
             let number = |name: &str| node.child(name)?.val()?.parse::<usize>().ok();
             row.before = number("gridBefore").unwrap_or(0).min(MOST_COLUMNS);
             row.gone = node.child("del").is_some();
+            [row.whole, row.heads] =
+                ["cantSplit", "tblHeader"].map(|name| node.child(name).is_some_and(|n| on(n)));
             row.alignment = alignment(&node);
             let height = node.child("trHeight").filter(|n| n.get("hRule") != Some("auto"));
             row.at_least = height.is_some_and(|n| n.get("hRule") != Some("exact"));
@@ -442,6 +509,7 @@ fn raw_cell(xml: &mut Xml, column: i32, mut new_page: Option<&mut bool>) -> RawC
             cell.across = node.child("hMerge").map(|n| n.val() == Some("restart"));
             cell.lines = lines(node.child("tcBorders"));
             cell.fill = node.child("shd").map(fill);
+            cell.more = end_of_cell(&node);
         }
         "p" => match new_page.take() {
             Some(new_page) => {
@@ -530,7 +598,7 @@ impl Place {
 }
 
 /// The lines of a cell by those of a part of the table it is in, over the ones it has.
-fn pick(lines: &Lines, sides: [bool; 4], under: [Option<u8>; 4]) -> [Option<u8>; 4] {
+fn pick(lines: &Lines, sides: [bool; 4], under: [Option<Line>; 4]) -> [Option<Line>; 4] {
     [0, 1, 2, 3].map(|side| lines[if sides[side] { side } else { 4 + side % 2 }].or(under[side]))
 }
 

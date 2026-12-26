@@ -303,6 +303,213 @@ fn lists_that_do_not_name_their_styles() {
     assert_eq!((items(&parts).as_str(), parts.shown().join("\n").as_str()), ("####", seen));
 }
 
+/// Word counts in lines where a document has points. Its own words come back as long as the lines are as high as they
+/// were.
+#[test]
+fn the_room_between_lines() {
+    let styles = "<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val=\"22\"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>\
+        <w:spacing w:after=\"160\" w:line=\"259\" w:lineRule=\"auto\"/></w:pPr></w:pPrDefault></w:docDefaults>\
+        <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Tight\"><w:name w:val=\"Tight\"/><w:basedOn w:val=\"Normal\"/><w:pPr>\
+        <w:spacing w:line=\"228\" w:lineRule=\"auto\"/></w:pPr></w:style>";
+    let of = |props: &str, size: usize| {
+        format!(
+            "<w:p><w:pPr>{props}</w:pPr><w:r><w:rPr><w:sz w:val=\"{size}\"/></w:rPr><w:t>word</w:t></w:r></w:p>"
+        )
+    };
+    let twice = "<w:spacing w:line=\"480\"/>";
+    let single = "<w:spacing w:line=\"240\" w:lineRule=\"auto\"/>";
+    let least = "<w:spacing w:line=\"400\" w:lineRule=\"atLeast\"/>";
+    let exact = "<w:spacing w:line=\"300\" w:lineRule=\"exact\"/>";
+    let tight = "<w:pStyle w:val=\"Tight\"/>";
+    let body =
+        [of("", 22), of("", 48), of(twice, 22), of(single, 22), of(least, 22), of(exact, 22), of(tight, 22)];
+    let doc = opened(&body.concat(), &[("styles", styles)]).document;
+    let said = |doc: &Document| -> Vec<String> {
+        let of = |p: &&str| {
+            p.split_once("<w:spacing ").map_or("", |(_, rest)| rest.split("/>").next().unwrap()).into()
+        };
+        saved(doc).paragraphs().iter().map(of).collect()
+    };
+    let as_it_was = [
+        "",
+        "",
+        "w:line=\"480\" w:lineRule=\"auto\"",
+        "w:line=\"240\" w:lineRule=\"auto\"",
+        "w:line=\"400\" w:lineRule=\"atLeast\"",
+        "w:line=\"300\" w:lineRule=\"exact\"",
+        "",
+    ];
+    assert_eq!(said(&doc), as_it_was);
+    let parts = saved(&doc);
+    let styles = parts.part("word/styles.xml");
+    let of_style = |id: &str| {
+        after(after(styles, &format!("w:styleId=\"{id}\"")), "<w:spacing ").split("/>").next().unwrap()
+    };
+    assert_eq!(of_style("Normal"), "w:after=\"160\" w:line=\"259\" w:lineRule=\"auto\"");
+    assert_eq!(of_style("Tight"), "w:line=\"228\" w:lineRule=\"auto\"");
+    // Larger letters do not push the lines apart here, as they would in Word, and what somebody has set counts.
+    let mut doc = edited(doc, |s| {
+        choose(s, (0, 0), (0, 4));
+        s.size(48);
+    });
+    doc.body.paragraphs[2].format.line_spacing = LineSpacing::Fixed(Twips::points(30));
+    let said = said(&doc);
+    assert_eq!(
+        &said[..3],
+        ["w:line=\"300\" w:lineRule=\"atLeast\"", "", "w:line=\"600\" w:lineRule=\"exact\""]
+    );
+    assert_eq!(&said[3..], &as_it_was[3..]);
+}
+
+/// A table with a head and rows of two cells, each a word and a number, from this one up to that one.
+fn table(props: &str, rows: impl Iterator<Item = usize>) -> String {
+    let cell = |text: &str, props: &str| {
+        format!(
+            "<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{props}</w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">{text}\
+             </w:t></w:r></w:p></w:tc>"
+        )
+    };
+    let rows = rows.map(|n| {
+        let head = if n == 0 { "<w:cantSplit/><w:tblHeader/>" } else { "" };
+        format!(
+            "<w:tr><w:trPr>{head}</w:trPr>{}{}</w:tr>",
+            cell(&format!("a{n}"), CENTRED),
+            cell(&format!("b{n}"), "")
+        )
+    });
+    format!(
+        "<w:tbl><w:tblPr>{props}<w:tblBorders><w:insideH w:val=\"dashed\" w:sz=\"4\" w:space=\"0\" w:color=\"C00000\"/>\
+         </w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>{}</w:tbl>",
+        rows.collect::<String>()
+    )
+}
+
+const CENTRED: &str = "<w:tcMar><w:left w:w=\"200\" w:type=\"dxa\"/></w:tcMar><w:vAlign w:val=\"center\"/>";
+
+/// The rows of the first table in a file.
+fn rows(parts: &Parts) -> Vec<&str> {
+    parts.part("word/document.xml").split("<w:tr>").skip(1).collect()
+}
+
+/// WriteNow's tables have black lines of a few widths and the same room in every cell. The file's own come back.
+#[test]
+fn a_table_as_it_was() {
+    let doc = opened(&(table("", 0..3) + &p("after")), &[]).document;
+    let parts = saved(&doc);
+    let body = parts.part("word/document.xml");
+    assert!(body.contains(
+        "<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"115\" w:type=\"dxa\"/><w:bottom w:w=\"0\" \
+         w:type=\"dxa\"/><w:right w:w=\"115\" w:type=\"dxa\"/></w:tblCellMar>"
+    ));
+    assert!(!body.contains("w:tblLayout"));
+    let line =
+        |side: &str| format!("<w:{side} w:val=\"dashed\" w:sz=\"4\" w:space=\"0\" w:color=\"C00000\"/>");
+    let first = format!(
+        "<w:trPr><w:cantSplit/><w:tblHeader/></w:trPr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/><w:tcBorders>{}\
+         </w:tcBorders>{CENTRED}</w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">a0</w:t></w:r></w:p></w:tc>",
+        line("bottom")
+    );
+    assert!(rows(&parts)[0].starts_with(&first), "{}", rows(&parts)[0]);
+    assert!(rows(&parts)[1].starts_with("<w:trPr></w:trPr>"));
+    assert!(rows(&parts)[1].contains(&format!(
+        "<w:tcBorders>{}{}</w:tcBorders>",
+        line("top"),
+        line("bottom")
+    )));
+
+    // A line that somebody chose here, a row that was made higher, one with more text and one that was added.
+    let mut doc = doc;
+    let table = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+    table.cells[2].format.borders[2] = [crate::table::line::THICK, 0];
+    for cell in &mut table.cells {
+        let add = if cell.rect.top == 0 { 0 } else { 30 };
+        (cell.rect.top, cell.rect.bottom) = (cell.rect.top + add, cell.rect.bottom + 30);
+    }
+    table.rect.bottom += 30;
+    table.cells[2].story.paragraphs[0].insert(0, &"more ".repeat(40), &CharFormat::default());
+    crate::table::refit(table, &Even, &[]);
+    let (end, last) = (table.rect.bottom - 1, table.cells[4].rect.top);
+    for k in [4, 5] {
+        let mut cell = table.cells[k].clone();
+        (cell.rect.top, cell.rect.bottom) = (cell.rect.top + end - last, cell.rect.bottom + end - last);
+        table.cells.push(cell);
+    }
+    table.rect.bottom += end - last;
+    let parts = saved(&doc);
+    let rows = rows(&parts);
+    let height = twips_of(after(rows[0], "<w:trHeight w:val=\""));
+    assert!(rows[0].starts_with("<w:trPr><w:cantSplit/><w:trHeight ") && height > 800, "{}", rows[0]);
+    assert!(rows[1].starts_with("<w:trPr></w:trPr>") && rows[3].starts_with("<w:trPr></w:trPr>"));
+    assert!(rows[1].contains("<w:bottom w:val=\"single\" w:sz=\"16\" w:space=\"0\" w:color=\"auto\"/>"));
+    assert_eq!(rows.len(), 4);
+}
+
+fn twips_of(text: &str) -> i32 {
+    text.split('"').next().unwrap().parse().unwrap_or(0)
+}
+
+/// Here a table stands on one page, so a longer one is several. In the file it is still one.
+#[test]
+fn a_table_that_is_longer_than_a_page() {
+    let tables = |doc: &Document| doc.body.paragraphs.iter().filter(|p| p.table_before.is_some()).count();
+    let body = p("before") + &table("", 0..150) + &p("after");
+    let doc = opened(&body, &[]).document;
+    assert!(tables(&doc) > 2);
+    let parts = saved(&doc);
+    let one = |parts: &Parts| {
+        let body = parts.part("word/document.xml");
+        (body.matches("<w:tbl>").count(), rows(parts).len(), body.matches("<w:p>").count())
+    };
+    assert_eq!(one(&parts), (1, 150, 302));
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(tables(&back), tables(&doc));
+    assert_eq!(one(&saved(&back)), (1, 150, 302));
+    // With something written between two of its parts they are two.
+    let mut written = doc.clone();
+    let between = &mut written.body.paragraphs[1];
+    assert!(between.table_before.is_some() && between.text().is_empty());
+    between.insert(0, "here", &CharFormat::default());
+    assert_eq!(one(&saved(&written)), (2, 150, 303));
+
+    // A cell that goes on over the end of a page is one.
+    let joined = |n: usize| if n == 0 { "<w:vMerge w:val=\"restart\"/>" } else { "<w:vMerge/>" };
+    let long = (0..150).map(|n| {
+        let first = if n == 0 { p("all") } else { "<w:p/>".to_owned() };
+        format!(
+            "<w:tr><w:tc><w:tcPr>{}</w:tcPr>{first}</w:tc><w:tc>{}</w:tc></w:tr>",
+            joined(n),
+            p(&format!("b{n}"))
+        )
+    });
+    let grid = "<w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"3000\"/></w:tblGrid>";
+    let body = format!("<w:tbl>{grid}{}</w:tbl>{}", long.collect::<String>(), p("after"));
+    let doc = opened(&body, &[]).document;
+    assert!(tables(&doc) > 2);
+    let parts = saved(&doc);
+    assert_eq!((parts.part("word/document.xml").matches("<w:tbl>").count(), rows(&parts).len()), (1, 150));
+    for (n, row) in rows(&parts).into_iter().enumerate() {
+        assert_eq!(row.matches(joined(n)).count(), 1, "{n}: {row}");
+    }
+
+    // A row that fits on no page is text here, and the table would not come back.
+    let tall = format!(
+        "<w:tbl>{grid}<w:tr><w:tc>{}</w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>{}",
+        p("line").repeat(120),
+        p("after")
+    );
+    let lost = opened(&tall, &[]).lost.said(Language::ENGLISH);
+    assert_eq!(lost.as_deref(), Some("tables with a row that is longer than a page, which become text"));
+    assert_eq!(opened(&(table("", 0..150) + &p("after")), &[]).lost.said(Language::ENGLISH), None);
+    // One that is much wider than the text is narrower here.
+    let wide = "<w:tbl><w:tblGrid><w:gridCol w:w=\"9000\"/><w:gridCol w:w=\"9000\"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc>\
+        <w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>";
+    assert_eq!(
+        opened(wide, &[]).lost.said(Language::ENGLISH).as_deref(),
+        Some("some of the looks of the tables")
+    );
+}
+
 fn link(id: &str, text: &str) -> String {
     format!("<w:hyperlink r:id=\"{id}\" w:tooltip=\"Go\"><w:r><w:t>{text}</w:t></w:r></w:hyperlink>")
 }
@@ -507,6 +714,7 @@ fn what_is_lost_is_known() {
         (run("<w:vanish/>"), "hidden text, which is hidden no more"),
         (run("<w:rtl/>"), "text that runs from right to left or upright"),
         (run("<w:something/>"), "something that WriteThen does not know"),
+        (para("<w:spacing w:line=\"200\" w:lineRule=\"auto\"/>"), "something that WriteThen does not know"),
         (para("<w:pBdr><w:top w:val=\"single\"/></w:pBdr>"), "borders and background colours"),
         (para("<w:framePr w:dropCap=\"drop\"/>"), "drop caps"),
         ("<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>".into(), "links within the document"),
@@ -532,8 +740,8 @@ fn what_is_lost_is_known() {
             "tables within tables",
         ),
         (
-            "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p/>\
-             </w:tc></w:tr></w:tbl><w:p/>"
+            "<w:tbl><w:tblPr><w:tblpPr w:tblpX=\"900\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>\
+             <w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
                 .into(),
             "some of the looks of the tables",
         ),
@@ -667,30 +875,41 @@ fn a_copy_for_a_crash() {
     use crate::of_word::copy;
     let link = link("a", "this page");
     let words = format!(
-        "<w:p><w:r><w:rPr><w:sz w:val=\"21\"/><w:lang w:val=\"de-DE\"/></w:rPr><w:t xml:space=\"preserve\">Half </w:t>\
+        "<w:p><w:pPr><w:spacing w:line=\"360\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"21\"/><w:lang w:val=\"de-DE\"/></w:rPr><w:t xml:space=\"preserve\">Half </w:t>\
          </w:r>{link}<w:r><w:commentReference w:id=\"1\"/></w:r></w:p>"
     );
-    let body = [item(7, 0, "one"), words, item(7, 0, "two"), item(7, 0, "one"), item(8, 0, "sign")].concat();
+    let long = table("", 0..150);
+    let body =
+        [item(7, 0, "one"), words, item(7, 0, "two"), item(7, 0, "one"), item(8, 0, "sign"), long, p("end")]
+            .concat();
     let core =
         "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:title>Plan</dc:title></cp:coreProperties>";
     let opened = opened(&body, &[("numbering", NUMBERS), LINKS, ("docProps/core.xml", core)]);
     let mut session = Session::open(opened.document, Even);
     session.caret(Position::new(2, 6));
     session.type_text(" and more");
-    let doc = session.document();
+    let mut doc = session.document();
+    // It is not in the file now, but may be again.
+    doc.body.paragraphs[1].format.line_spacing = LineSpacing::Fixed(Twips::points(30));
+    let session = Session::open(doc.clone(), Even);
     let place = crate::place::WindowPlace::start(&doc.paper);
     let told = [opened.lost, Losses::default()];
     assert!(opened.lost.has(Loss::Comments));
     let bytes = session.to_write(&place).copy(&told);
     let mut back = crate::wn::read(&bytes).unwrap();
     // As WriteNow's file it is the text alone.
-    assert_eq!(items(&saved(&back)), "-----");
+    assert!(!items(&saved(&back)).contains('#'));
     assert_eq!(copy::take(&bytes, &mut back), Some(told));
     let [before, after] = [&doc, &back].map(saved);
-    assert_eq!(items(&after), "#-###");
+    assert!(items(&after).starts_with("#-###-"));
     for (name, text) in &before.0 {
-        assert_eq!(text, after.part(name), "{name}");
+        let both = [text.as_str(), after.part(name)];
+        let at = both[0].bytes().zip(both[1].bytes()).position(|(a, b)| a != b).unwrap_or(0);
+        assert!(both[0] == both[1], "{name}: {:?}", both.map(|t| t.get(at..(at + 200).min(t.len()))));
     }
+    let lines = |doc: &Document| doc.word.as_ref().unwrap().lines.clone();
+    assert_eq!(lines(&back), [(0, 360), (0, 240)]);
+    assert_eq!(lines(&doc), lines(&back));
     // Without anything of Word there is nothing behind it, and what is cut off is nothing.
     let plain = Session::open(Document::from_text("a", false), Even);
     let place = crate::place::WindowPlace::start(&plain.document().paper);

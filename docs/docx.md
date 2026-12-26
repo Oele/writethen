@@ -27,19 +27,21 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - Page counts, the title, the author, the numbers of captions and other fields that Word brings up to date, as long as their text is as it was.
 - The form of page numbers, dates and times.
 - The descriptions of pictures, for a screen reader.
+- Line spacing in lines, such as Word's 1.08 or 1.5, for as long as it is as high here.
+- Tables that are longer than a page, which are several here, are one again if nobody has typed between their parts. The colour, kind and width of lines come back where nobody has chosen another line; so do the height of rows that are as high as they were, rows that are repeated on each page or may go on over its end, columns that grow with their text, the room between lines and text, and the place of the text in a cell's height and the way it runs.
 - Half points in the size of letters, and room between letters; the language of each part of the text, unless it shows that it is in the other one.
 - Margins of the page and indents as they were divided between them, the room between default tab stops, hyphenation, whether single lines are kept together, whether changes are tracked, and protection against changes.
-- Title, author, subject, keywords, company and a document's own properties. Word itself writes down who saved it last and when.
+- Title, author, subject, keywords, company and a document's own properties.
 
 ### What it asks about
 
-- *Of the file:* comments; tracked changes, also what was put in, which stays as text; pictures and drawings that WriteThen cannot show; text boxes; the place beside the text, frames and effects of pictures; headers or footers without a place; documents within it; fields such as a table of contents, an index or a bibliography; links to places in the document; formulas; endnotes; notes with letters or signs for numbers, that begin again on each page or stand elsewhere; hidden text; small capitals and capitals as a format; highlighting and colour behind words; borders and colour round paragraphs, words and pages; drop caps; effects of letters; page settings that differ between sections, line numbers, page borders and columns of different widths; text from right to left or upright; tables in tables; rows that are repeated on each page, coloured lines, text in the middle of a cell's height and tables beside the text; fields to fill in; a digital signature; fonts within the file; what could not be read of a damaged file.
+- *Of the file:* comments; tracked changes, also what was put in, which stays as text; pictures and drawings that WriteThen cannot show; text boxes and diagrams; the place beside the text, frames and effects of pictures; headers or footers without a place; documents within it; fields such as a table of contents, an index or a bibliography; links to places in the document; formulas; endnotes; notes with letters or signs for numbers, that begin again on each page or stand elsewhere; hidden text; small capitals and capitals as a format; highlighting and colour behind words; borders and colour round paragraphs, words and pages; drop caps; effects of letters; page settings that differ between sections, line numbers, page borders and columns of different widths; text from right to left or upright; tables in tables; tables with a row that is longer than a page, which are text here; tables beside the text, that are wider than it, with lines from corner to corner, with room between their cells or with a description; lines that are closer than single spacing; fields to fill in; a digital signature; fonts within the file; what could not be read of a damaged file.
 - *Of the document:* pictures that WriteThen itself cannot draw, pages larger than 22 inches, and settings that only WriteThen has: Page Wrap Factor, *Reduce or enlarge*, Ruler Reduction, footnotes that are not numbered by themselves, and leaders of tabs that Word has not: another sign than its four, or two different ones to the same tab stop within a paragraph.
 - *And anything that WriteThen does not know.* It goes through all of the file, with a list of what comes back and what nobody misses. What is on neither counts as lost.
 
 ### What goes without a word
 
-Nobody sees these in the text, or Word makes them itself: the colours and fonts of the theme by their names, which become colours and fonts; styles that nothing uses; the style of a table, whose lines and shades each table then has itself; bookmarks that nothing leads to; numbers and bullets of pictures, which become signs; fonts for East Asian text where there is none; Word's own notes of spelling, of editing sessions and of how older versions laid out a page; the small picture for the folder; building blocks and data that another program put in the file. Of a `.wn` that goes on in a `.docx`: the previous version for *Revert to Backup*, the place of the window and the selection, and the QuickDraw picture beside a PNG once Word itself has saved the file.
+Nobody sees these in the text, or Word makes them itself: the colours and fonts of the theme by their names, which become colours and fonts; styles that nothing uses; the style of a table, whose lines and shades each table then has itself; bookmarks that nothing leads to; numbers and bullets of pictures, which become signs; fonts for East Asian text where there is none; Word's own notes of spelling, of editing sessions, of who saved the file last and how often, and of how older versions laid out a page; the small picture for the folder; building blocks and data that another program put in the file. Of a `.wn` that goes on in a `.docx`: the previous version for *Revert to Backup*, the place of the window and the selection, and the QuickDraw picture beside a PNG once Word itself has saved the file.
 
 ## What comes in
 
@@ -51,14 +53,14 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Numbered lists and bullets | Each number or bullet is typed, with a tab after it, as Word had it when the file was saved |
 | Tracked changes | As if all were accepted: what was put in is there, what was taken out is not, *and that is said* |
 | Comments | Left out, *and their number is said* |
-| Text boxes, and the text in drawings | Paragraphs, behind the one they belong to |
+| Text boxes, and the text in drawings and diagrams | Paragraphs, behind the one they belong to |
 | Page number, date and time | They keep being up to date |
 | Other fields: a table of contents, references, form fields | The text that they showed last |
 | Links | Their text |
 | Footnotes | Footnotes, with their numbers or marks |
 | Endnotes | Footnotes |
 | Formulas | Text on one line: `(a+b)/(2)` |
-| Tables, also in headers and notes | Tables: columns, heights, joined cells, lines and shades, also those that a table style gives. All lines are black, and a shade in colour stays. One that is wider than the page is as wide as the page. |
+| Tables, also in headers and notes | Tables: columns, heights, joined cells, lines and shades, also those that a table style gives. All lines are black, and a shade in colour stays. One that is wider than the page is as wide as the page. One that is longer than a page is several, and a row that is longer than a page is paragraphs. |
 | Tables in tables and in text boxes | The paragraphs of their cells, one after the other |
 | PNG, JPEG, GIF, BMP and TIFF pictures, those that the system or the browser can read, and QuickDraw's | The same, in the size and with the parts cut off that the file says. One with text around it stands in the line. |
 | Windows' own drawings (EMF, WMF), charts, spreadsheets in the text | Words in their place, such as `[Picture: Our house]`, `[Chart: Sales]` and `[Object: Excel]`, *and their number is said* |

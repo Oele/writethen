@@ -5,12 +5,15 @@
 //! writes it only where that text is still there; else the text goes out as it is.
 
 pub mod copy;
+pub(crate) mod table;
 
 use std::sync::Arc;
 
 use crate::docx_read::lists::Lists;
 use crate::format::CharFormat;
 use crate::units::Twips;
+
+pub use table::OfCell;
 
 /// What there is at a stretch of text.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -154,6 +157,9 @@ pub struct WordFile {
     pub(crate) default_tab: Option<i32>,
     /// Whether no first or last line of a paragraph stands alone on a page.
     pub(crate) widow_control: bool,
+    /// Line spacing that the file has in lines, 240 to one, where a document has points: by the numbers of the styles
+    /// that say it, and by 0 those of the text, the most frequent first.
+    pub(crate) lines: Vec<(u8, i32)>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
 }

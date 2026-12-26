@@ -98,6 +98,8 @@ pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) ->
     left_out.damaged |= package.damaged.get();
     let mut document = walker.names.r.document();
     left_out.bands += walker.names.r.lost_bands;
+    (left_out.tall_rows, left_out.narrowed_tables) =
+        (walker.names.r.tall_rows, walker.names.r.narrowed_tables);
     document.word = Some(Arc::new(WordFile::of(&walker, lists, &document)));
     let lost = if package.ours { Losses::default() } else { Losses::of(&package, &walker.used, &left_out) };
     Ok(Opened { document, left_out, lost })
@@ -536,6 +538,8 @@ struct Walker<'p> {
     old_tables: bool,
     pictures: Pictures<'p>,
     drawing: Drawing,
+    /// How many tables have begun.
+    tables: i32,
     /// How many text boxes, pictures and the like have been found in drawings.
     drawn: usize,
     /// How many fields that go back into a file.
@@ -571,6 +575,7 @@ impl<'p> Walker<'p> {
         survey(&package.document.text, &mut used, &mut sections);
         let styles = Styles::read(&package.styles, &used, &lists, &mut names);
         let mut walker = Walker {
+            tables: 0,
             names,
             package,
             part: &package.document,
@@ -1083,7 +1088,9 @@ impl<'p> Walker<'p> {
         }
         self.end_text();
         let r = &mut self.names.r;
-        let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), self.old_tables, r.ours);
+        let of = [self.old_tables, r.ours];
+        self.tables += 1;
+        let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), of, self.tables);
         if table.new_page {
             r.table_on_new_page();
         }

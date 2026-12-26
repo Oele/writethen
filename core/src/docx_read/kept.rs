@@ -6,6 +6,7 @@ use crate::document::Document;
 use crate::docx::margins;
 use crate::docx::xml::{Event, Ns, Xml};
 use crate::of_word::{Properties, Settings, WordFile};
+use crate::rtf_read::Reader;
 
 /// Characters of a property, and how many of them somebody can have named.
 const LONGEST: usize = 100_000;
@@ -35,10 +36,21 @@ impl WordFile {
             margins: Some((of_page, margins(document))),
             default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
             widow_control: styles.widow_control,
+            lines: lines(r),
             settings: settings(&walker.package.settings),
             properties: properties(walker.package),
         }
     }
+}
+
+fn lines(r: &Reader) -> Vec<(u8, i32)> {
+    // A document has none that is less than one line, so only a style can say of itself that it had one.
+    let mut of_text: Vec<_> = r.lines_of_text.iter().filter(|(lines, _)| **lines > 240).collect();
+    of_text.sort_by_key(|(_, often)| std::cmp::Reverse(**often));
+    // Without a word on it there is one line. WriteThen says that in points.
+    let one = (!r.ours || !of_text.is_empty()).then_some((0, 240));
+    let of_styles = r.lines_of_styles.iter().map(|(&n, &lines)| (n, lines));
+    of_styles.chain(of_text.into_iter().take(MOST).map(|(&lines, _)| (0, lines))).chain(one).collect()
 }
 
 /// The names in the file of the paragraph styles.

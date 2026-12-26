@@ -71,7 +71,7 @@ pub fn new_table(
         if r == 0 && format.merged_heading() {
             let fill = if matches!(format.0, 6 | 8) { Rgb::BLACK } else { Rgb::WHITE };
             let format = CellFormat { state: 1, fill, ..CellFormat::default() };
-            cells.push(Cell { format, rect: rect(0, columns), story: story_on(fill) });
+            cells.push(Cell { format, rect: rect(0, columns), story: story_on(fill), of_word: None });
             continue;
         }
         for c in 0..columns {
@@ -97,7 +97,7 @@ pub fn new_table(
                 }
             }
             let story = story_on(f.fill);
-            cells.push(Cell { format: f, rect, story });
+            cells.push(Cell { format: f, rect, story, of_word: None });
         }
     }
     let right = cells.iter().map(|c| c.rect.right).max().unwrap_or(0);
@@ -487,7 +487,7 @@ pub fn choose_columns(table: &mut Table) {
 fn emptied(c: &Cell) -> Cell {
     let first = &c.story.paragraphs[0];
     let empty = Paragraph::new("", first.runs()[0].format.clone(), first.format.clone());
-    Cell { format: c.format.clone(), rect: c.rect, story: Story::new(vec![empty]) }
+    Cell { story: Story::new(vec![empty]), ..c.clone() }
 }
 
 /// Orders the cells row by row, left to right, as WriteNow saves them.

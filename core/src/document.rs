@@ -10,7 +10,7 @@ use crate::cluster;
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room};
 use crate::graphic::Graphic;
 use crate::navigate::Selection;
-use crate::of_word::{OfWord, WordFile};
+use crate::of_word::{OfCell, OfWord, WordFile};
 use crate::paginate::PageFrame;
 use crate::print::Part;
 use crate::rooms;
@@ -163,6 +163,8 @@ pub struct Cell {
     pub format: CellFormat,
     pub rect: CellRect,
     pub story: Story,
+    /// What it has of its Word file.
+    pub of_word: Option<Arc<OfCell>>,
 }
 
 impl Cell {
@@ -2062,7 +2064,7 @@ mod tests {
     #[test]
     fn a_paragraphs_table_is_part_of_it() {
         let cell = CellRect { left: 0, top: 0, right: 100, bottom: 20 };
-        let cell = Cell { rect: cell, format: CellFormat::default(), story: Story::default() };
+        let cell = Cell { rect: cell, format: CellFormat::default(), story: Story::default(), of_word: None };
         let rect = CellRect { left: 0, top: 0, right: 100, bottom: 20 };
         let format = CellFormat::default();
         let table = Table { rect, format, ruler: ParaFormat::default(), cells: vec![cell] };

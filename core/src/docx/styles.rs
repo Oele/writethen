@@ -5,11 +5,15 @@ use std::fmt::Write;
 
 use super::lists::Numbers;
 use super::{
-    Edges, HEAD, IN_CELL, Ruler, SPACES, escape, own_words, paragraph_format, raise_of, tab_word, underline,
+    Edges, HEAD, IN_CELL, Ruler, SPACES, Spacing, escape, own_words, paragraph_format, raise_of, tab_word,
+    underline,
 };
 use crate::document::{Document, Story};
-use crate::format::{CharFormat, Exact, FontName, Rgb, TabKind, Underline, VerticalPosition};
+use crate::format::{
+    CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+};
 use crate::layout::Metrics;
+use crate::rtf_read::spaced;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
 /// A style that every document has: what Word calls it, and what it is called here.
@@ -318,6 +322,8 @@ pub(super) struct Styles<'a> {
     /// What the character styles say, with what they are based on.
     says: Vec<Option<Says>>,
     sheet: StyleSheet,
+    /// Line spacing in lines, of a document that came from Word.
+    lines: Vec<(u8, i32)>,
     /// Text of which no style says anything.
     default: CharFormat,
     /// The rulers of the paragraph styles as other programs see them.
@@ -386,8 +392,9 @@ impl<'a> Styles<'a> {
         });
         let default = default.unwrap_or_default();
         let (rulers, tabs) = (Vec::new(), Vec::new());
+        let lines = doc.word.as_ref().map(|word| word.lines.clone()).unwrap_or_default();
         let mut styles =
-            Styles { metrics, names, says: Vec::new(), sheet: sheet.clone(), default, rulers, tabs };
+            Styles { metrics, names, says: Vec::new(), sheet: sheet.clone(), lines, default, rulers, tabs };
         styles.says = (0..=u8::MAX).map(|n| styles.says(n).map(|(own, base)| own.on(&base))).collect();
         styles.rule(doc, origin);
         styles
@@ -404,14 +411,15 @@ impl<'a> Styles<'a> {
         let footers = doc.footers.iter().map(|story| (story, style::FOOTER));
         for (story, own) in [(&doc.body, style::BODY)].into_iter().chain(notes).chain(headers).chain(footers)
         {
-            self.common_tabs(story, own, origin, &mut common);
+            self.common_tabs(doc, story, own, origin, &mut common);
         }
 
         let mut own: Vec<Option<Ruler>> = vec![None; count];
         for n in self.sheet.numbers() {
             let origin = if n == style::TABLE { IN_CELL } else { origin };
-            let para = self.sheet.get(n).and_then(|s| s.para.as_ref());
-            own[usize::from(n)] = para.map(|para| Ruler::new(para, origin));
+            let Some(s) = self.sheet.get(n) else { continue };
+            let ruler = |para| Ruler { spacing: self.spacing(para, &s.chars, n), ..Ruler::new(para, origin) };
+            own[usize::from(n)] = s.para.as_ref().map(ruler);
         }
         let (mut used, mut shown) = (vec![false; count], vec![true; count]);
         for n in self.sheet.numbers() {
@@ -446,10 +454,17 @@ impl<'a> Styles<'a> {
     }
 
     /// Which tab stops all paragraphs of each style have.
-    fn common_tabs(&self, story: &Story, own: u8, origin: Edges, common: &mut [Option<Vec<(i32, TabKind)>>]) {
+    fn common_tabs(
+        &self,
+        doc: &Document,
+        story: &Story,
+        own: u8,
+        origin: Edges,
+        common: &mut [Option<Vec<(i32, TabKind)>>],
+    ) {
         for p in &story.paragraphs {
             for cell in p.table_before.iter().flat_map(|table| &table.cells) {
-                self.common_tabs(&cell.story, style::TABLE, IN_CELL, common);
+                self.common_tabs(doc, &cell.story, style::TABLE, Edges::in_cell(doc, cell), common);
             }
             let n = self.number(if p.format.style == 0 { own } else { p.format.style }, own);
             let tabs = Ruler::new(&p.format, origin).tabs;
@@ -532,6 +547,18 @@ impl<'a> Styles<'a> {
     /// cell from its edges.
     pub(super) fn ruler(&self, n: u8) -> Option<&Ruler> {
         self.rulers[usize::from(n)].as_ref()
+    }
+
+    /// The line spacing of a paragraph of style `n` with text of this format, its tallest. In lines, as the file that
+    /// the document came from had it, if that is as high as it is here.
+    pub(super) fn spacing(&self, f: &ParaFormat, text: &CharFormat, n: u8) -> Option<Spacing> {
+        let of = |style: u8| self.lines.iter().filter(move |(n, _)| *n == style).map(|(_, lines)| *lines);
+        let lines = of(n).chain(of(0)).find(|&lines| spaced(lines, text, self.metrics) == f.line_spacing);
+        Some(match (lines, f.line_spacing) {
+            (Some(lines), _) => (lines, "auto"),
+            (None, LineSpacing::Flexible(t)) => (t.0, "atLeast"),
+            (None, LineSpacing::Fixed(t)) => (t.0, "exact"),
+        })
     }
 
     /// What a `w:rPr` says of text in a paragraph of style `n`: its character style, and what differs from what

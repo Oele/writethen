@@ -1058,7 +1058,8 @@ pub(crate) fn story(
                                     hold_places(&mut last.story, &mut cell_places);
                                 }
                                 let paragraph = Paragraph::new("", format.clone(), ruler);
-                                t.cells.push(Cell { format: cell, rect, story: Story::new(vec![paragraph]) });
+                                let story = Story::new(vec![paragraph]);
+                                t.cells.push(Cell { format: cell, rect, story, of_word: None });
                                 *at = Position::new(0, 0);
                             }
                         }

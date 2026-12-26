@@ -22,10 +22,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
-use crate::document::{Break, Document, Paper, Paragraph, Story, special};
-use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Room, TabKind, Underline, VerticalPosition,
-};
+use crate::document::{Break, Cell, Document, Paper, Paragraph, Story, Table, special};
+use crate::format::{Alignment, CharFormat, ParaFormat, Room, TabKind, Underline, VerticalPosition};
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
@@ -40,7 +38,7 @@ use pictures::Media;
 pub(crate) use pictures::{ORIGINAL, POINT};
 use styles::{Height, Styles};
 pub(crate) use styles::{OWN_STYLES, number};
-pub(crate) use tables::BESIDE_TEXT;
+pub(crate) use tables::{BESIDE_TEXT, OWN_ROOM};
 pub use written::Written;
 use xml::escape;
 use zip::ZipWriter;
@@ -184,18 +182,28 @@ impl Edges {
         let [left, right] = of_page.map(quarter);
         let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (of_page[0], every));
         let edges = Edges { left, right, every };
-        // Where a tab goes beyond the last of a paragraph's tab stops in WriteThen, it must not find one in Word.
         let width = doc.paper.column_width();
-        let ends = |p: &Paragraph| {
-            let last = p.format.tabs.last().map_or(p.format.left_margin, |t| t.position);
-            !p.text().contains('\t')
-                || edges
-                    .next(last.max(p.format.left_margin))
-                    .is_none_or(|next| next > width - p.format.right_margin)
-        };
+        let ends = |p: &Paragraph| edges.ends(p, width);
         let notes = doc.footnotes.iter().chain(&doc.headers).chain(&doc.footers);
         let all = [&doc.body].into_iter().chain(notes).flat_map(|story| &story.paragraphs).all(ends);
         Edges { every: every.filter(|_| all), ..edges }
+    }
+
+    /// Those in a cell.
+    fn in_cell(doc: &Document, cell: &Cell) -> Edges {
+        let Some(of_word) = &cell.of_word else { return IN_CELL };
+        let [_, _, _, room] = of_word.table.room;
+        let room = (room - OWN_ROOM[2]).clamp(0, 2000);
+        let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (room, every));
+        Edges { left: quarter(room), right: quarter(room), every }
+    }
+
+    /// Whether no tab of a paragraph, whose lines are at most this wide, finds a tab stop in Word that it has not
+    /// here.
+    fn ends(self, p: &Paragraph, width: Twips) -> bool {
+        let last =
+            p.format.tabs.last().map_or(p.format.left_margin, |t| t.position).max(p.format.left_margin);
+        !p.text().contains('\t') || self.next(last).is_none_or(|next| next > width - p.format.right_margin)
     }
 
     /// The first of Word's own tab stops behind a place.
@@ -559,9 +567,40 @@ impl Writer<'_> {
         self.in_body.then(|| Rc::clone(&self.sections[found]))
     }
 
+    /// The tables at a paragraph and at those behind it that are one in the document's Word file, where it is longer
+    /// than a page. Between them are empty lines, if nobody has written there.
+    fn parts_of_table<'a>(&self, story: &'a Story, i: usize) -> Vec<&'a Table> {
+        let part = |i: usize| {
+            let table = story.paragraphs.get(i)?.table_before.as_deref()?;
+            let of_word = table.cells.first()?.of_word.as_deref()?;
+            Some((table, of_word.table.number, of_word.part))
+        };
+        let mut tables: Vec<_> = story.paragraphs[i].table_before.as_deref().into_iter().collect();
+        for (i, p) in (i..).zip(&story.paragraphs[i..]) {
+            let in_between = [(i, true), (i + 1, false)].into_iter().all(|at| self.section_at(at).is_none())
+                && p.text().is_empty()
+                && story.paragraphs.get(i + 1).is_some_and(|next| next.break_before == Break::None);
+            match (part(i), part(i + 1)) {
+                (Some((_, one, n)), Some((table, other, next)))
+                    if in_between && (one, n + 1) == (other, next) =>
+                {
+                    tables.push(table);
+                }
+                _ => break,
+            }
+        }
+        tables
+    }
+
     /// Writes a story's paragraphs. Those that name no style have `own`.
     fn story(&mut self, story: &Story, own: u8) {
+        let mut within = 0;
         for (i, p) in story.paragraphs.iter().enumerate() {
+            // It stands between two parts of a table.
+            if within > 1 {
+                within -= 1;
+                continue;
+            }
             let mut breaks = p.break_before;
             if let Some(section) = self.section_at((i, false)) {
                 self.begin_section(&section, breaks);
@@ -578,8 +617,17 @@ impl Writer<'_> {
                 write!(self.part.text, "<w:p><w:r><w:br w:type=\"{before}\"/></w:r></w:p>").unwrap();
             }
             let mut on_new_page = breaks == Break::Page && i > 0;
-            if let Some(table) = &p.table_before {
-                self.table(table, std::mem::take(&mut on_new_page));
+            // The last part of a table that was written with the first.
+            let is_written = std::mem::take(&mut within) == 1;
+            if p.table_before.is_some() {
+                if !is_written {
+                    let tables = self.parts_of_table(story, i);
+                    self.table(&tables, std::mem::take(&mut on_new_page));
+                    if tables.len() > 1 {
+                        within = tables.len() - 1;
+                        continue;
+                    }
+                }
                 if let Some(next) = self.section_at((i, true)) {
                     // A section ends with a paragraph, and here with one that hardly shows.
                     let section = std::mem::take(&mut self.section);
@@ -608,7 +656,7 @@ impl Writer<'_> {
         p: &Paragraph,
         room: Room,
         own: u8,
-        cell: Option<Twips>,
+        cell: Option<(Twips, Edges)>,
         keeps: [bool; 3],
         section: &str,
     ) {
@@ -616,7 +664,7 @@ impl Writer<'_> {
         // A leader is a tab stop's, in a document a tab's own (LD1).
         let mut leaders = Vec::new();
         if p.runs().iter().any(|r| r.leader.is_some()) {
-            let width = cell.unwrap_or(self.doc.paper.column_width());
+            let width = cell.map_or(self.doc.paper.column_width(), |(width, _)| width);
             let stops = layout::stops(p, self.metrics, width);
             let tabs: Vec<_> = stops.into_iter().map(|(at, stop)| (stop, p.leader_at(at))).collect();
             self.own |= has_own_leaders(&tabs);
@@ -634,13 +682,17 @@ impl Writer<'_> {
         says.push_str(&self.numbers.words(item.as_ref(), n, &self.styles));
         let in_full = self.numbers.has_indents(item.as_ref(), n, &self.styles);
         let origin = match cell {
-            Some(_) => IN_CELL,
+            Some((width, edges)) if leaders.is_empty() && edges.ends(p, width) => edges,
+            Some((_, edges)) => Edges { every: None, ..edges },
             None if leaders.is_empty() => self.origin,
             None => Edges { every: None, ..self.origin },
         };
         let format = ParaFormat { room, ..p.format.clone() };
         let leaders: Vec<_> = leaders.into_iter().map(|(at, c)| ((at - origin.left).0, c)).collect();
-        paragraph_format(&mut says, &Ruler::new(&format, origin), &leaders, self.styles.ruler(n), in_full);
+        let tallest = p.runs().iter().map(|r| &r.format).max_by_key(|f| f.half_points()).or(p.mark.as_ref());
+        let spacing = self.styles.spacing(&format, tallest.unwrap_or(&CharFormat::default()), n);
+        let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
+        paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full);
         // The mark's own format, which an empty line is as high as and the next text may go on with.
         let of_item = item.as_ref().and_then(|item| item.mark.as_ref());
         if let Some(mark) = of_item.or(p.mark.as_ref()).or(p.runs().last().map(|r| &r.format)) {
@@ -865,11 +917,7 @@ fn paragraph_format(
                 write!(out, " w:{word}=\"{}\"", own.0).unwrap();
             }
         }
-        if let Some(spacing) = own.spacing.filter(|_| own.spacing != under.spacing) {
-            let (line, rule) = match spacing {
-                LineSpacing::Flexible(t) => (t.0, "atLeast"),
-                LineSpacing::Fixed(t) => (t.0, "exact"),
-            };
+        if let Some((line, rule)) = own.spacing.filter(|_| own.spacing != under.spacing) {
             write!(out, " w:line=\"{line}\" w:lineRule=\"{rule}\"").unwrap();
         }
         out.push_str("/>");
@@ -915,6 +963,9 @@ fn tab_word(kind: TabKind) -> &'static str {
     }
 }
 
+/// The height of lines, and Word's word for what that is: twips at least or exactly, or lines, 240 to one.
+type Spacing = (i32, &'static str);
+
 /// A ruler as Word has it: from the page's margins.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Ruler {
@@ -922,7 +973,8 @@ struct Ruler {
     first: i32,
     right: i32,
     alignment: Alignment,
-    spacing: Option<LineSpacing>,
+    /// `Styles::spacing` knows it.
+    spacing: Option<Spacing>,
     room: Room,
     tabs: Vec<(i32, TabKind)>,
 }
@@ -948,7 +1000,7 @@ impl Ruler {
             first: within(f.first_line - f.left_margin),
             right: within(f.right_margin - right),
             alignment: f.alignment,
-            spacing: Some(f.line_spacing),
+            spacing: None,
             room: Room {
                 above: f.room.above.clamp(Twips(0), Room::MOST),
                 below: f.room.below.clamp(Twips(0), Room::MOST),
