@@ -596,6 +596,9 @@ void wt_saved_docx(WtSession *session);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
+/* Where the user may type on while the file is written: tells that the document goes to it as it is now. The next
+   wt_saved or wt_saved_docx is about that, and what was changed since is not saved. With goes false it was not written. */
+void wt_saving(WtSession *session, bool goes);
 /* File ▸ Revert to Saved (1), for one never saved to what it began as (in today's habits there is nothing
    to go back to then), or, for a document without changes, Revert to Backup (2), the document as it was
    saved the time before: wt_revert_item tells which it is now, 0 for neither, and wt_revert does it, as

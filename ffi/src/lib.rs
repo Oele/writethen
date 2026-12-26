@@ -132,6 +132,8 @@ struct Kept {
     empty: Option<Document>,
     /// The document as `wt_copy` gave it last.
     copied: Option<Document>,
+    /// The document that is on its way to its file, and its selection (`wt_saving`).
+    writing: Option<(Document, Selection)>,
     /// What wt_copy_said tells.
     said: Option<String>,
     /// What of the Word document it is from would be gone if it were saved there, and what the user knows of.
@@ -2696,6 +2698,25 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
     unsafe { give_bytes(s.saved(&at), len) }
 }
 
+/// Tells that the document as it is now goes to its file, for a shell in which the user may type on meanwhile: the next
+/// `wt_saved` or `wt_saved_docx` is about it, and what was changed since is not saved. With `goes` false it did not come
+/// to that.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_saving(session: *mut WtSession, goes: bool) {
+    if let Some(WtSession(s, _, _, kept)) = unsafe { whole(session) } {
+        kept.writing = goes.then(|| now(s));
+    }
+}
+
+/// The document and its selection, as they are when it is saved: that ends a stretch of typing.
+fn now(s: &mut Session<ShellMetrics>) -> (Document, Selection) {
+    s.end_typing();
+    (s.document(), s.main_place())
+}
+
 /// Whether the document is another than when it was made, opened or last given to `wt_saved`: also not after
 /// Undo or Redo has brought back what it was then. Which cells are chosen in a table makes no difference. One made of
 /// a file of another kind is changed until it is saved, in WriteNow's habits.
@@ -2716,7 +2737,7 @@ fn differs(WtSession(s, _, saved, kept): &WtSession) -> bool {
     !s.document().is_same_but_for_chosen(was)
 }
 
-/// Tells that the document has been saved as it is now.
+/// Tells that the document has been saved, as it is now or was at `wt_saving`.
 ///
 /// # Safety
 /// `session` must be a live session.
@@ -2738,10 +2759,10 @@ pub unsafe extern "C" fn wt_saved_docx(session: *mut WtSession) {
 
 unsafe fn is_saved(session: *mut WtSession, told: Told) {
     if let Some(WtSession(s, _, saved, kept)) = unsafe { whole(session) } {
-        s.end_typing();
-        let before = std::mem::replace(saved, s.document());
+        let (written, place) = kept.writing.take().unwrap_or_else(|| now(s));
+        let before = std::mem::replace(saved, written);
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
-        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)), told, ..Kept::default() };
+        *kept = Kept { saved: Some(place), backup: Some((before, at)), told, ..Kept::default() };
     }
 }
 
@@ -3616,6 +3637,49 @@ mod tests {
                     wt_session_free(s);
                 }
             }
+        }
+    }
+
+    /// What is typed while the file is written is not in it.
+    #[test]
+    fn typing_goes_on_while_the_file_is_written() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let a = wt_session_new(metrics());
+        let text = || unsafe { take(wt_export(a, 0)) };
+        unsafe {
+            let mut len = 0;
+            wt_type(a, c("One").as_ptr());
+            wt_saving(a, true);
+            wt_type(a, c(" two").as_ptr());
+            // A copy for a crash may be made meanwhile.
+            wt_bytes_free(wt_copy(a, &mut len), len);
+            wt_type(a, c(" three").as_ptr());
+            wt_saved(a);
+            assert_eq!((wt_changed(a), wt_revert_item(a)), (true, 1));
+            let copy = wt_copy(a, &mut len);
+            assert!(!copy.is_null(), "it is another than the last copy");
+            wt_bytes_free(copy, len);
+            wt_type(a, c(" four").as_ptr());
+            wt_key(a, c("alt+z").as_ptr());
+            assert_eq!(
+                (text().as_str(), wt_changed(a)),
+                ("One", false),
+                "one step for Undo, back to what was saved"
+            );
+            wt_key(a, c("alt+z").as_ptr());
+            wt_revert(a);
+            assert_eq!((text().as_str(), wt_revert_item(a)), ("One", 2));
+
+            // It was not written: what is saved later is the document as it is then.
+            wt_saving(a, true);
+            wt_saving(a, false);
+            wt_type(a, c("!").as_ptr());
+            wt_saved(a);
+            assert!(!wt_changed(a));
+            wt_type(a, c("?").as_ptr());
+            wt_revert(a);
+            assert_eq!(text(), "One!");
+            wt_session_free(a);
         }
     }
 
