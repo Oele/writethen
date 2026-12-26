@@ -78,6 +78,7 @@ async function everything(tab, look) {
 
 pageTest("a Dutch computer has a page in Dutch, in both looks", async (tab) => {
   assert.deepEqual(await bar(tab), DUTCH);
+  assert.equal(await tab.page.evaluate(() => document.documentElement.translate), false, "Chrome offers no translation");
   assert.equal(await speaks(tab), "nl");
   assert.equal(await tab.title(), "Naamloos – WriteThen");
   const faults = [];
