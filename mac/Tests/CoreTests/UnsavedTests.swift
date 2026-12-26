@@ -49,6 +49,11 @@ final class UnsavedTests: XCTestCase {
         XCTAssertFalse(UnsavedCopy.isTried(url))
         UnsavedCopy.trying(url, true)
 
+        // That of a document of Word is told apart: WriteThens from before would save their own format in its file.
+        let ofWord = try UnsavedCopy(in: copies, name: "letter.docx", file: nil, ofWord: true)
+        XCTAssertTrue(ofWord.about.format == 2 && ofWord.about.isOfWord && !taken.about.isOfWord)
+        ofWord.remove()
+
         // One that is still being written does not come back.
         taken.remove()
         try taken.keep(Data("late".utf8))
@@ -68,7 +73,7 @@ final class UnsavedTests: XCTestCase {
         try Data("half".utf8).write(to: copy!.url.appendingPathExtension("new"))
         copy = nil
         // Of a later version, and broken.
-        for (name, about) in [("later", #"{"format":2,"name":"Plan","pages":[]}"#), ("broken", "{")] {
+        for (name, about) in [("later", #"{"format":9,"name":"Plan","pages":[]}"#), ("broken", "{")] {
             try Data(about.utf8).write(to: copies.appendingPathComponent(name + ".json"))
             try Data("?".utf8).write(to: copies.appendingPathComponent(name + ".wn"))
         }

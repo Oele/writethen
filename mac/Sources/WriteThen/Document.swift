@@ -2,8 +2,8 @@ import AppKit
 import Core
 import UniformTypeIdentifiers
 
-/// A WriteNow 4 document, or an older one, a MacWrite or Word document, an RTF or a text file opened as one. (The
-/// name for Info.plist.)
+/// A WriteNow 4 document or one of Word, or an older one, a MacWrite document, an RTF or a text file opened as one.
+/// (The name for Info.plist.)
 @objc(WTDocument)
 final class Document: NSDocument {
     static let writeNow = Format.writeNow.rawValue
@@ -48,9 +48,9 @@ final class Document: NSDocument {
         windowControllers.first as? DocumentWindowController
     }
 
-    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older, of MacWrite
-    /// or of Word. It is a new document then, and the file stays as it was: Save asks where to put the
-    /// document.
+    /// The name of a document made from a text or RTF file or from a document of WriteNow 2.2 or older or of MacWrite,
+    /// and in Classic from one of Word. It is a new document then, and the file stays as it was: Save asks where to
+    /// put the document.
     private var madeName: String?
     /// That file.
     private var madeOf: URL?
@@ -81,7 +81,7 @@ final class Document: NSDocument {
         return (2...).lazy.map { "\(first) \($0)" }.first { !others.contains($0) } ?? name
     }
 
-    /// A copy for Word or as RTF did for its file: there is nothing to save, and still it is a letter of somebody's.
+    /// A copy as RTF did for its file: there is nothing to save, and still it is a letter of somebody's.
     private var isCopied = false
 
     /// New, empty and without a question on it.
@@ -158,7 +158,7 @@ final class Document: NSDocument {
         super.updateChangeCount(.changeAutosaved)
         // The user can do nothing about a full disk that does not show when saving, and works on as before.
         guard session.changed, let document = session.unsavedCopy(),
-            let copy = copy ?? (try? UnsavedCopy(in: Recovery.folder, name: displayName, file: fileURL))
+            let copy = copy ?? (try? UnsavedCopy(in: Recovery.folder, name: displayName, file: fileURL, ofWord: isOfWord))
         else { return completionHandler(nil) }
         self.copy = copy
         Recovery.disk.async {
@@ -203,9 +203,16 @@ final class Document: NSDocument {
         if let there = file.flatMap(NSDocumentController.shared.document(for:)), there !== self { file = nil }
         let moved = file == nil && copy?.about.file != nil
         let attributes = file.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.resolvingSymlinksInPath().path) }
-        (fileURL, fileType, fileModificationDate) = (file, Self.writeNow, attributes?[.modificationDate] as? Date)
+        let isOfWord = copy?.about.isOfWord == true
+        fileType = isOfWord ? Format.word.rawValue : Self.writeNow
+        (fileURL, fileModificationDate) = (file, attributes?[.modificationDate] as? Date)
         if file == nil { madeName = name }
-        session.broughtBack(from: file.flatMap { try? Data(contentsOf: $0) })
+        let saved = file.flatMap { try? Data(contentsOf: $0) }
+        if isOfWord, let docx = saved.flatMap({ RichText($0) }) {
+            session.broughtBack(from: docx)
+        } else {
+            session.broughtBack(from: isOfWord ? nil : saved)
+        }
         return UnsavedCopy.message(name, made: made, moved: moved)
     }
 
@@ -275,8 +282,12 @@ final class Document: NSDocument {
     override var fileTypeFromLastRunSavePanel: String? { format.rawValue }
 
     override func prepareSavePanel(_ panel: NSSavePanel) -> Bool {
-        format = .writeNow
+        format = isOfWord && (makesCopy || !Look.isClassic) ? .word : .writeNow
+        if makesCopy, let name = fileURL?.deletingPathExtension().lastPathComponent {
+            panel.nameFieldStringValue = "\(name) copy".said
+        }
         let types = Self.types(classic: Look.isClassic)
+        types.selectItem(at: types.indexOfItem(withRepresentedObject: format.rawValue))
         (types.target, types.action) = (self, #selector(chooseFormat))
         savePanel = panel
         let row = NSStackView(views: [NSTextField(labelWithString: "Save as type:".said), types])
@@ -319,27 +330,99 @@ final class Document: NSDocument {
         savePanel?.allowedContentTypes = [format.type]
     }
 
-    /// In another format it saves a copy, as WriteNow does (X2): the document keeps its name and
-    /// its changes stay unsaved. In Modern a copy that has all of a document without a file will do for its file.
+    /// Whether the document's own file is a .docx.
+    private var isOfWord: Bool { fileType == Format.word.rawValue }
+    /// The document is to go on in a copy of its .docx, which its user has yet to give a name.
+    private var makesCopy = false
+
+    /// What would be lost with a .docx as the document's own file, where its user does not know of it.
+    private func lost(replaces: Bool) -> String? {
+        _ = word
+        return session.docxLost(replaces: replaces)
+    }
+
+    /// The question before that. With `replaces` something goes that is in the file `name`, else that is in the document.
+    private func question(_ name: String, _ lost: String, replaces: Bool) -> (text: String, more: String, buttons: [String]) {
+        if replaces {
+            let more = "This would be lost or changed: \(lost). Save a copy to keep the file as it is."
+            return ("WriteThen cannot save everything that is in “\(name)”.", more, ["Save a Copy", "Replace", "Cancel"])
+        }
+        let more = "This would be lost or changed: \(lost). Save a copy to go on in the document as it is."
+        return ("“\(name)” cannot hold everything that is in this document.", more, ["Save a Copy", "Save Anyway", "Cancel"])
+    }
+
+    /// Save, also of a document that is closed or when WriteThen quits. Before something is lost from its .docx it asks:
+    /// here, as macOS cannot show the save panel for the copy once it has begun to save.
+    override func save(withDelegate delegate: Any?, didSave: Selector?, contextInfo: UnsafeMutableRawPointer?) {
+        makesCopy = false
+        guard isOfWord, let name = fileURL?.lastPathComponent, let window = controller?.window, let lost = lost(replaces: true)
+        else { return super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo) }
+        let (text, more, buttons) = question(name, lost, replaces: true)
+        Question.ask(text, more: more, buttons, on: window) { answer in
+            switch answer {
+            case 0:
+                self.makesCopy = true
+                self.runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSave, contextInfo: contextInfo)
+            case 1:
+                self.session.docxAgreed(replaces: true)
+                super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo)
+            default:
+                // Whoever closes it is told that it was not saved, as macOS does after Cancel in the save panel.
+                typealias DidSave = @convention(c) (NSObject, Selector, NSDocument, Bool, UnsafeMutableRawPointer?) -> Void
+                guard let delegate = delegate as? NSObject, let didSave, let method = delegate.method(for: didSave) else { return }
+                unsafeBitCast(method, to: DidSave.self)(delegate, didSave, self, false, contextInfo)
+            }
+        }
+    }
+
+    override func saveAs(_ sender: Any?) {
+        makesCopy = false
+        super.saveAs(sender)
+    }
+
+    /// In a format that a document cannot go on in it saves a copy, as WriteNow does (X2): the document keeps its name and
+    /// its changes stay unsaved. In Modern an RTF copy that has all of a document without a file will do for its file, and
+    /// a document goes on in a .docx.
     override func save(
         to url: URL, ofType typeName: String, for operation: NSDocument.SaveOperationType,
         completionHandler: @escaping (Error?) -> Void
     ) {
-        let copy = Format(rawValue: typeName).map { $0 != .writeNow } ?? false
-        if copy, url.standardizedFileURL == fileURL?.standardizedFileURL {
+        let made = Format(rawValue: typeName)
+        let goesOn = made == .word && (operation == .saveOperation || makesCopy || !Look.isClassic)
+        var copy = made.map { $0 != .writeNow && !goesOn } ?? false
+        let isItsFile = url.standardizedFileURL == fileURL?.standardizedFileURL
+        if isItsFile, copy || isOfWord && made != .word {
             let message = "That document is currently in use. Save with a different name.".said
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }
-        super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [weak self, session] error in
+        if goesOn, operation == .saveAsOperation, let lost = lost(replaces: isItsFile) {
+            let (text, more, buttons) = question(url.lastPathComponent, lost, replaces: isItsFile)
+            savePanel?.orderOut(nil)
+            // What was asked just now, when a copy was chosen, is not asked again.
+            switch makesCopy && !isItsFile ? 1 : Question.ask(text, more: more, buttons) {
+            case 0 where isItsFile:
+                // Once macOS is done with this one.
+                RunLoop.main.perform {
+                    self.makesCopy = true
+                    self.runModalSavePanel(for: .saveAsOperation, delegate: nil, didSave: nil, contextInfo: nil)
+                }
+                return completionHandler(CocoaError(.userCancelled))
+            case 0: copy = true
+            case 1: session.docxAgreed(replaces: isItsFile)
+            default: return completionHandler(CocoaError(.userCancelled))
+            }
+        }
+        super.save(to: url, ofType: typeName, for: copy ? .saveToOperation : operation) { [weak self, session, copy] error in
             // Here and not in updateChangeCount(withToken:for:), which macOS does not call.
             if error == nil, !copy, operation != .saveToOperation, operation != .autosaveElsewhereOperation {
-                session.markSaved()
+                if goesOn { session.markDocxSaved() } else { session.markSaved() }
+                self?.makesCopy = false
                 self?.forgetCopy()
             }
-            let made = Format(rawValue: typeName)
-            let tells = [.macWrite, .older, .word].contains(made)
+            // Of a .docx that a document goes on in it was asked.
+            let tells = [.macWrite, .older, .word].contains(made) && !goesOn
             let said = error == nil && tells ? session.saidOfCopy : nil
-            let hasAll = error == nil && said == nil && (made == .word || made == .rtf)
+            let hasAll = error == nil && said == nil && made == .rtf
             let isKept = hasAll && !Look.isClassic && self?.fileURL == nil
             if isKept {
                 self?.isCopied = true
@@ -384,7 +467,12 @@ final class Document: NSDocument {
             if Session.isOlder(data) { madeName = nameMade(without: ".wn", ".mw") }
         } else if let richText = RichText(data) {
             session = Session(richText, measurer: Fonts.shared)
-            madeName = nameMade(without: ".rtf", ".docx")
+            // In Modern a .docx is the document's own file, unless there is something else in it.
+            if !Look.isClassic, Format(rawValue: typeName) == .word, data.starts(with: [0x50, 0x4b]) {
+                session.ownDocx()
+            } else {
+                madeName = nameMade(without: ".rtf", ".docx")
+            }
             leftOut = richText.said
         } else {
             let name = fileURL?.lastPathComponent ?? displayName ?? "Text"

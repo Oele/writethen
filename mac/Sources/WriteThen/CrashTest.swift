@@ -108,6 +108,13 @@ final class CrashTest {
             unasked()
         case "after-unasked":
             after(other: "Last. Given up.")
+        case "write-word":
+            writeWord()
+            say("ready")
+        case "back-word":
+            backWord()
+            say("ready")
+            begin { NSApp.terminate(nil) }
         case "first-look":
             firstLook()
             say("ready")
@@ -212,6 +219,45 @@ final class CrashTest {
         expect(now?.hasPrefix(Self.changed + Self.saved) == true, "it is in its file: \(now ?? "")")
         wait { self.copies.count == 2 }
         expect(copies.count == 2 && copies.contains { $0.hasSuffix(".wn") }, "the other one still has its copy: \(copies)")
+    }
+
+    /// A document of Word that the script has put there, with comments, which WriteThen leaves out.
+    private var letter: URL { folder.appendingPathComponent("letter.docx") }
+    private var ofWord: Document? { documents.first { $0.fileURL?.lastPathComponent == letter.lastPathComponent } }
+
+    private func writeWord() {
+        nothing()
+        main {
+            NSDocumentController.shared.openDocument(withContentsOf: self.letter, display: true) { _, _, error in
+                if let error { print("WRONG \(error)") }
+            }
+        }
+        wait { self.ofWord.flatMap(self.sheet) != nil }
+        expect(main { self.asked.contains { $0.contains("WriteThen left out 2 comments") } }, "what was left out: \(main { self.asked })")
+        endSheets()
+        main { self.type(Self.changed, in: self.ofWord) }
+        expect(wait { self.ofWord.map(self.isKept) == true }, "a changed document of Word, with a copy: \(main { self.list }), \(copies)")
+    }
+
+    /// It goes on in its file, and what is lost there is asked about, as it would have been before.
+    private func backWord() {
+        let before = try? Data(contentsOf: letter)
+        wait { self.ofWord.flatMap(self.sheet) != nil }
+        settle()
+        let right = main { self.ofWord?.isDocumentEdited == true && self.ofWord.map(self.text)?.hasPrefix(Self.changed) == true }
+        expect(right && main { self.asked.contains { $0.contains("was brought back") } }, "the document of Word is back: \(main { self.list }), \(main { self.asked })")
+        endSheets()
+        begin { self.ofWord?.save(nil) }
+        wait { !self.asking.isEmpty }
+        look("word-lost")
+        expect(main { self.asked.contains { $0.contains("cannot save everything that is in “letter.docx”") && $0.contains("2 comments") } }, "what would be lost: \(main { self.asked })")
+        _ = click(["Replace"])
+        expect(wait { self.ofWord?.isDocumentEdited == false }, "it is saved: \(main { self.list })")
+        let after = try? Data(contentsOf: letter)
+        expect(after?.starts(with: [0x50, 0x4b]) == true && after != before, "in its file, as a document of Word")
+        wait { self.copies.isEmpty }
+        expect(copies.isEmpty, "no copies: \(copies)")
+        main { self.documents.forEach { $0.close() } }
     }
 
     /// The one that was not saved is there once more, and is closed without saving. AppKit asks, and nothing

@@ -108,7 +108,7 @@ final class Sheet {
 /// A question or a message of WriteThen's: macOS's alert, or a dialog of Classic. The answer is the
 /// number of the button, 0 for the first, which Return presses.
 enum Question {
-    /// `more` is said below it, in macOS's alert alone. `then` gets the place of the button in `buttons`, and a number
+    /// `more` is said below it. `then` gets the place of the button in `buttons`, and a number
     /// below zero when the question went away without one.
     static func ask(
         _ text: String, more: String? = nil, _ buttons: [String] = ["OK"], on window: NSWindow,
@@ -116,7 +116,7 @@ enum Question {
     ) {
         if Look.isClassic {
             // Its last button is the one for Return.
-            Sheet(text, on: window, [], buttons: buttons.reversed()).run { button in
+            Sheet(whole(text, more), on: window, [], buttons: buttons.reversed()).run { button in
                 then(buttons.indices.contains(button) ? buttons.count - 1 - button : -1)
             }
         } else {
@@ -125,19 +125,24 @@ enum Question {
     }
 
     /// In the middle of the screen; `field` is to be filled in.
-    static func ask(_ text: String, _ buttons: [String], field: NSTextField? = nil) -> Int {
+    static func ask(_ text: String, more: String? = nil, _ buttons: [String], field: NSTextField? = nil) -> Int {
         if Look.isClassic {
             field?.widthAnchor.constraint(equalToConstant: 280).isActive = true
-            let sheet = Sheet(text, on: nil, field.map { [$0] } ?? [], buttons: buttons.reversed())
+            let sheet = Sheet(whole(text, more), on: nil, field.map { [$0] } ?? [], buttons: buttons.reversed())
             return buttons.count - 1 - sheet.runModal(focus: field)
         }
-        let alert = alert(text, buttons)
+        let alert = alert(text, more: more, buttons)
         if let field {
             field.setFrameSize(NSSize(width: 280, height: field.fittingSize.height))
             alert.accessoryView = field
             alert.window.initialFirstResponder = field
         }
         return alert.runModal().rawValue - first
+    }
+
+    /// Classic has one text in a dialog.
+    private static func whole(_ text: String, _ more: String?) -> String {
+        more.map { "\(text.said) \($0.said)" } ?? text
     }
 
     private static let first = NSApplication.ModalResponse.alertFirstButtonReturn.rawValue

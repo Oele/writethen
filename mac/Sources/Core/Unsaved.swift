@@ -6,10 +6,12 @@ import Foundation
 /// goes with the program, however that ends. `ID.tried` is there while a program begins to show the copy:
 /// found by the next one, it may be this document that ended the program.
 public final class UnsavedCopy: @unchecked Sendable {
-    /// What is known of a copy. Fields may be added; what else changes takes another `format`.
+    /// What is known of a copy. Fields may be added; what else changes takes another `format`: that of a document
+    /// whose own file is a .docx is another, as those that know the first one only would save WriteNow's file there.
     public struct About: Codable, Equatable {
-        public var format = UnsavedCopy.format
+        public var format = 1
         public var name: String
+        public var isOfWord: Bool { format == 2 }
         /// The file the document was saved in, and how it was then.
         public var file: Original?
     }
@@ -35,7 +37,7 @@ public final class UnsavedCopy: @unchecked Sendable {
         }
     }
 
-    public static let format = 1
+    private static let formats = 1...2
 
     /// The document's file.
     public let url: URL
@@ -52,8 +54,8 @@ public final class UnsavedCopy: @unchecked Sendable {
     /// What is being written. A program that is killed meanwhile leaves it.
     private static func newFile(_ url: URL) -> URL { url.appendingPathExtension("new") }
 
-    /// A place for the copy of another document; `file` is the one it was saved in.
-    public init(in folder: URL, name: String, file: URL?) throws {
+    /// A place for the copy of another document; `file` is the one it was saved in, `ofWord` if that is a .docx.
+    public init(in folder: URL, name: String, file: URL?, ofWord: Bool = false) throws {
         let alone: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: alone)
         // Where the folder was there already.
@@ -65,7 +67,7 @@ public final class UnsavedCopy: @unchecked Sendable {
         try? here.setResourceValues(values)
         #endif
         url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wn")
-        about = About(name: name, file: file.flatMap(Original.init))
+        about = About(format: ofWord ? 2 : 1, name: name, file: file.flatMap(Original.init))
         let path = Self.aboutFile(url).path
         lock = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteUnknown) }
@@ -83,7 +85,7 @@ public final class UnsavedCopy: @unchecked Sendable {
     /// cannot read what is known of it.
     public static func take(_ url: URL) -> UnsavedCopy? {
         guard let lock = locked(url) else { return nil }
-        guard let about = about(url), about.format == format else {
+        guard let about = about(url), formats.contains(about.format) else {
             close(lock)
             return nil
         }
@@ -162,7 +164,7 @@ public final class UnsavedCopy: @unchecked Sendable {
             if !FileManager.default.fileExists(atPath: url.path) {
                 // The program was killed before it was written.
                 remove(url)
-            } else if let about, about.format == format {
+            } else if let about, formats.contains(about.format) {
                 // The program was killed after it saved, before it could remove the copy.
                 let saved = about.file.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0.path)) }
                 if saved != nil, saved == (try? Data(contentsOf: url)) { remove(url) } else { readable.append((url, about)) }

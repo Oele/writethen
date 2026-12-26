@@ -972,16 +972,8 @@ final class SelfTest {
         let words = { (text: String) in text.split(whereSeparator: \.isWhitespace).map(String.init) }
         let text = { (c: DocumentWindowController) in words(c.session.text(lineBreaks: false)) }
         let file = folder.appendingPathComponent("letter.docx")
-        // Without a file of its own, it is saved with that (`copyForWord`).
-        let (own, edited) = (letter.fileURL, letter.isDocumentEdited)
-        var saved = false
-        letter.save(to: file, ofType: kind, for: .saveAsOperation) { error in
-            self.expect(own == nil ? error == nil : Self.isCopy(error), "saved as Word: \(error?.localizedDescription ?? "")")
-            saved = true
-        }
-        wait { saved }
-        expect(letter.fileURL == own && letter.isDocumentEdited == (own != nil && edited), "which is a copy")
-        expect(written.window?.attachedSheet == nil, "of which nothing is to be told")
+        // The letter does not go on in it: see `goesOnForWord`.
+        try letter.data(ofType: kind).write(to: file)
         let bytes = try Data(contentsOf: file)
         let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: NSAttributedString.DocumentType.officeOpenXML]
         let seen = try NSAttributedString(data: bytes, options: options, documentAttributes: nil)
@@ -991,9 +983,8 @@ final class SelfTest {
         let document = try Document(contentsOf: file, ofType: kind)
         document.makeWindowControllers()
         expect(
-            document.fileURL == nil && document.fileType == Document.writeNow && !document.isDocumentEdited
-                && document.displayName == "letter",
-            "a document of Word opens as a new one: \(document.displayName ?? "")")
+            document.fileURL == file && document.fileType == kind && !document.isDocumentEdited,
+            "a document of Word opens as what it is: \(document.displayName ?? ""), \(document.fileType ?? "")")
         guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
         document.showWindows()
         expect(text(controller) == text(written), "with the same words: \(text(controller))")
@@ -1032,12 +1023,12 @@ final class SelfTest {
     }
 
     /// The labels in a view.
-    private func texts(_ view: NSView) -> [String] {
+    func texts(_ view: NSView) -> [String] {
         ((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.flatMap(texts)
     }
 
     /// A document of Word with a comment and a word that was taken out.
-    private func commented() throws -> URL {
+    func commented(_ name: String = "commented") throws -> URL {
         let parts = folder.appendingPathComponent("word parts")
         try FileManager.default.createDirectory(at: parts.appendingPathComponent("word"), withIntermediateDirectories: true)
         let text = """
@@ -1047,7 +1038,9 @@ final class SelfTest {
             """
         try Data("<Types/>".utf8).write(to: parts.appendingPathComponent("[Content_Types].xml"))
         try Data(text.utf8).write(to: parts.appendingPathComponent("word/document.xml"))
-        let file = folder.appendingPathComponent("commented.docx")
+        let file = folder.appendingPathComponent("\(name).docx")
+        // The program would put it in what is there.
+        try? FileManager.default.removeItem(at: file)
         let zip = Process()
         (zip.executableURL, zip.currentDirectoryURL) = (URL(fileURLWithPath: "/usr/bin/zip"), parts)
         zip.arguments = ["-q", "-r", file.path, "."]
@@ -2113,8 +2106,9 @@ final class SelfTest {
         expect(document.copy == nil && !there.contains(copy.url.lastPathComponent), "nor of what was given up")
 
         /// Opens what such a program left: the document, its window and the question.
-        func back(_ name: String) throws -> (Document, DocumentWindowController, NSWindow)? {
+        func back(_ name: String, of other: (Data, Data)? = nil) throws -> (Document, DocumentWindowController, NSWindow)? {
             let url = Recovery.folder.appendingPathComponent(name).appendingPathExtension("wn")
+            let (left, about) = other ?? (left, about)
             try left.write(to: url)
             try about.write(to: Recovery.folder.appendingPathComponent(name).appendingPathExtension("json"))
             Recovery.bringBack()
@@ -2159,6 +2153,27 @@ final class SelfTest {
         second.close()
         let names = try files.contentsOfDirectory(atPath: Recovery.folder.path)
         expect(!names.contains("moved.wn") && !names.contains("moved.json"), "and its copy goes then: \(names)")
+
+        // One of Word goes on in its .docx, and what would be lost there is asked about after that too.
+        let docx = try commented("of word")
+        guard let (third, letter, _) = try ofWord(docx) else { return }
+        type("Not saved. ", in: letter)
+        wait { third.autosavedContentsFileURL != nil }
+        guard let copied = third.copy?.url else { return expect(false, "a document of Word has a copy") }
+        let kept = (try Data(contentsOf: copied), try Data(contentsOf: copied.deletingPathExtension().appendingPathExtension("json")))
+        third.updateChangeCount(.changeCleared)
+        third.close()
+        guard let (fourth, brought, message) = try back("word", of: kept), let screen = brought.window else { return }
+        end(message, .alertFirstButtonReturn)
+        expect(fourth.fileURL?.lastPathComponent == "of word.docx" && fourth.isDocumentEdited, "a document of Word with its file, and changed")
+        fourth.save(nil)
+        guard let lost = self.sheet(on: screen) else { return expect(false, "it is asked what would be lost") }
+        expect(text(lost.contentView).contains("1 comment and the tracked changes"), "with what the copy does not have")
+        end(lost, .alertSecondButtonReturn)
+        wait { !fourth.isDocumentEdited }
+        let now = try Data(contentsOf: docx)
+        expect(!fourth.isDocumentEdited && now.starts(with: Data("PK".utf8)), "saved as a document of Word")
+        fourth.close()
     }
 
     private func save(_ document: Document, to file: URL) {
@@ -2277,7 +2292,7 @@ final class SelfTest {
     }
 
     /// The buttons with a title, in their order in the view.
-    private func buttons(in view: NSView?) -> [NSButton] {
+    func buttons(in view: NSView?) -> [NSButton] {
         (view?.subviews ?? []).flatMap { ($0 as? NSButton).map { [$0] } ?? buttons(in: $0) }
             .filter { !$0.title.isEmpty && !$0.isHidden && $0.bezelStyle != .helpButton }
     }

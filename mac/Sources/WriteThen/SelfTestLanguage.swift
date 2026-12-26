@@ -57,6 +57,7 @@ extension SelfTest {
             controller.act { $0.key("alt+z") }
             sheets(controller, look)
             sayingNewVersions("\(look)-dutch")
+            ofWord(look)
             if modern { ofToday(controller) }
             panels(controller, look)
             controller.act { $0.key("BackSpace") }
@@ -121,6 +122,17 @@ extension SelfTest {
         }
         let told = OtherKind(told: Session.told(of: "a.pdf", Data("%PDF-1.4".utf8), for: .open) ?? [])
         expect(told.errorDescription?.contains("een pdf") == true, "a file it cannot open: \(told.errorDescription ?? "")")
+    }
+
+    /// The question before something is lost of a document of Word.
+    private func ofWord(_ look: String) {
+        Look.isClassic = false
+        defer { Look.isClassic = look == "classic" }
+        guard let (document, controller, _) = try? ofWord(commented("\(look) nl")) else { return expect(false, "a document of Word") }
+        defer { document.close() }
+        Look.isClassic = look == "classic"
+        document.save(nil)
+        sheet(controller, "\(look)-dutch-2-sheet-word-lost")
     }
 
     private func sheet(_ controller: DocumentWindowController, _ name: String) {

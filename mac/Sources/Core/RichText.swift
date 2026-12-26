@@ -40,6 +40,9 @@ extension Session {
         self.init(wt_rich_open(richText.made, measured.functions), measured)
     }
 
+    /// `broughtBack` of a document that was in this .docx.
+    public func broughtBack(from docx: RichText) { wt_rich_brought_back(docx.made, session) }
+
     /// File ▸ Insert Document/Graphic… with it.
     public func insert(_ richText: RichText) { wt_rich_insert(richText.made, session) }
 

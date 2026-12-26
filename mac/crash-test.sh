@@ -232,6 +232,12 @@ for ROUND in closed kept; do
     end killed
     begin first-look
     end
+    # A document of Word goes on in its own file.
+    cp core/tests/files/edited.docx "$OUT/letter.docx"
+    begin write-word && kill -KILL "$PID"
+    end killed
+    begin back-word
+    end
   fi
 done
 echo "in $SECONDS seconds"

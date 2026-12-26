@@ -329,6 +329,33 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.importStyles(from: rtf))
     }
 
+    /// A .docx as the document's own file, and what would be lost there.
+    func testWordInItsPlace() throws {
+        let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
+        let file = try Data(contentsOf: root.appendingPathComponent("core/tests/files/edited.docx"))
+        let richText = try XCTUnwrap(RichText(file) { _ in nil })
+        let opened = Session(richText, measurer: Even())
+        opened.ownDocx()
+        opened.setHabits(ofToday: true)
+        XCTAssertFalse(opened.changed)
+        opened.type("x")
+        _ = opened.wordFile
+        let lost = try XCTUnwrap(opened.docxLost(replaces: true))
+        XCTAssertTrue(lost.hasPrefix("2 comments, the tracked changes and "), lost)
+        XCTAssertNil(opened.docxLost(replaces: false))
+        // The copy for after a crash has it too.
+        let copy = try XCTUnwrap(opened.unsavedCopy()).file
+        let back = try XCTUnwrap(Session(document: copy, measurer: Even()))
+        back.broughtBack(from: richText)
+        XCTAssertTrue(back.changed)
+        _ = back.wordFile
+        XCTAssertEqual(back.docxLost(replaces: true), lost)
+        opened.docxAgreed(replaces: true)
+        XCTAssertNil(opened.docxLost(replaces: true))
+        opened.markDocxSaved()
+        XCTAssertFalse(opened.changed)
+    }
+
     func testWord() throws {
         // This file is in mac/Tests/CoreTests.
         let root = (0..<4).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }

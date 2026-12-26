@@ -506,6 +506,17 @@ public final class Session {
     public var defaultDocument: Data { bytes(wt_default_document) ?? Data() }
     public var changed: Bool { wt_changed(session) }
     public func markSaved() { wt_saved(session) }
+
+    /// The .docx that it was just opened from is its own file.
+    public func ownDocx() { wt_own_docx(session) }
+    /// What would be lost with the last `wordFile` as the document's own file, in words; nil for nothing that its user
+    /// does not know of. With `replaces` it takes the place of the .docx that the document was opened from.
+    public func docxLost(replaces: Bool) -> String? { taken(wt_docx_lost(session, replaces)) }
+    /// The user has seen that, and wants it so.
+    public func docxAgreed(replaces: Bool) { wt_docx_agreed(session, replaces) }
+    /// `markSaved` with the last `wordFile`.
+    public func markDocxSaved() { wt_saved_docx(session) }
+
     /// The document as it is now, for the copy that is kept of a changed one; nil while it is as it was the last time.
     public func unsavedCopy() -> Snapshot? { wt_copy_new(session).map(Snapshot.init) }
     /// The document, just opened from such a copy, counts as changed; `file` is what the file has that it
