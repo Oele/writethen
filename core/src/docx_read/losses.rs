@@ -130,6 +130,22 @@ impl Loss {
 pub struct Losses([usize; Loss::ALL.len()]);
 
 impl Losses {
+    /// How many bytes of a file they are.
+    pub(crate) const BYTES: usize = 4 * Loss::ALL.len();
+
+    pub(crate) fn bytes(&self) -> [u8; Losses::BYTES] {
+        let mut bytes = [0; Losses::BYTES];
+        for (place, n) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(self.0) {
+            *place = u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes();
+        }
+        bytes
+    }
+
+    pub(crate) fn of_bytes(bytes: &[u8; Losses::BYTES]) -> Losses {
+        let of = |k: usize| u32::from_le_bytes([0, 1, 2, 3].map(|i| bytes[4 * k + i])) as usize;
+        Losses(std::array::from_fn(of))
+    }
+
     pub fn add(&mut self, loss: Loss, count: usize) {
         self.0[loss as usize] += count;
     }

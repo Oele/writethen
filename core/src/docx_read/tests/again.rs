@@ -643,3 +643,47 @@ fn numbers_of_endnotes() {
         |doc: &Document| doc.body.paragraphs[0].runs().iter().map(|r| r.format.size).collect::<Vec<_>>();
     assert_eq!((sizes(&doc), sizes(&back)), (vec![11, 11], vec![11, 11]));
 }
+
+/// The copy that is kept for the case of a crash has all of it too, and what is to be asked about.
+#[test]
+fn a_copy_for_a_crash() {
+    use crate::of_word::copy;
+    let link = link("a", "this page");
+    let words = format!(
+        "<w:p><w:r><w:rPr><w:sz w:val=\"21\"/><w:lang w:val=\"de-DE\"/></w:rPr><w:t xml:space=\"preserve\">Half </w:t>\
+         </w:r>{link}<w:r><w:commentReference w:id=\"1\"/></w:r></w:p>"
+    );
+    let body = [item(7, 0, "one"), words, item(7, 0, "two"), item(7, 0, "one"), item(8, 0, "sign")].concat();
+    let core =
+        "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:title>Plan</dc:title></cp:coreProperties>";
+    let opened = opened(&body, &[("numbering", NUMBERS), LINKS, ("docProps/core.xml", core)]);
+    let mut session = Session::open(opened.document, Even);
+    session.caret(Position::new(2, 6));
+    session.type_text(" and more");
+    let doc = session.document();
+    let place = crate::place::WindowPlace::start(&doc.paper);
+    let told = [opened.lost, Losses::default()];
+    assert!(opened.lost.has(Loss::Comments));
+    let bytes = session.to_write(&place).copy(&told);
+    let mut back = crate::wn::read(&bytes).unwrap();
+    // As WriteNow's file it is the text alone.
+    assert_eq!(items(&saved(&back)), "-----");
+    assert_eq!(copy::take(&bytes, &mut back), Some(told));
+    let [before, after] = [&doc, &back].map(saved);
+    assert_eq!(items(&after), "#-###");
+    for (name, text) in &before.0 {
+        assert_eq!(text, after.part(name), "{name}");
+    }
+    // Without anything of Word there is nothing behind it, and what is cut off is nothing.
+    let plain = Session::open(Document::from_text("a", false), Even);
+    let place = crate::place::WindowPlace::start(&plain.document().paper);
+    assert_eq!(plain.to_write(&place).copy(&Default::default()), plain.saved(&place));
+    assert_eq!(copy::take(&plain.saved(&place), &mut back), None);
+    for cut in [bytes.len() - 1, bytes.len() - 9, bytes.len() - 200] {
+        assert_eq!(copy::take(&bytes[..cut], &mut back), None);
+    }
+    let mut wrong = bytes.clone();
+    let at = wrong.len() - 12;
+    wrong[at..at + 4].fill(0xff);
+    assert_eq!(copy::take(&wrong, &mut back), None);
+}

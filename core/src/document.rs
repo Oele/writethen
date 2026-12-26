@@ -611,6 +611,27 @@ impl Content {
         self.normalize();
     }
 
+    /// Takes what the same text has of Word in another paragraph.
+    pub(crate) fn take_of_word(&mut self, other: &Content) {
+        assert_eq!(self.text, other.text);
+        if let ([run], [of]) = (&mut self.runs[..], &other.runs[..]) {
+            run.format.exact = of.format.exact.clone();
+        }
+        if let (Some(mark), Some(of)) = (&mut self.mark, &other.mark) {
+            mark.exact = of.exact.clone();
+        }
+        let mut end = 0;
+        for of in &other.runs {
+            end += of.len;
+            let (first, last) = (self.split_runs_at(end - of.len), self.split_runs_at(end));
+            for run in &mut self.runs[first..last] {
+                run.of_word.clone_from(&of.of_word);
+                run.format.exact = of.format.exact.clone();
+            }
+        }
+        self.normalize();
+    }
+
     /// Text that corrects what is at `range` is in the same link.
     pub(crate) fn correct(&mut self, range: Range<usize>, s: &str, format: &CharFormat) {
         let link = self.link_of(range.clone());

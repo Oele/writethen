@@ -4,6 +4,8 @@
 //! It must never say more than what is seen. So each thing knows the text that it stood for, and [`crate::docx`]
 //! writes it only where that text is still there; else the text goes out as it is.
 
+pub mod copy;
+
 use std::sync::Arc;
 
 use crate::docx_read::lists::Lists;

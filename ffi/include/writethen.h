@@ -87,7 +87,8 @@ WtSession *wt_session_open_text_like(const uint8_t *data, size_t len, const char
    PNG, JPEG and other pictures in it that the shell is to decode, from 0 until NULL; it gives the pixels of
    each back with wt_rich_set_image, as for wt_insert_image, before it uses the text. The bytes stay the
    text's, and pictures the shell cannot read are left out.
-   wt_rich_open opens it as a new document that nobody has saved yet, wt_rich_insert is File ▸ Insert
+   wt_rich_open opens it as a new document that nobody has saved yet; wt_own_docx, called next, tells that the
+   .docx is the document's own file instead, in which it will be saved. wt_rich_insert is File ▸ Insert
    Document/Graphic…, and after either wt_rich_said tells what the user is to know of what is not there (NULL:
    nothing; wt_string_free). wt_rich_set_clipboard gives RTF to Paste; its text is the same without formats, or
    NULL, and tells whether the last paragraph was copied whole. */
@@ -96,6 +97,7 @@ WtRichText *wt_rich_new(const uint8_t *data, size_t len);
 const uint8_t *wt_rich_image(const WtRichText *rich, size_t index, size_t *len);
 void wt_rich_set_image(WtRichText *rich, size_t index, const uint8_t *rgba, uint32_t width, uint32_t height);
 WtSession *wt_rich_open(WtRichText *rich, WtMetrics metrics);
+void wt_own_docx(WtSession *session);
 void wt_rich_insert(WtRichText *rich, WtSession *session);
 char *wt_rich_said(const WtRichText *rich);
 void wt_rich_set_clipboard(const WtRichText *rich, WtSession *session, const char *text);
@@ -583,6 +585,14 @@ uint8_t *wt_save_older(WtSession *session, size_t *len);
 uint8_t *wt_save_macwrite(WtSession *session, size_t *len);
 uint8_t *wt_save_docx(WtSession *session, size_t *len);
 char *wt_copy_said(WtSession *session);
+/* Before what wt_save_docx gave last becomes the document's own file: what would be lost by it, as a list in a
+   sentence ("2 comments and highlighting"), to ask about; NULL if there is nothing (wt_string_free). With replaces it
+   takes the place of the file that the document was opened from, and what WriteThen left out of that counts too.
+   wt_docx_agreed: the user agrees to all that wt_docx_lost tells with the same replaces, and is not asked about it again as long as the document is saved
+   as .docx. wt_saved_docx is wt_saved once such a file is written. */
+char *wt_docx_lost(WtSession *session, bool replaces);
+void wt_docx_agreed(WtSession *session, bool replaces);
+void wt_saved_docx(WtSession *session);
 uint8_t *wt_default_document(WtSession *session, size_t *len);
 bool wt_changed(WtSession *session);
 void wt_saved(WtSession *session);
@@ -596,7 +606,9 @@ void wt_revert(WtSession *session);
 /* The copy a shell keeps of a changed document, to bring it back after a crash or a power cut. wt_copy
    gives what wt_save does (wt_bytes_free), or NULL while the document is as it was the last time.
    wt_brought_back tells of a session just opened from such a copy: it counts as changed. file is what
-   the file has that it was saved in, for Revert to Saved, or NULL: it has never been saved. */
+   the file has that it was saved in, for Revert to Saved, or NULL: it has never been saved. wt_rich_brought_back
+   is the same for one that was in a .docx, which wt_rich_new has read. The copy knows what was left out of that
+   file, and what else is in it of a Word document. */
 uint8_t *wt_copy(WtSession *session, size_t *len);
 /* The same in two parts, so that nobody who types waits for a book: wt_copy_new is short, and gives the document as
    it is then, or NULL as wt_copy does. wt_copy_bytes makes the bytes of it, on any thread. */
@@ -605,6 +617,7 @@ WtCopy *wt_copy_new(WtSession *session);
 uint8_t *wt_copy_bytes(const WtCopy *copy, size_t *len);
 void wt_copy_free(WtCopy *copy);
 void wt_brought_back(WtSession *session, const uint8_t *file, size_t len);
+void wt_rich_brought_back(WtRichText *rich, WtSession *session);
 
 /* The document in another format (wt_string_free), in UTF-8: kind 0 text, 1 text with a line feed
    after each line, 2 RTF. WriteNow saves these as copies: the document keeps its name and stays

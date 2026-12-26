@@ -15,6 +15,7 @@ use crate::document::{
 use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Numbers, Widths, lay_out_in};
+use crate::of_word;
 use crate::place::WindowPlace;
 use crate::print::Part;
 use crate::rooms;
@@ -131,6 +132,13 @@ impl ToWrite {
     /// The file.
     pub fn bytes(&self) -> Vec<u8> {
         write_known(&self.doc, &self.place, &self.heights)
+    }
+
+    /// The same as a copy that a shell keeps, with what the document has of a Word file.
+    pub fn copy(&self, told: &of_word::copy::Told) -> Vec<u8> {
+        let mut bytes = self.bytes();
+        of_word::copy::add(&mut bytes, &self.doc, told);
+        bytes
     }
 }
 

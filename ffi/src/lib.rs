@@ -21,7 +21,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use writethen_core::arrangement::Arrangement;
 use writethen_core::count::Counted;
 use writethen_core::document::{Document, Numbering, Paper, Position};
-use writethen_core::docx_read::{self, LeftOut, Wanted};
+use writethen_core::docx_read::{self, LeftOut, Losses, Wanted};
 use writethen_core::find::FindOptions;
 use writethen_core::foreign::{self, Use};
 use writethen_core::format::{
@@ -33,6 +33,7 @@ use writethen_core::line_breaks::LineBreaks;
 use writethen_core::mac_roman::shown_in;
 use writethen_core::macwrite;
 use writethen_core::navigate::Selection;
+use writethen_core::of_word::copy::{self, Told};
 use writethen_core::pict::{self, Layer, Picture};
 use writethen_core::place::WindowPlace;
 use writethen_core::print::{self, Part};
@@ -133,6 +134,18 @@ struct Kept {
     copied: Option<Document>,
     /// What wt_copy_said tells.
     said: Option<String>,
+    /// What of the Word document it is from would be gone if it were saved there, and what the user knows of.
+    told: Told,
+    /// What the last .docx has no place for of the document.
+    of_copy: Losses,
+}
+
+impl Kept {
+    /// What would be lost with the last .docx as the document's own file, in the place of the one it was opened from
+    /// or beside it.
+    fn lost(&self, replaces: bool) -> Losses {
+        if replaces { self.of_copy.and(self.told[0]) } else { self.of_copy }
+    }
 }
 
 fn start(session: Session<ShellMetrics>) -> *mut WtSession {
@@ -224,12 +237,13 @@ pub unsafe extern "C" fn wt_session_open(data: *const u8, len: usize, metrics: W
     if let Some(doc) = macwrite::read(bytes, &metrics) {
         return unsaved(Session::open(doc, metrics));
     }
-    let Ok(doc) = wn2::read_any(bytes) else { return std::ptr::null_mut() };
+    let Ok(mut doc) = wn2::read_any(bytes) else { return std::ptr::null_mut() };
     if !wn2::is_old(bytes) {
+        let told = copy::take(bytes, &mut doc).unwrap_or_default();
         let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&doc.paper));
         let session = Session::open_at(doc, metrics, &at);
         let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
-        return begin(session, Kept { saved: Some(at.in_main_text()), backup, ..Kept::default() });
+        return begin(session, Kept { saved: Some(at.in_main_text()), backup, told, ..Kept::default() });
     }
     let at = wn2::place(bytes, &doc);
     let mut session = Session::open_older(doc, metrics);
@@ -391,8 +405,9 @@ unsafe fn text_document(text: *const c_char, line_breaks: i32) -> Option<Documen
 pub struct WtRichText {
     data: Vec<u8>,
     images: Images,
-    /// What was left out when it was read last.
+    /// What was left out when it was read last, and what would be lost if that were the file from then on.
     left_out: LeftOut,
+    lost: Losses,
 }
 
 /// Its pictures for the shell to decode, and what it made of them.
@@ -412,7 +427,12 @@ impl WtRichText {
             let decoded = images.iter().map(|_| None).collect();
             Images::Docx(images, decoded)
         };
-        Some(WtRichText { data: data.to_vec(), images, left_out: LeftOut::default() })
+        Some(WtRichText {
+            data: data.to_vec(),
+            images,
+            left_out: LeftOut::default(),
+            lost: Losses::default(),
+        })
     }
 
     fn read(&mut self, metrics: &dyn Metrics) -> Option<Document> {
@@ -420,7 +440,7 @@ impl WtRichText {
             Images::Rtf(_, decoded) => rtf_read::read(&self.data, decoded, metrics),
             Images::Docx(_, decoded) => {
                 let opened = docx_read::read(&self.data, decoded, metrics).ok()?;
-                self.left_out = opened.left_out;
+                (self.left_out, self.lost) = (opened.left_out, opened.lost);
                 Some(opened.document)
             }
         }
@@ -504,9 +524,21 @@ pub unsafe extern "C" fn wt_rich_set_image(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_rich_open(rich: *mut WtRichText, metrics: WtMetrics) -> *mut WtSession {
     let metrics = ShellMetrics::new(metrics);
-    let read = unsafe { rich.as_mut() }.and_then(|rich| rich.read(&metrics));
-    let Some(doc) = read else { return std::ptr::null_mut() };
-    unsaved(Session::open(doc, metrics))
+    let Some(rich) = (unsafe { rich.as_mut() }) else { return std::ptr::null_mut() };
+    let Some(doc) = rich.read(&metrics) else { return std::ptr::null_mut() };
+    let told = [rich.lost, Losses::default()];
+    begin(Session::open(doc, metrics), Kept { made: true, told, ..Kept::default() })
+}
+
+/// Tells that the .docx a session was just opened from is the document's own file, in which it will be saved.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_own_docx(session: *mut WtSession) {
+    if let Some(WtSession(s, _, _, kept)) = unsafe { whole(session) } {
+        *kept = Kept { saved: Some(s.main_place()), told: kept.told, ..Kept::default() };
+    }
 }
 
 /// File ▸ Insert Document/Graphic… with it.
@@ -2607,7 +2639,7 @@ pub unsafe extern "C" fn wt_save_docx(session: *mut WtSession, len: *mut usize) 
         return std::ptr::null_mut();
     };
     let written = s.export_docx(&|graphic| pictures.png(graphic));
-    kept.said = written.said(s.language);
+    (kept.said, kept.of_copy) = (written.said(s.language), written.lost());
     unsafe { give_bytes(written.bytes, len) }
 }
 
@@ -2621,6 +2653,31 @@ pub unsafe extern "C" fn wt_save_docx(session: *mut WtSession, len: *mut usize) 
 pub unsafe extern "C" fn wt_copy_said(session: *mut WtSession) -> *mut c_char {
     let said = unsafe { session.as_ref() }.and_then(|session| session.3.said.clone());
     said.map_or(std::ptr::null_mut(), into_c)
+}
+
+/// What would be lost if what wt_save_docx gave last became the document's own file, as a list in a sentence, to ask
+/// about before it is written: "2 comments and highlighting". Null if there is nothing, or nothing that the user has
+/// not agreed to before (`wt_docx_agreed`). With `replaces` it takes the place of the file that the document was
+/// opened from, and what WriteThen left out of that counts too. Free with wt_string_free.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_docx_lost(session: *mut WtSession, replaces: bool) -> *mut c_char {
+    let said = unsafe { session.as_ref() }
+        .and_then(|WtSession(s, _, _, kept)| kept.lost(replaces).beside(&kept.told[1]).said(s.language));
+    said.map_or(std::ptr::null_mut(), into_c)
+}
+
+/// The user agrees to lose all that `wt_docx_lost` tells with the same `replaces`, and is not asked about it again as long as the document is saved as .docx.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_docx_agreed(session: *mut WtSession, replaces: bool) {
+    if let Some(WtSession(_, _, _, kept)) = unsafe { whole(session) } {
+        kept.told[1] = kept.told[1].and(kept.lost(replaces));
+    }
 }
 
 /// File ▸ Save As Default Document: the document as `wt_save` gives it, with the place of the
@@ -2665,11 +2722,26 @@ fn differs(WtSession(s, _, saved, kept): &WtSession) -> bool {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
+    unsafe { is_saved(session, Told::default()) };
+}
+
+/// The same after the bytes of wt_save_docx were written to the document's own file.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_saved_docx(session: *mut WtSession) {
+    // What was not in those bytes is not in the file any more.
+    let agreed = unsafe { session.as_ref() }.map(|session| session.3.told[1]).unwrap_or_default();
+    unsafe { is_saved(session, [Losses::default(), agreed]) };
+}
+
+unsafe fn is_saved(session: *mut WtSession, told: Told) {
     if let Some(WtSession(s, _, saved, kept)) = unsafe { whole(session) } {
         s.end_typing();
         let before = std::mem::replace(saved, s.document());
         let at = kept.saved.unwrap_or(Selection::caret(Position::new(0, 0)));
-        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)), ..Kept::default() };
+        *kept = Kept { saved: Some(s.main_place()), backup: Some((before, at)), told, ..Kept::default() };
     }
 }
 
@@ -2682,7 +2754,7 @@ pub unsafe extern "C" fn wt_saved(session: *mut WtSession) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *mut u8 {
     match unsafe { copy(session) } {
-        Some(copy) => unsafe { give_bytes(copy.bytes(), len) },
+        Some(copy) => unsafe { give_bytes(copy.0.copy(&copy.1), len) },
         None => {
             unsafe { *len = 0 };
             std::ptr::null_mut()
@@ -2690,14 +2762,17 @@ pub unsafe extern "C" fn wt_copy(session: *mut WtSession, len: *mut usize) -> *m
     }
 }
 
-unsafe fn copy(session: *mut WtSession) -> Option<ToWrite> {
+/// A copy that is to be made, with what the user was told of the Word document that it is of.
+pub struct WtCopy(ToWrite, Told);
+
+unsafe fn copy(session: *mut WtSession) -> Option<WtCopy> {
     let WtSession(s, _, _, kept) = unsafe { whole(session) }?;
     let now = s.document();
     if kept.copied.as_ref() == Some(&now) {
         return None;
     }
     kept.copied = Some(now);
-    Some(s.to_write(&s.place()))
+    Some(WtCopy(s.to_write(&s.place()), kept.told))
 }
 
 /// `wt_copy` in two parts, for shells in which nobody is to wait for it: this one is short, also for a book. What it
@@ -2706,7 +2781,7 @@ unsafe fn copy(session: *mut WtSession) -> Option<ToWrite> {
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_copy_new(session: *mut WtSession) -> *mut ToWrite {
+pub unsafe extern "C" fn wt_copy_new(session: *mut WtSession) -> *mut WtCopy {
     unsafe { copy(session) }.map_or(std::ptr::null_mut(), |copy| Box::into_raw(Box::new(copy)))
 }
 
@@ -2715,15 +2790,15 @@ pub unsafe extern "C" fn wt_copy_new(session: *mut WtSession) -> *mut ToWrite {
 /// # Safety
 /// `copy` must be from `wt_copy_new` and `len` writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_copy_bytes(copy: *const ToWrite, len: *mut usize) -> *mut u8 {
+pub unsafe extern "C" fn wt_copy_bytes(copy: *const WtCopy, len: *mut usize) -> *mut u8 {
     let Some(copy) = (unsafe { copy.as_ref() }) else { return std::ptr::null_mut() };
-    unsafe { give_bytes(copy.bytes(), len) }
+    unsafe { give_bytes(copy.0.copy(&copy.1), len) }
 }
 
 /// # Safety
 /// `copy` must come from `wt_copy_new` and not be used afterwards.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_copy_free(copy: *mut ToWrite) {
+pub unsafe extern "C" fn wt_copy_free(copy: *mut WtCopy) {
     if !copy.is_null() {
         drop(unsafe { Box::from_raw(copy) });
     }
@@ -2740,14 +2815,37 @@ pub unsafe extern "C" fn wt_brought_back(session: *mut WtSession, file: *const u
     let bytes = (!file.is_null()).then(|| unsafe { std::slice::from_raw_parts(file, len) });
     let copied = Some(s.document());
     let was = bytes.and_then(|bytes| Some((writethen_core::wn::read(bytes).ok()?, bytes)));
+    let told = kept.told;
     let Some((was, bytes)) = was else {
-        *kept = Kept { brought_back: true, copied, ..Kept::default() };
+        *kept = Kept { brought_back: true, copied, told, ..Kept::default() };
         return;
     };
     let at = writethen_core::wn::place(bytes).unwrap_or(WindowPlace::start(&was.paper)).in_main_text();
     let backup = writethen_core::wn::backup(bytes).map(|(doc, at)| (doc, at.in_main_text()));
     *saved = was;
-    *kept = Kept { saved: Some(at), backup, copied, ..Kept::default() };
+    *kept = Kept { saved: Some(at), backup, copied, told, ..Kept::default() };
+}
+
+/// The same of a document that was in this .docx.
+///
+/// # Safety
+/// `session` must be a live session and `rich` live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_rich_brought_back(rich: *mut WtRichText, session: *mut WtSession) {
+    let (Some(rich), Some(WtSession(s, _, saved, kept))) =
+        (unsafe { rich.as_mut() }, unsafe { whole(session) })
+    else {
+        return;
+    };
+    let copied = Some(s.document());
+    let agreed = kept.told[1];
+    let Some(was) = rich.read(s.metrics()) else {
+        *kept = Kept { brought_back: true, copied, told: kept.told, ..Kept::default() };
+        return;
+    };
+    *saved = was;
+    let start = Selection::caret(Position::new(0, 0));
+    *kept = Kept { saved: Some(start), copied, told: [rich.lost, agreed], ..Kept::default() };
 }
 
 /// What the File menu's Revert item does now: 1 Revert to Saved, for a document that is changed; 2
@@ -3551,7 +3649,7 @@ mod tests {
             let two = wt_copy_new(a) as usize;
             wt_type(a, c("?").as_ptr());
             let made = std::thread::spawn(move || {
-                let (two, mut len) = (two as *mut ToWrite, 0);
+                let (two, mut len) = (two as *mut WtCopy, 0);
                 let at = wt_copy_bytes(two, &mut len);
                 let bytes = std::slice::from_raw_parts(at, len).to_vec();
                 wt_bytes_free(at, len);
@@ -4506,6 +4604,92 @@ mod tests {
             assert_eq!(take(wt_field_names(docx.as_ptr(), docx.len())), r#"["the garden"]"#);
             wt_rich_free(r);
             [opened, s, back].into_iter().for_each(|s| wt_session_free(s));
+        }
+    }
+
+    /// A .docx that is the document's own file: what is asked before it is saved there, once, and after a crash too.
+    #[test]
+    fn word_documents_saved_in_their_place() {
+        let docx = include_bytes!("../../core/tests/files/edited.docx");
+        let lost = |s, replaces| {
+            let said = unsafe { wt_docx_lost(s, replaces) };
+            (!said.is_null()).then(|| take(said))
+        };
+        unsafe {
+            let save = |s| {
+                let mut len = 0;
+                let bytes = wt_save_docx(s, &mut len);
+                let copy = std::slice::from_raw_parts(bytes, len).to_vec();
+                wt_bytes_free(bytes, len);
+                copy
+            };
+            let r = wt_rich_new(docx.as_ptr(), docx.len());
+            wt_rich_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
+            let s = wt_rich_open(r, metrics());
+            assert_eq!(wt_revert_item(s), 0);
+            wt_own_docx(s);
+            wt_set_habits(s, false);
+            assert!(!wt_changed(s), "it is what its file has, in both habits");
+            wt_set_habits(s, true);
+            wt_type(s, c"x".as_ptr());
+            assert!(wt_changed(s));
+            assert_eq!(wt_revert_item(s), 1);
+            save(s);
+            const COMMENTS: &str = "2 comments, the tracked changes and 1 picture that it cannot show";
+            let whole = lost(s, true).expect("nobody gave the PNG file");
+            assert!(whole.ends_with(" and 1 picture, which Word cannot show"), "{whole}");
+            assert_eq!(lost(s, false).as_deref(), Some("1 picture, which Word cannot show"));
+            take(wt_pictures_json(s, 1));
+            wt_picture_png(s, 1, b"\x89PNG".as_ptr(), 4);
+            save(s);
+            assert_eq!((lost(s, true).as_deref(), lost(s, false)), (Some(COMMENTS), None));
+
+            // The copy for a crash knows it, and what it goes back to.
+            let mut len = 0;
+            let copy = wt_copy(s, &mut len);
+            let back = wt_session_open(copy, len, metrics());
+            wt_bytes_free(copy, len);
+            wt_rich_brought_back(r, back);
+            wt_set_habits(back, true);
+            assert!(wt_changed(back));
+            save(back);
+            assert_eq!(lost(back, true).unwrap(), whole);
+            wt_revert(back);
+            assert!(take(wt_export(back, 0)).starts_with("The garden"));
+
+            // Another place for it asks nothing of what the file keeps, and does not make Save silent.
+            wt_docx_agreed(s, false);
+            assert_eq!(lost(s, true).as_deref(), Some(COMMENTS));
+            wt_docx_agreed(s, true);
+            assert_eq!(lost(s, true), None);
+            let file = save(s);
+            wt_saved_docx(s);
+            assert!(!wt_changed(s));
+            // Only what is new is asked about from then on.
+            let mut setup = WtPageSetup::default();
+            wt_page_setup(s, &mut setup);
+            wt_set_page_setup(s, &WtPageSetup { wrap: 30.0, ..setup });
+            save(s);
+            assert_eq!(lost(s, true).as_deref(), Some("settings that only WriteThen has"));
+            wt_docx_agreed(s, true);
+            wt_saved_docx(s);
+            save(s);
+            assert_eq!(lost(s, true), None);
+            // A file of WriteThen's own has them, so the next .docx loses them again.
+            wt_saved(s);
+            save(s);
+            assert_eq!(lost(s, false).as_deref(), Some("settings that only WriteThen has"));
+
+            // What it wrote has nothing to lose.
+            let again = wt_rich_new(file.as_ptr(), file.len());
+            let own = wt_rich_open(again, metrics());
+            wt_own_docx(own);
+            take(wt_pictures_json(own, 1));
+            wt_picture_png(own, 1, b"\x89PNG".as_ptr(), 4);
+            save(own);
+            assert_eq!(lost(own, true), None);
+            [r, again].into_iter().for_each(|r| wt_rich_free(r));
+            [s, back, own].into_iter().for_each(|s| wt_session_free(s));
         }
     }
 
