@@ -25,6 +25,7 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat8bppGray, IWICImagingFactory, WICConvertBitmapSource,
     WICDecodeMetadataCacheOnDemand,
 };
+use windows::Win32::Graphics::Printing::GetDefaultPrinterW;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject, IStream};
 use windows::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_LINK, OleInitialize};
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -34,7 +35,7 @@ use windows::Win32::UI::Shell::{
     BHID_DataObject, ILCreateFromPathW, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PWSTR, w};
 
 use super::print::{self, Chosen};
 use super::{Program, clipboard, listed, spawn, title, turns};
@@ -567,6 +568,17 @@ impl Test {
             .expect("a PDF file with a page")
     }
 
+    /// The first time it asks Windows for a printer, to choose the document's paper for that one.
+    fn usual_printer(&self, window: &Window) {
+        let mut name = [0u16; 256];
+        let mut room = name.len() as u32;
+        // SAFETY: it has as much room as it is told.
+        let is_there = unsafe { GetDefaultPrinterW(Some(PWSTR(name.as_mut_ptr())), &mut room) }.as_bool();
+        let name = is_there.then(|| HSTRING::from_wide(&name[..room as usize - 1]));
+        let usual = Chosen::usual(window.hwnd).printer().map(|[printer, _]| printer);
+        self.expect(usual == name, &format!("prints with {usual:?}, and Windows with {name:?}"));
+    }
+
     /// The dialog's own tab can leave no page at all.
     async fn no_even_page(&self, window: &Rc<Window>) {
         self.front(window).await;
@@ -771,6 +783,7 @@ impl Test {
         self.rich_text(&window).await;
         self.mac_write(&window).await;
         self.word(&window).await;
+        self.usual_printer(&window);
         self.printing(&window).await;
         self.no_even_page(&window).await;
         self.preview(&window).await;

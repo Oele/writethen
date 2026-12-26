@@ -41,9 +41,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WinRT::Pdf::PdfCreateRenderer;
 use windows::Win32::System::WinRT::{BSOS_DEFAULT, CreateRandomAccessStreamOverStream};
 use windows::Win32::UI::Controls::Dialogs::{
-    DEVNAMES, PD_HIDEPRINTTOFILE, PD_NOCURRENTPAGE, PD_NOSELECTION, PD_PAGENUMS, PD_RESULT_CANCEL,
-    PD_RESULT_PRINT, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PRINTPAGERANGE,
-    PrintDlgExW, START_PAGE_GENERAL,
+    DEVNAMES, PD_HIDEPRINTTOFILE, PD_NOCURRENTPAGE, PD_NOPAGENUMS, PD_NOSELECTION, PD_PAGENUMS,
+    PD_RESULT_CANCEL, PD_RESULT_PRINT, PD_RETURNDEFAULT, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW,
+    PRINTPAGERANGE, PrintDlgExW, START_PAGE_GENERAL,
 };
 use windows::Win32::UI::Controls::{
     BST_CHECKED, CheckDlgButton, CheckRadioButton, CreatePropertySheetPageW, DLG_BUTTON_CHECK_STATE,
@@ -120,11 +120,12 @@ fn wrong(error: &Error) -> String {
 
 impl Chosen {
     /// What Windows prints with unless something else is chosen; nothing without a printer.
-    fn usual(owner: HWND) -> Self {
+    pub fn usual(owner: HWND) -> Self {
         let mut ask = PRINTDLGEXW {
             lStructSize: size_of::<PRINTDLGEXW>() as u32,
             hwndOwner: owner,
-            Flags: PD_RETURNDEFAULT,
+            // Without a list of pages it answers only when it is told that there are none.
+            Flags: PD_RETURNDEFAULT | PD_NOPAGENUMS,
             nStartPage: START_PAGE_GENERAL,
             ..Default::default()
         };
@@ -151,7 +152,7 @@ impl Chosen {
     }
 
     /// The printer and its port.
-    fn printer(&self) -> Option<[HSTRING; 2]> {
+    pub fn printer(&self) -> Option<[HSTRING; 2]> {
         if self.names.len() < size_of::<DEVNAMES>() {
             return None;
         }
