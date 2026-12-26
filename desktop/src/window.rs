@@ -98,8 +98,6 @@ impl Deref for Window {
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The same while the page is still coming: what is asked then can be lost, and is asked again.
 const SOON: Duration = Duration::from_secs(1);
-/// How long a page may take to come up, also on a computer that is slow or busy.
-const COMES: Duration = Duration::from_secs(15);
 const GUIDE: (i32, i32) = (960, 800);
 /// Notes what goes wrong in the page, for the self-test. That a size changes twice before it is drawn is no fault: the
 /// page hears of the second time in the next frame.
@@ -383,7 +381,7 @@ impl Window {
         let this = Rc::downgrade(&window);
         system::spawn(async move {
             loop {
-                system::pause(COMES).await;
+                system::pause(system::COMES).await;
                 let Some(window) = this.upgrade() else { break };
                 if !window.stays_empty().await {
                     break;

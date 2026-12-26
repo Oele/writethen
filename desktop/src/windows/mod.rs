@@ -68,6 +68,9 @@ pub use turns::{aside, pause, spawn, within};
 
 /// Whether the page is to tell a screen reader itself what its view does not. WebView2 leaves nothing out.
 pub const MUTE: bool = false;
+/// How long a page may take to come up, also on a computer that is slow or busy. The first since the computer was
+/// started waits for all of WebView2, which has taken more than 20 seconds.
+pub const COMES: Duration = Duration::from_secs(60);
 /// Whether new windows no longer work, as another WebView2 has come. It goes on as it was until the program ends.
 pub fn is_outdated() -> bool {
     false

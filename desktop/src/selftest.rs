@@ -115,13 +115,25 @@ impl Test {
         wanted: T,
         now: impl AsyncFn() -> T,
     ) {
+        self.becomes_within(PATIENCE, what, wanted, now).await;
+    }
+
+    async fn becomes_within<T: PartialEq + std::fmt::Debug>(
+        &self,
+        patience: Duration,
+        what: &str,
+        wanted: T,
+        now: impl AsyncFn() -> T,
+    ) {
         let start = Instant::now();
         loop {
             let there = now().await;
             if there == wanted {
-                return self.expect(true, what);
+                let took = start.elapsed().as_secs();
+                let slowly = if took < 8 { String::new() } else { format!(" (after {took} seconds)") };
+                return self.expect(true, &format!("{what}{slowly}"));
             }
-            if start.elapsed() > PATIENCE {
+            if start.elapsed() > patience {
                 self.picture("wrong").await;
                 return self.expect(false, &format!("{what}: {there:?} instead of {wanted:?}"));
             }
@@ -131,11 +143,14 @@ impl Test {
 
     /// The same for a script in a window's page.
     pub async fn page(&self, window: &Window, what: &str, script: &str, wanted: Value) {
-        self.becomes(what, wanted, async || match system::within(PATIENCE, window.run(script)).await {
+        self.becomes(what, wanted, async || Self::told_by(window, script).await).await;
+    }
+
+    async fn told_by(window: &Window, script: &str) -> Value {
+        match system::within(PATIENCE, window.run(script)).await {
             Some(done) => done.unwrap_or_else(Value::from),
             None => "no answer".into(),
-        })
-        .await;
+        }
     }
 
     pub async fn windows(&self, count: usize) -> Vec<Rc<Window>> {
@@ -146,8 +161,12 @@ impl Test {
     /// The newest window, once its page is there.
     pub async fn newest(&self, count: usize) -> Rc<Window> {
         let window = self.windows(count).await.pop().expect("a window");
-        self.page(&window, "its page is there", "!!globalThis.writethen || String(faults)", json!(true))
-            .await;
+        let script = "!!globalThis.writethen || String(faults)";
+        let patience = system::COMES + Duration::from_secs(5);
+        self.becomes_within(patience, "its page is there", json!(true), async || {
+            Self::told_by(&window, script).await
+        })
+        .await;
         let there = window.run("!!globalThis.writethen").await == Ok(json!(true));
         assert!(there, "WRONG without its page there is nothing to try");
         self.front(&window).await;
