@@ -747,18 +747,19 @@ impl Window {
                 self.copy.take();
                 Answer::Nothing
             }
-            Ask::SaveAs { name: now, types } => {
+            Ask::SaveAs { name: now, types, chosen } => {
                 // Neither another window's document is written over, nor this one's by another type.
                 let used = |path: &Path, kind: usize| {
-                    app.in_use(path).is_some_and(|window| kind != 0 || !Rc::ptr_eq(&window, &self))
+                    app.in_use(path).is_some_and(|window| !types[kind].own || !Rc::ptr_eq(&window, &self))
                 };
-                let Some(place) = dialogs::save(&self, &now, &app.folder(&self), &types, used).await else {
+                let folder = app.folder(&self);
+                let Some(place) = dialogs::save(&self, &now, &folder, &types, chosen, used).await else {
                     return Answer::Nothing;
                 };
                 app.remember(&place.path);
-                let name = name(&place.path);
+                let (name, own) = (name(&place.path), app.in_use(&place.path).is_some());
                 let file = app.files.borrow_mut().add(place.path);
-                Answer::Json(json!({ "file": file, "name": name, "type": place.kind }))
+                Answer::Json(json!({ "file": file, "name": name, "type": place.kind, "own": own }))
             }
             Ask::Write { file, own } => {
                 let Some(path) = app.files.borrow().path(file).map(Path::to_owned) else {

@@ -627,7 +627,7 @@ impl Test {
         self.front(window).await;
     }
 
-    /// A document of Word: opened, with what it does not have of the file, and saved as such again.
+    /// A document of Word: opened, with what it does not have of the file, and saved in its place or beside it.
     pub async fn word(&self, window: &Window) {
         let docx = include_bytes!("../../core/tests/files/edited.docx");
         let file = self.folder.join("edited.docx");
@@ -639,29 +639,82 @@ impl Test {
         self.page(&second, "it says what is left out", ASKS, json!(said)).await;
         self.picture("word").await;
         self.answer(&second, said, "OK").await;
-        self.page(&second, "it is a new one", "document.title", json!("edited – WriteThen")).await;
+        let title = async |window: &Window, title: &str| {
+            let wanted = json!(format!("{title} – WriteThen"));
+            self.page(window, &format!("the title is {title}"), "document.title", wanted).await;
+        };
+        title(&second, "edited.docx").await;
         let words = "The garden\nDear Ann, the new seeds are in.\nBeans\t12\nPeas\t30\n[Picture: The plan]";
         self.page(&second, "with its text", TEXT, json!(words)).await;
-        self.menu(&second, "File", "Save As…").await;
+        // Word's own file is not written over without a word.
+        let lost = "WriteThen cannot save everything that is in “edited.docx”.";
+        self.write("X").await;
+        self.press(&["ctrl+s"]).await;
+        self.page(&second, "it asks before something is lost", ASKS, json!(lost)).await;
+        self.picture("word-lost").await;
+        self.answer(&second, lost, "Cancel").await;
+        self.expect(fs::read(&file).unwrap() == docx, "the file is as it was");
+        self.press(&["ctrl+s"]).await;
+        self.answer(&second, lost, "Save a Copy").await;
         self.save_as(Some("to Word"), 2, None).await;
         let copy = self.folder.join("to Word.docx");
-        self.becomes("a copy for Word", true, async || {
-            fs::read(&copy).is_ok_and(|file| file.starts_with(b"PK") && file != docx)
-        })
-        .await;
+        title(&second, "to Word.docx").await;
         self.page(&second, "of which nothing is to be told", ASKS, json!(null)).await;
-        self.expect(self.app.show_path(copy).is_ok(), "which opens");
-        let third = self.newest(3).await;
-        self.page(&third, "as a new one too", "document.title", json!("to Word – WriteThen")).await;
-        self.page(&third, "with the same text", TEXT, json!(words)).await;
-        self.page(&third, "and nothing is told of it", ASKS, json!(null)).await;
-        // Nothing was changed in either.
-        for (shown, left) in [(&third, 2), (&second, 1)] {
-            self.front(shown).await;
-            self.press(&["ctrl+w"]).await;
-            self.windows(left).await;
-        }
         self.expect(fs::read(&file).unwrap() == docx, "the file is as it was");
+        let changed = "writethen.session.call('changed')";
+        let first = fs::read(&copy).unwrap_or_default();
+        self.expect(first.starts_with(b"PK"), "the copy is there");
+        self.write("Y").await;
+        self.press(&["ctrl+s"]).await;
+        self.page(&second, "saved in the copy", changed, json!(0)).await;
+        self.expect(fs::read(&copy).is_ok_and(|now| now.starts_with(b"PK") && now != first), "which has it");
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.expect(self.app.show_path(copy.clone()).is_ok(), "the copy opens");
+        let second = self.newest(2).await;
+        title(&second, "to Word.docx").await;
+        self.page(&second, "with the same text", TEXT, json!(format!("XY{words}"))).await;
+        self.page(&second, "and nothing is told of it", ASKS, json!(null)).await;
+
+        // The first one replaced, after a question; another program changed it meanwhile.
+        self.expect(self.app.show_path(file.clone()).is_ok(), "the first one");
+        let third = self.newest(3).await;
+        self.answer(&third, said, "OK").await;
+        self.write("Z").await;
+        self.press(&["ctrl+s"]).await;
+        self.answer(&third, lost, "Replace").await;
+        self.page(&third, "Replace saves", changed, json!(0)).await;
+        self.expect(fs::read(&file).is_ok_and(|now| now.starts_with(b"PK") && now != docx), "in the file");
+        fs::write(&file, docx).unwrap();
+        self.write("Z").await;
+        self.press(&["ctrl+s"]).await;
+        let question = "Another program has changed “edited.docx” since it was opened or saved here. Replace it all the same?";
+        self.answer(&third, question, "Replace").await;
+        self.page(&third, "Replace saves that too", changed, json!(0)).await;
+        // It goes on in a file of WriteThen's own, and from there in one for Word: neither changes the other.
+        self.menu(&third, "File", "Save As…").await;
+        self.save_as(Some("both"), 0, None).await;
+        title(&third, "both.wn").await;
+        let own = fs::read(self.folder.join("both.wn")).unwrap_or_default();
+        self.write("Z").await;
+        self.menu(&third, "File", "Save As…").await;
+        self.save_as(None, 2, None).await;
+        title(&third, "both.docx").await;
+        self.page(&third, "with nothing left to save", changed, json!(0)).await;
+        self.expect(fs::read(self.folder.join("both.wn")).ok() == Some(own), "its first file stays");
+        // Whoever closes a changed one saves it there.
+        let before = fs::read(self.folder.join("both.docx")).unwrap_or_default();
+        self.write("Z").await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(&third, "Do you want to save the changes to “both.docx”?", "Save").await;
+        self.windows(2).await;
+        let after = fs::read(self.folder.join("both.docx")).unwrap_or_default();
+        self.expect(after.starts_with(b"PK") && after != before, "saved before it closed");
+        self.front(&second).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        // For the next steps.
+        fs::write(&file, docx).unwrap();
         self.front(window).await;
     }
 
@@ -1507,6 +1560,19 @@ impl Test {
         self.press(&["ctrl+w"]).await;
         let question = "Wil je de wijzigingen in “Naamloos” opslaan?";
         self.answer(&second, question, "Annuleren").await;
+        self.expect(self.app.show_path(self.folder.join("edited.docx")).is_ok(), "a document of Word");
+        let word = self.newest(4).await;
+        let left_out = "Weggelaten: 2 opmerkingen, de tekst die als verwijderd was gemarkeerd en 1 afbeelding die \
+            WriteThen niet kan tonen.";
+        self.answer(&word, left_out, "OK").await;
+        self.press(&["ctrl+s"]).await;
+        let question = "WriteThen kan niet alles opslaan wat in “edited.docx” staat.";
+        self.page(&word, "before something is lost", ASKS, json!(question)).await;
+        self.picture("dutch-word-lost").await;
+        self.answer(&word, question, "Annuleren").await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(3).await;
+        self.front(&second).await;
         self.menu(&second, "Bestand", "Voorkeuren voor WriteThen…").await;
         self.page(&second, "the computer's language", &chooses("Taal", ""), json!("")).await;
         self.picture("dutch-preferences").await;
@@ -1978,6 +2044,29 @@ impl Test {
         test.answer(&window, "Do you want to save the changes to “crash.wn”?", "Don’t Save").await;
         test.windows(0).await;
         test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+        self.wrong.set(self.wrong.get() + test.wrong.get());
+
+        // A document of Word goes on in its file, and what is lost in it is asked about.
+        let docx = include_bytes!("../../core/tests/files/edited.docx");
+        let of_word = self.folder.join("crash.docx");
+        fs::write(&of_word, docx).unwrap();
+        self.kill(&home, &of_word).await;
+        let test = self.after(&home).await;
+        let window = test.newest(1).await;
+        let word = "“crash.docx” was brought back as it was at TIME, before it could be saved.";
+        test.page(&window, "a document of Word was brought back", said, json!(word)).await;
+        test.button(&window, "OK").await;
+        test.page(&window, "its title", "document.title", json!("• crash.docx – WriteThen")).await;
+        let saved = "writethen.session.call('revert_item')";
+        test.page(&window, "it knows the file as it was", saved, json!(1)).await;
+        test.press(&["ctrl+s"]).await;
+        test.answer(&window, "WriteThen cannot save everything that is in “crash.docx”.", "Replace").await;
+        test.page(&window, "saved in its file", state, json!([0, 2])).await;
+        let now = fs::read(&of_word).unwrap();
+        test.expect(now.starts_with(b"PK") && now != docx, "as a document of Word");
+        test.becomes("the copy is gone", 0, async || copies(&home).len()).await;
+        test.press(&["ctrl+w"]).await;
+        test.windows(0).await;
         self.wrong.set(self.wrong.get() + test.wrong.get());
 
         // Another program has changed the file meanwhile.

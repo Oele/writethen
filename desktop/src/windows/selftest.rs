@@ -780,6 +780,10 @@ impl Test {
             if let Some(&window) = windows_of(child.id()).first() {
                 click(window, |place| ((place.left + place.right) / 2, (place.top + place.bottom) / 2));
                 pause(100).await;
+                // What it says of a document of Word goes first.
+                if file.extension().is_some_and(|end| end == "docx") {
+                    self.press(&["Return"]).await;
+                }
                 self.type_line("x").await;
             }
             for _ in 0..50 {

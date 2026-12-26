@@ -70,17 +70,18 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
 /// The name of the row that is a line in the list of types.
 const LINE: &str = "line";
 
-/// Asks for a name, a folder and a type. `used` tells whether a file is a document
-/// that is open, so that one of that type cannot take its place.
+/// Asks for a name, a folder and a type, which is `first` until it is changed. `used` tells whether a file is a
+/// document that is open, so that one of that type cannot take its place.
 pub async fn save(
     parent: &Frame,
     name: &str,
     folder: &Path,
     types: &[Type],
+    first: usize,
     used: impl Fn(&Path, usize) -> bool,
 ) -> Option<Place> {
     if portal::needed() {
-        return portal::save(parent, name, types, used).await;
+        return portal::save(parent, name, types, first, used).await;
     }
     let [cancel, save] = ["_Cancel", "_Save"].map(say);
     let buttons = [(&*cancel, ResponseType::Cancel), (&*save, ResponseType::Accept)];
@@ -94,7 +95,7 @@ pub async fn save(
     dialog.set_destroy_with_parent(true);
     dialog.set_default_response(ResponseType::Accept);
     dialog.set_current_folder(folder);
-    dialog.set_current_name(&with_extension(name, 0, types));
+    dialog.set_current_name(&with_extension(name, first, types));
     let choice = gtk::ComboBoxText::new();
     // Each has its number as its name, as the line takes a place too.
     for (number, kind) in types.iter().enumerate() {
@@ -107,7 +108,7 @@ pub async fn save(
         model.value(row, 1).get::<String>().is_ok_and(|name| name == LINE)
     });
     let chosen = |choice: &gtk::ComboBoxText| choice.active_id().and_then(|n| n.parse().ok()).unwrap_or(0);
-    choice.set_active_id(Some("0"));
+    choice.set_active_id(Some(&first.to_string()));
     choice.set_widget_name("type");
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     row.add(&gtk::Label::new(Some(&say("Save as type:"))));

@@ -74,13 +74,14 @@ pub async fn open(parent: &Frame, title: &str, documents: bool, folder: &Path) -
     turns::apart(ask).await?.ok()
 }
 
-/// Asks for a name, a folder and a type; Windows itself asks whether a file is to be replaced. `used` tells
-/// whether a file is a document that is open, so that one of that type cannot take its place.
+/// Asks for a name, a folder and a type, which is `kind` at first; Windows itself asks whether a file is to be
+/// replaced. `used` tells whether a file is a document that is open, so that one of that type cannot take its place.
 pub async fn save(
     parent: &Frame,
     named: &str,
     folder: &Path,
     types: &[Type],
+    mut kind: usize,
     used: impl Fn(&Path, usize) -> bool,
 ) -> Option<Place> {
     let owner = parent.hwnd;
@@ -88,7 +89,7 @@ pub async fn save(
         types.iter().map(|kind| ((&kind.label).into(), format!("*{}", kind.extension).into())).collect();
     let extensions: Vec<HSTRING> =
         types.iter().map(|kind| kind.extension.trim_start_matches('.').into()).collect();
-    let (mut folder, mut named, mut kind) = (folder.to_owned(), with_extension(named, 0, types), 0);
+    let (mut folder, mut named) = (folder.to_owned(), with_extension(named, kind, types));
     loop {
         let (place, first) = (folder.clone(), HSTRING::from(&named));
         let (kinds, extension) = (kinds.clone(), extensions[kind].clone());

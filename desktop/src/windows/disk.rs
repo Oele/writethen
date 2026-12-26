@@ -73,6 +73,8 @@ pub fn take_place(file: File, beside: &Path, path: &Path, before: Option<&Metada
 mod tests {
     use super::*;
     use crate::files::{Stamp, replace, tests::Folder, why};
+    use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
     #[test]
     fn what_may_not_be_written_stays_as_it_was() {
@@ -88,6 +90,24 @@ mod tests {
         #[expect(clippy::permissions_set_readonly_false, reason = "Windows has it for the file as a whole")]
         permissions.set_readonly(false);
         fs::set_permissions(&file, permissions).unwrap();
+    }
+
+    #[test]
+    fn what_another_program_has_open_stays_as_it_was() {
+        let folder = Folder::new("held");
+        let file = folder.0.join("letter.docx");
+        fs::write(&file, "one").unwrap();
+        // As Word has a document that it shows: others may read it, and no more.
+        let mut word = OpenOptions::new();
+        let word = word.read(true).write(true).share_mode(FILE_SHARE_READ.0).open(&file).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        let refused = replace(&file, b"two").unwrap_err();
+        assert_eq!(refused.raw_os_error(), Some(ERROR_SHARING_VIOLATION.0 as i32), "{refused}");
+        assert_eq!(fs::read(&file).unwrap(), b"one");
+        assert_eq!(folder.names(), ["letter.docx"]);
+        drop(word);
+        replace(&file, b"two").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"two");
     }
 
     #[test]

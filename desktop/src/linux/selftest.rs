@@ -270,7 +270,8 @@ impl Test {
                     stays += 1;
                 } else {
                     stays = 0;
-                    let whole = typed.with_file_name(name).with_extension("wn");
+                    let end = typed.extension().unwrap_or("wn".as_ref());
+                    let whole = typed.with_file_name(name).with_extension(end);
                     dialog.set_current_name(&whole.to_string_lossy());
                 }
                 if stays == 10 {
@@ -714,6 +715,10 @@ impl Test {
         let start = Instant::now();
         // Its window cannot be asked anything: what is typed before it is there is lost.
         while copies(home).is_empty() && start.elapsed() < PATIENCE {
+            // What it says of a document of Word goes first.
+            if file.extension().is_some_and(|end| end == "docx") {
+                self.press(&["Return"]).await;
+            }
             self.xdotool(&["type", "x"]).await;
             for _ in 0..50 {
                 pause(100).await;

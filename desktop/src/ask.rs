@@ -75,10 +75,12 @@ pub enum Ask {
     },
     /// The page cannot read the copy the window was opened for: it stays for another version.
     LeaveCopy,
-    /// Shows a dialog to save under a name and as one of the types: `Place`.
+    /// Shows a dialog to save under a name and as one of the types, at first the one with the number `chosen`: `Place`,
+    /// and whether that is the document's present file.
     SaveAs {
         name: String,
         types: Vec<Type>,
+        chosen: usize,
     },
     /// Puts the body in a file; with `own` that is the document's file from then on.
     Write {
@@ -125,6 +127,8 @@ pub struct Type {
     pub extension: String,
     /// It stands below a line, where the dialog can have one.
     pub older: bool,
+    /// Whether the document's own file is of this type: no other takes its place.
+    pub own: bool,
 }
 
 /// Where Save As… is to put a document, and as which of the types.

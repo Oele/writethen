@@ -69,11 +69,12 @@ pub async fn open(parent: &Frame, title: &str, filters: Vec<FileFilter>) -> Opti
 /// file that is there may be replaced.
 pub async fn save(
     parent: &Frame,
-    first: &str,
+    named: &str,
     types: &[Type],
+    first: usize,
     used: impl Fn(&Path, usize) -> bool,
 ) -> Option<Place> {
-    let (mut shown, mut before) = (with_extension(first, 0, types), 0);
+    let (mut shown, mut before) = (with_extension(named, first, types), first);
     loop {
         let dialog = FileChooserNative::new(
             Some(&say("Save As")),
