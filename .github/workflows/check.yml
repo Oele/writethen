@@ -398,6 +398,7 @@ jobs:
     concurrency: publish-web
     permissions:
       actions: read
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -410,6 +411,15 @@ jobs:
       - run: bash .github/gh.sh run download "$RUN" --name web --dir web
         env:
           RUN: ${{ needs.tested.outputs.trial || github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+      # For site.yml, when only what stands beside the page changes.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: page
+          path: web
+          retention-days: 90
+      - run: bash .github/site.sh web
+        env:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v5
         with:

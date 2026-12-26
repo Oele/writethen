@@ -1,0 +1,43 @@
+# Publishes the site once more: the web page as main published it last, with the lists of the newest release beside it.
+# release.yml starts this, and whoever has withdrawn a release (docs/releasing.md). It is not part of release.yml, as
+# GitHub lets only main publish the site.
+name: site
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  site:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The same as in check.yml, so that they never cross.
+    concurrency: publish-web
+    permissions:
+      actions: read
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          # Of main here: a pull request from somebody's copy can come from a branch of that name too.
+          run=$(bash .github/gh.sh api "repos/$GH_REPO/actions/artifacts?name=page&per_page=100" --jq '[.artifacts[]
+            | select((.expired | not) and .workflow_run.head_branch == "main"
+              and .workflow_run.head_repository_id == .workflow_run.repository_id)] | max_by(.created_at).workflow_run.id // empty')
+          [ -n "$run" ] || { echo "::error::there is no page of the last 90 days: run check on main again"; exit 1; }
+          bash .github/gh.sh run download "$run" --name page --dir web
+      - run: bash .github/site.sh web
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v5

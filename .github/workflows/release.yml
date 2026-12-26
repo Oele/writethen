@@ -1,0 +1,40 @@
+# The tag release-N, on the commit of main whose build is N, makes a release of what `preview` has of that build, and
+# offers it to everybody with an older version. Nothing is built or tested here. docs/releasing.md says how to do it.
+name: release
+on:
+  push:
+    tags: ["release-*"]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    # One after the other: the list of a release goes on from that of the one before it.
+    concurrency: release
+    permissions:
+      actions: write
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # For desktop/source.sh.
+      - run: bash .github/packages.sh flatpak gnupg ostree
+      # Waits for them, when main is still at it: the tag may come right behind the commit.
+      - run: bash .github/release.sh take
+      # The only place where these two keys are. (Nothing is left to be made when this is done again after a release that
+      # is there.)
+      - if: ${{ hashFiles('target/release/WriteThen.zip') != '' }}
+        run: bash .github/release.sh list
+        env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+          SOURCE_KEY: ${{ secrets.SOURCE_KEY }}
+      - if: ${{ hashFiles('target/release/site.tar.gz') != '' }}
+        run: bash .github/release.sh publish
+      - run: bash .github/release.sh offer
