@@ -26,7 +26,8 @@ export const answers = {
 export const gone = new Set();
 
 /** What the server waits for before it gives a file, by its name, or answers one of those words: a function that gets
-    the question; until the end of the test. In a page that is there already it is better than Playwright's `page.route`:
+    the question and what is sent with it, and may give another answer: bytes, a status, or what goes as JSON; until the
+    end of the test. In a page that is there already it is better than Playwright's `page.route`:
     Chromium says that it has begun before the page knows of it, and what the page asks for next may go past it. */
 export const held = new Map();
 
@@ -44,9 +45,11 @@ export async function serve(head = "", hear = () => {}) {
       const question = JSON.parse(decodeURIComponent(what));
       const { ask } = question;
       asked.push(ask);
-      await held.get(ask)?.(question);
-      if (!answers[ask]) response.statusCode = 204;
-      return response.end(answers[ask] && JSON.stringify(answers[ask]));
+      const sent = Buffer.from(await new Response(request).arrayBuffer());
+      const answer = (await held.get(ask)?.(question, sent)) ?? answers[ask] ?? 204;
+      if (typeof answer === "number") response.statusCode = answer;
+      else response.write(answer instanceof Uint8Array ? answer : JSON.stringify(answer));
+      return response.end();
     }
     const name = pathname === "/" ? "index.html" : pathname.slice(1);
     if (gone.has(name)) return request.socket.destroy();

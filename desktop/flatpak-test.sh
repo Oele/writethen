@@ -45,6 +45,7 @@ expect() { # WHAT COMMAND…: whether it comes true before long
 key() { xdotool key --delay 40 "$@"; }
 click() { xdotool mousemove --window "$(xdotool getactivewindow)" "$@" click 1; }
 write() { xdotool type --delay 30 -- "$1"; }
+differ() { ! cmp -s "$@"; }
 front() { [[ $(xdotool getactivewindow getwindowname) = "$1" ]]; }
 # Fills in the name in a dialog of the desktop.
 answer() {
@@ -71,7 +72,11 @@ expect "the document keeps its name" front "one.wn – WriteThen"
 sleep 1; click 22 16; sleep 1; click 60 196
 answer "Save As" "$PWD/two.docx"
 expect "Word, by the name" grep -aq '^PK' two.docx
-expect "it keeps its name then too" front "one.wn – WriteThen"
+expect "it goes on in that one" front "two.docx – WriteThen"
+cp two.docx first.docx
+write " Even more."; key ctrl+s
+expect "where it is saved from then on" differ first.docx two.docx
+rm first.docx
 cp one.wn "three é.wn"
 flatpak run --file-forwarding $ID @@ "three é.wn" @@
 expect "a file opened from elsewhere" front "three é.wn – WriteThen"
@@ -80,8 +85,13 @@ expect "saved there" grep -aq "And more" "three é.wn"
 key ctrl+o
 expect "the desktop's dialog: Open" front Open
 sleep 1; key ctrl+l; sleep 0.5
+answer Open "$PWD/two.docx"
+expect "it is open already" front "two.docx – WriteThen"
+sleep 1; key ctrl+o
+expect "the desktop's dialog: Open" front Open
+sleep 1; key ctrl+l; sleep 0.5
 answer Open "$PWD/one.wn"
-expect "it is open already" front "one.wn – WriteThen"
+expect "the first file, which nobody has open any more" front "one.wn – WriteThen"
 sleep 1; key ctrl+p
 expect "the desktop's dialog: Print" front "Print Web Page"
 sleep 2; click 100 135; sleep 1; key Return

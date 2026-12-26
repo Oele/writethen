@@ -2,7 +2,9 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { asProgram } from "./menus.mjs";
 import { becomes, crash, drop, pageTest, png } from "./page.mjs";
+import { held } from "./site.mjs";
 
 /** With a heading, tracked changes, two comments, a table, a footer, a PNG picture and one that nobody can show. */
 const letter = await readFile(new URL("../../core/tests/files/edited.docx", import.meta.url));
@@ -268,18 +270,16 @@ pageTest("a document of Word in a program", async (tab) => {
   const last = (ask) => asked.findLast((what) => what.ask === ask);
   let place = { file: 1, name: "letter.docx", own: false };
   let changed = false;
-  await page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
-  await page.route("**/host/**", (route) => {
-    const what = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
-    asked.push({ ...what, body: route.request().postDataBuffer() });
-    if (what.ask === "save-as") return route.fulfill({ json: { ...place, type: what.types.findIndex(({ label }) => label === "Word (.docx)") } });
-    if (what.ask === "open") return route.fulfill({ json: { file: 2, name: "other.docx" } });
-    if (what.ask === "read") return route.fulfill({ body: letter });
-    if (what.ask === "save" && changed && !what.replace) return route.fulfill({ status: 409 });
-    return what.ask === "fonts" ? route.fulfill({ json: [] }) : route.fulfill({ status: 204 });
-  });
-  await page.reload();
-  await tab.ready();
+  const answers = {
+    "save-as": ({ types }) => ({ ...place, type: types.findIndex(({ label }) => label === "Word (.docx)") }),
+    open: () => ({ file: 2, name: "other.docx" }),
+    read: () => letter,
+    save: ({ replace }) => (changed && !replace ? 409 : 204),
+    write: () => 204, show: () => 204, adopt: () => 204,
+  };
+  for (const [ask, answer] of Object.entries(answers))
+    held.set(ask, (what, body) => (asked.push({ ...what, body }), answer(what)));
+  await asProgram(tab);
   await tab.type("Alpha");
   await becomes("something to save", () => page.title(), "• Untitled – WriteThen");
   await tab.menu("File", "Save As…");
@@ -319,10 +319,28 @@ pageTest("a document of Word in a program", async (tab) => {
   await tab.press("⌘s");
   await tab.asked("WriteThen cannot save everything that is in “other.docx”.");
   assert.equal(last("save") ?? last("write"), undefined);
+  await tab.answer("Cancel");
+  // Quit saves it with the same question, and Cancel there keeps all windows open.
+  const quits = () => page.evaluate(() => window.writethenHost.onquit());
+  const save = "Do you want to save the changes to “other.docx”?";
+  await tab.type("X");
+  let may = quits();
+  await tab.asked(save);
+  await tab.answer("Save");
+  await tab.asked("WriteThen cannot save everything that is in “other.docx”.");
+  await tab.answer("Cancel");
+  assert.equal(await may, false);
+  assert.equal(last("save") ?? last("write"), undefined);
+  assert.equal(await page.title(), "• other.docx – WriteThen");
+  may = quits();
+  await tab.asked(save);
+  await tab.answer("Save");
+  await tab.asked("WriteThen cannot save everything that is in “other.docx”.");
   await tab.answer("Replace");
-  await becomes("it is saved", () => !!last("save"), true);
+  assert.equal(await may, true);
+  assert.ok(last("save").body.subarray(0, 2).equals(Buffer.from("PK")));
   assert.equal(await tab.dialog.isVisible(), false);
-}, { worker: "block" });
+});
 
 pageTest("Insert Document/Graphic… and Import Styles… with a document of Word", async (tab) => {
   await tab.type("Alpha");

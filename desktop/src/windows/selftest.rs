@@ -446,18 +446,16 @@ impl Test {
             // The name is selected.
             self.type_line(name).await;
         }
-        if kind > 0 {
-            // The list of types opens, and Return closes it.
-            self.press(&["alt+t", "alt+Down"]).await;
-            pause(400).await;
-            self.press(&["Home"]).await;
-            self.press(&vec!["Down"; kind]).await;
-            if kind == 1 {
-                self.picture("save-as").await;
-            }
-            self.press(&["Return"]).await;
-            pause(200).await;
+        // The list of types opens, and Return closes it. That of the document's own file is chosen in it.
+        self.press(&["alt+t", "alt+Down"]).await;
+        pause(400).await;
+        self.press(&["Home"]).await;
+        self.press(&vec!["Down"; kind]).await;
+        if kind == 1 {
+            self.picture("save-as").await;
         }
+        self.press(&["Return"]).await;
+        pause(200).await;
         self.press(&["Return"]).await;
         if let Some(replace) = replace {
             self.dialog(&["Confirm Save As"]).await;
