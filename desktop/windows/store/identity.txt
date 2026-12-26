@@ -1,0 +1,8 @@
+# Who WriteThen is in Microsoft's Store: what Partner Center shows of the product under Product management >
+# Product identity, letter for letter. None of it is secret: it is in every package.
+#
+# PLACEHOLDERS: WriteThen has no name in the Store yet. A package with these can be tried out, and the Store
+# refuses it. All three lines are to be replaced at once.
+Name=PLACEHOLDER.WriteThen
+Publisher=CN=00000000-0000-0000-0000-000000000000
+PublisherDisplayName=PLACEHOLDER

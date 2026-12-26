@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Windows is to know of the package for Microsoft's Store. pack.ps1 fills in what is between two @;
+     ms-resource: stands for a text in strings/. docs/store.md says why it is as it is. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap10 rescap">
+  <Identity Name="@Name@" Publisher="@Publisher@" Version="@Version@" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>WriteThen</DisplayName>
+    <PublisherDisplayName>@PublisherDisplayName@</PublisherDisplayName>
+    <Description>ms-resource:Description</Description>
+    <Logo>logos\Store.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us"/>
+    <Resource Language="nl-nl"/>
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/>
+  </Dependencies>
+  <Capabilities>
+    <!-- It is an ordinary program, with the rights of the user who starts it. -->
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+  <Applications>
+    <Application Id="WriteThen" Executable="WriteThen.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="WriteThen" Description="ms-resource:Description" BackgroundColor="transparent"
+        Square150x150Logo="logos\Tile.png" Square44x44Logo="logos\App.png">
+        <uap:DefaultTile>
+          <uap:ShowNameOnTiles>
+            <uap:ShowOn Tile="square150x150Logo"/>
+          </uap:ShowNameOnTiles>
+        </uap:DefaultTile>
+      </uap:VisualElements>
+      <Extensions>
+        <!-- What it opens, as writethen.iss has it. What another program opens now, that goes on opening. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="writenow" MultiSelectModel="Player">
+            <uap:DisplayName>ms-resource:WriteThenDocument</uap:DisplayName>
+            <uap:SupportedFileTypes><uap:FileType>.wn</uap:FileType></uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="macwrite" MultiSelectModel="Player">
+            <uap:DisplayName>ms-resource:MacWriteDocument</uap:DisplayName>
+            <uap:SupportedFileTypes><uap:FileType>.mw</uap:FileType></uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="rtf" MultiSelectModel="Player">
+            <uap:DisplayName>ms-resource:RtfDocument</uap:DisplayName>
+            <uap:SupportedFileTypes><uap:FileType>.rtf</uap:FileType></uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="word" MultiSelectModel="Player">
+            <uap:DisplayName>ms-resource:WordDocument</uap:DisplayName>
+            <uap:SupportedFileTypes><uap:FileType>.docx</uap:FileType></uap:SupportedFileTypes>
+          </uap3:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

@@ -302,6 +302,9 @@ jobs:
         timeout-minutes: 12
       - run: powershell -File desktop/windows/test-setup.ps1 target/desktop/WriteThen-windows-x64-setup.exe target/desktop/selftest/letter.wn target/desktop/selftest
         timeout-minutes: 8
+      # The package for Microsoft's Store, installed as from there, and all of the self-test once more within it.
+      - run: powershell -File desktop/windows/test-store.ps1 target/desktop/WriteThen-windows-x64.msix target/desktop/windows target/desktop/WriteThen-windows-x64-setup.exe target/desktop/selftest/letter.wn target/desktop/selftest
+        timeout-minutes: 20
       - uses: actions/upload-artifact@v7
         if: always()
         continue-on-error: true
@@ -309,8 +312,7 @@ jobs:
           name: windows
           path: |
             target/desktop/selftest
-            !target/desktop/selftest/web
-            !target/desktop/selftest/killed/state/WriteThen/web
+            !target/desktop/selftest/**/web
           if-no-files-found: ignore
           retention-days: 5
       - uses: actions/upload-artifact@v7
