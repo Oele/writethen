@@ -360,7 +360,7 @@ jobs:
         with:
           name: package
       - run: |
-          bash .github/packages.sh flatpak fuse3 librsvg2-common xdg-desktop-portal-gtk \
+          bash .github/packages.sh flatpak fuse3 librsvg2-common ostree xdg-desktop-portal-gtk \
             dbus fonts-liberation openbox poppler-utils scrot x11-utils x11-xkb-utils xdotool xvfb
         timeout-minutes: 20
       - run: bash desktop/flatpak.sh WriteThen-amd64.deb
@@ -379,6 +379,10 @@ jobs:
           name: flatpak
           path: target/desktop/WriteThen.flatpak
           retention-days: 5
+      # That apt and Flatpak go from one version to the next, with a source as release.yml makes it.
+      - if: ${{ !cancelled() }}
+        run: bash desktop/source-test.sh WriteThen-amd64.deb
+        timeout-minutes: 8
   # Each of these takes what it publishes from that trial, or from this run once all that it needs here succeeded.
   publish-web:
     needs: [tested, core, webkit]

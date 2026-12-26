@@ -29,13 +29,17 @@ date=$(git log -1 --format=%cD 2> /dev/null || date -R)
 printf 'writethen (%s) stable; urgency=low\n\n  * Built from commit %s.\n\n -- %s  %s\n' "$VERSION" "$commit" "$MAINTAINER" "$date" |
   gzip -9n > target/desktop/changelog.gz
 put 644 target/desktop/changelog.gz usr/share/doc/writethen/changelog.gz
+# Where new versions come from (source.sh), and whose signature they have.
+put 644 $PACKAGE/writethen.sources usr/share/writethen/writethen.sources
+put 644 $PACKAGE/writethen-archive-keyring.pgp usr/share/keyrings/writethen-archive-keyring.pgp
+put 755 $PACKAGE/postinst DEBIAN/postinst
+put 755 $PACKAGE/prerm DEBIAN/prerm
 
 # Which packages have the libraries it was linked with, and since which version.
 mkdir -p target/desktop/depends/debian
 printf 'Source: writethen\n\nPackage: writethen\nArchitecture: any\n' > target/desktop/depends/debian/control
 DEPENDS=$(cd target/desktop/depends && dpkg-shlibdeps -O "$OLDPWD/$TREE/usr/bin/writethen" | sed -n 's/^shlibs:Depends=//p')
 [ -n "$DEPENDS" ]
-mkdir -p $TREE/DEBIAN
 cat > $TREE/DEBIAN/control <<END
 Package: writethen
 Version: $VERSION

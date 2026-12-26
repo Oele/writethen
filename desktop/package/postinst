@@ -1,0 +1,12 @@
+#!/bin/sh
+# Tells apt where new versions of WriteThen come from, as the packages of browsers do: once, so that
+# who switches that off or takes the file away is left alone by every later version.
+set -e
+SOURCE=/etc/apt/sources.list.d/writethen.sources
+GIVEN=/var/lib/writethen/source-given
+if [ ! -e $GIVEN ]; then
+  if [ -d "${SOURCE%/*}" ] && [ ! -e $SOURCE ]; then
+    install -m 644 /usr/share/writethen/writethen.sources $SOURCE
+  fi
+  install -D -m 644 /dev/null $GIVEN
+fi

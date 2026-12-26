@@ -1,0 +1,8 @@
+#!/bin/sh
+# What postinst has made goes with the program, and not at a purge only: the key is gone by then, and
+# apt would complain of a source that it cannot check.
+set -e
+if [ "$1" = remove ]; then
+  rm -f /etc/apt/sources.list.d/writethen.sources /var/lib/writethen/source-given
+  rmdir --ignore-fail-on-non-empty /var/lib/writethen || true
+fi

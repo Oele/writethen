@@ -15,6 +15,9 @@ rm -rf $APP $OUT/flatpak-package $OUT/flatpak-repository
 dpkg-deb -x "$DEB" $OUT/flatpak-package
 mkdir -p $APP/var
 cp -r $OUT/flatpak-package/usr $APP/files
+# apt's, which Flatpak has no use for. Where new versions of this file come from is for source.sh to add: with an
+# address it has to be signed, and a build that is newer than the last release would be told so at every update.
+rm -r $APP/files/share/keyrings $APP/files/share/writethen
 # As `flatpak build-init` has it, which would need the runtime's SDK for no more than its name.
 cat > $APP/metadata << END
 [Application]

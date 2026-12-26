@@ -1,0 +1,8 @@
+# New versions of WriteThen
+Types: deb
+URIs: https://oele.github.io/writethen/linux/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/writethen-archive-keyring.pgp
+Enabled: yes
