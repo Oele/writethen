@@ -103,9 +103,13 @@ impl<'d> Package<'d> {
         self.zip.part(name).map(|part| part.bytes)
     }
 
-    /// Whether there is a part whose name begins so.
+    /// Whether there is a part whose name begins so, and that is not kept (`kept.rs`) or only a mark that Word's
+    /// newest versions put into a file, with nothing in it.
     pub(super) fn has_part_in(&self, folder: &str) -> bool {
-        self.zip.names().any(|name| name.starts_with(folder) && name != "docmetadata/labelinfo.xml")
+        const KNOWN: [&str; 2] = ["docmetadata/labelinfo.xml", "docmetadata/docmark.xml"];
+        self.zip
+            .names()
+            .any(|name| name.starts_with(folder) && !name.ends_with('/') && !KNOWN.contains(&name))
     }
 
     pub(super) fn text(&self, name: &str) -> Option<String> {

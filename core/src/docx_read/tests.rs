@@ -377,6 +377,14 @@ fn text_boxes_and_others() {
     assert_eq!((left_out.drawings, left_out.pictures), (1, 1));
     let ruby = "<w:p><w:r><w:ruby><w:rt><w:r><w:t>kan</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>漢</w:t></w:r></w:rubyBase></w:ruby></w:r></w:p>";
     assert_eq!(text(ruby), "漢(kan)");
+    // What Word makes of :-) as somebody types it.
+    let smile = "<w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"w16se\"><w16se:symEx w16se:char=\"1F60A\"/></mc:Choice>\
+        <mc:Fallback><w:t>\u{1f60a}</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>";
+    let read = opened(smile, &[]);
+    assert_eq!(lines(&read.document.body), "\u{1f60a}");
+    assert!(read.lost.is_empty());
+    let alone = "<w:p><w:r><w16se:symEx w16se:font=\"Cambria Math\" w16se:char=\"0001D7D8\"/><w:t>1</w:t></w:r></w:p>";
+    assert_eq!(text(alone), "\u{1d7d8}1");
 }
 
 #[test]

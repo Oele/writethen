@@ -825,6 +825,13 @@ impl<'p> Walker<'p> {
                 }
                 Some(End::Nothing)
             }
+            // A sign by its number, as Word makes one of what somebody types.
+            Ns::Other if e.name == "symEx" => {
+                let number = e.attributes.iter().find(|a| a.name == "char");
+                let number = number.and_then(|a| u32::from_str_radix(&a.value, 16).ok());
+                number.and_then(char::from_u32).into_iter().for_each(|c| self.put(c));
+                Some(End::Nothing)
+            }
             _ => self.drawing(xml, e),
         }
     }

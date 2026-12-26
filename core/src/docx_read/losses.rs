@@ -35,6 +35,8 @@ pub enum Loss {
     Capitals,
     Highlight,
     Borders,
+    /// Less than single: a document has no such spacing, and only a style can say it of itself (`of_word.rs`).
+    TightLines,
     DropCaps,
     Effects,
     Pages,
@@ -56,7 +58,7 @@ pub enum Loss {
 }
 
 impl Loss {
-    pub const ALL: [Loss; 31] = [
+    pub const ALL: [Loss; 32] = [
         Loss::Comments,
         Loss::Changes,
         Loss::Pictures,
@@ -73,6 +75,7 @@ impl Loss {
         Loss::Capitals,
         Loss::Highlight,
         Loss::Borders,
+        Loss::TightLines,
         Loss::DropCaps,
         Loss::Effects,
         Loss::Pages,
@@ -110,6 +113,7 @@ impl Loss {
             Loss::Capitals => same("small caps and all caps"),
             Loss::Highlight => same("highlighting"),
             Loss::Borders => same("borders and background colours"),
+            Loss::TightLines => same("line spacing of less than single"),
             Loss::DropCaps => same("drop caps"),
             Loss::Effects => same("text effects"),
             Loss::Pages => same("some of the page settings"),
@@ -252,6 +256,19 @@ struct Scan {
     lost: Losses,
     fields: Vec<Instruction>,
     drawings: Vec<Drawn>,
+    /// The text of this run is said to run from right to left.
+    is_leftward: bool,
+    /// Somebody may change a part of a text that is protected.
+    has_exceptions: bool,
+}
+
+/// Whose looks they are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Of {
+    Text,
+    /// The sign at the end of a paragraph, of which nothing is seen but its height.
+    Mark,
+    Style,
 }
 
 impl Scan {
@@ -286,6 +303,10 @@ impl Scan {
                     if let Some(field) = self.fields.last_mut().filter(|f| is_instruction && !f.shows) {
                         field.text.push_str(&text);
                     }
+                    if self.is_leftward && text.contains(runs_left) {
+                        self.is_leftward = false;
+                        self.lose(Loss::Direction);
+                    }
                     continue;
                 }
             };
@@ -302,10 +323,26 @@ impl Scan {
                     Open::Nothing
                 }
                 Ns::W => match e.name {
-                    "rPr" | "pPr" | "tblPr" | "tblPrEx" | "trPr" | "tcPr" | "sdtPr" => {
+                    "rPr" => {
+                        let node = xml.node(e);
+                        self.of_text(&node, Of::Text);
+                        let is_on = |name| node.child(name).is_some_and(|n| super::on(n));
+                        self.is_leftward = is_on("rtl") || is_on("cs");
+                        continue;
+                    }
+                    "pPr" | "tblPr" | "tblPrEx" | "trPr" | "tcPr" | "sdtPr" => {
                         let node = xml.node(e);
                         self.properties(&node);
-                        self.lose_if(Loss::Other, node.name == "pPr" && is_tight(&node));
+                        self.lose_if(Loss::TightLines, node.name == "pPr" && is_tight(&node));
+                        continue;
+                    }
+                    // White as paper is, unless there is a picture.
+                    "background" => {
+                        let node = xml.node(e);
+                        let color = node.get("color").unwrap_or("auto");
+                        let has_picture =
+                            node.children.iter().flat_map(|n| &n.children).any(|n| n.name == "fill");
+                        self.lose_if(Loss::Borders, has_picture || !is_white(color));
                         continue;
                     }
                     // Sections are compared with each other.
@@ -351,6 +388,8 @@ impl Scan {
 
     fn word(&mut self, e: &Element, part: &Text, tables: &mut usize) -> Open {
         match e.name {
+            "r" => self.is_leftward = false,
+            "permStart" => self.has_exceptions = true,
             "tbl" => {
                 *tables += 1;
                 self.lose_if(Loss::NestedTables, *tables > 1);
@@ -377,7 +416,6 @@ impl Scan {
             }
             "endnoteReference" => self.lose(Loss::Endnotes),
             "control" => self.lose(Loss::Forms),
-            "background" => self.lose(Loss::Borders),
             // The mark of a text that was put in, or that came from elsewhere.
             "ins" | "moveTo" | "numberingChange" => self.lose(Loss::Changes),
             name if name.starts_with("customXml") && name.contains("Range")
@@ -393,7 +431,6 @@ impl Scan {
             | "endnotes"
             | "endnote"
             | "p"
-            | "r"
             | "t"
             | "tab"
             | "ptab"
@@ -403,6 +440,7 @@ impl Scan {
             | "tc"
             | "tblGrid"
             | "gridCol"
+            | "tblGridChange"
             | "bookmarkStart"
             | "bookmarkEnd"
             | "proofErr"
@@ -434,6 +472,8 @@ impl Scan {
             | "altChunkPr"
             | "matchSrc"
             | "subDoc"
+            | "objectEmbed"
+            | "objectLink"
             | "permEnd"
             | "placeholder"
             | "docPart"
@@ -540,35 +580,45 @@ impl Scan {
 
     fn properties(&mut self, node: &Node) {
         match node.name {
-            "rPr" => self.of_text(node),
+            "rPr" => self.of_text(node, Of::Style),
             "pPr" => self.of_paragraph(node),
             "sdtPr" => self.of_control(node),
             _ => self.of_table(node),
         }
     }
 
-    fn of_text(&mut self, node: &Node) {
+    fn of_text(&mut self, node: &Node, of: Of) {
         for n in &node.children {
             let is_on = super::on(n);
             let val = n.val().unwrap_or_default();
+            let is_seen = of != Of::Mark
+                || matches!(n.name, "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange" | "vanish");
             let lost = match (n.ns, n.name) {
+                _ if !is_seen => continue,
                 (
                     Ns::W14,
                     "glow" | "shadow" | "reflection" | "textOutline" | "textFill" | "scene3d" | "props3d",
                 ) => Loss::Effects,
+                // As it is read elsewhere: signs of newer versions, and what an older one does with them.
+                (Ns::Mc, "AlternateContent") => {
+                    if let Some(read) = n.children.iter().find(|n| super::is_known(n)) {
+                        self.of_text(read, of);
+                    }
+                    continue;
+                }
                 // How letters are joined and figures stand, which newer versions say of all text.
                 (Ns::W14 | Ns::Other, _) => continue,
                 (Ns::W, "ins" | "del" | "moveFrom" | "moveTo" | "rPrChange") => Loss::Changes,
                 (Ns::W, "caps" | "smallCaps") if is_on => Loss::Capitals,
                 (Ns::W, "vanish") if is_on => Loss::Hidden,
-                (Ns::W, "highlight") if val != "none" => Loss::Highlight,
+                (Ns::W, "highlight") if !matches!(val, "none" | "white") => Loss::Highlight,
                 (Ns::W, "shd") if has_color(n) => Loss::Highlight,
                 (Ns::W, "bdr") if is_line(n) => Loss::Borders,
                 (Ns::W, "emboss" | "imprint") if is_on => Loss::Effects,
                 (Ns::W, "effect" | "em") if val != "none" => Loss::Effects,
-                (Ns::W, "w") if val.trim_end_matches('%') != "100" => Loss::Effects,
+                (Ns::W, "w") if !is_as_wide(val) => Loss::Effects,
                 (Ns::W, "fitText" | "eastAsianLayout") => Loss::Effects,
-                (Ns::W, "rtl" | "cs") if is_on => Loss::Direction,
+                (Ns::W, "rtl" | "cs") if is_on && of == Of::Style => Loss::Direction,
                 (
                     Ns::W,
                     "rStyle" | "rFonts" | "b" | "bCs" | "i" | "iCs" | "caps" | "smallCaps" | "strike"
@@ -587,7 +637,7 @@ impl Scan {
         for n in &node.children {
             let lost = match (n.ns, n.name) {
                 (Ns::W, "rPr") => {
-                    self.of_text(n);
+                    self.of_text(n, Of::Mark);
                     continue;
                 }
                 (Ns::W, "pPrChange") => Loss::Changes,
@@ -596,9 +646,6 @@ impl Scan {
                 (Ns::W, "pBdr") if n.children.iter().any(|n| is_line(n)) => Loss::Borders,
                 (Ns::W, "shd") if has_color(n) => Loss::Borders,
                 (Ns::W, "bidi") if super::on(n) => Loss::Direction,
-                (Ns::W, "textDirection") if n.val().is_some_and(|v| v != "lrTb" && v != "tb") => {
-                    Loss::Direction
-                }
                 (
                     Ns::W,
                     "pStyle"
@@ -708,12 +755,25 @@ impl Scan {
     }
 
     /// A content control: a place to fill something in, or only the mark that something came from Word's own
-    /// collection, such as a page number.
+    /// collection, such as a page number, or that a program needs to find it again.
     fn of_control(&mut self, node: &Node) {
+        /// What somebody sees of it who has the document before them.
+        const SEEN: [&str; 10] = [
+            "alias",
+            "checkbox",
+            "comboBox",
+            "dataBinding",
+            "date",
+            "dropDownList",
+            "picture",
+            "repeatingSection",
+            "repeatingSectionItem",
+            "showingPlcHdr",
+        ];
         let is = |names: &[&str]| node.children.iter().any(|n| names.contains(&n.name));
         if is(&["citation", "bibliography"]) {
             self.lose(Loss::Fields);
-        } else if is(&["dataBinding"]) || !is(&["docPartObj", "docPartList"]) {
+        } else if is(&SEEN) {
             self.lose(Loss::Forms);
         }
     }
@@ -813,11 +873,11 @@ impl Scan {
                     self.lose_if(Loss::Pages, super::on(&node));
                 }
                 "mailMerge" => self.lose(Loss::Other),
-                "documentProtection" => self.lose_if(
-                    Loss::Forms,
-                    node.get("edit") == Some("forms")
-                        && node.get("enforcement").is_some_and(|v| matches!(v, "1" | "true" | "on")),
-                ),
+                "documentProtection" => {
+                    let is_on = node.get("enforcement").is_some_and(|v| matches!(v, "1" | "true" | "on"));
+                    let has_places = node.get("edit") == Some("forms") || self.has_exceptions;
+                    self.lose_if(Loss::Forms, is_on && has_places);
+                }
                 _ => {}
             }
         }
@@ -865,8 +925,7 @@ fn is_other_note(node: &Node) -> bool {
         || val("pos").is_some_and(|v| v != "pageBottom")
 }
 
-/// Whether a paragraph's lines are closer to each other than those of its font. A document has no such ones, and only
-/// a style can say it of itself (`of_word.rs`).
+/// Whether a paragraph's lines are closer to each other than those of its font.
 fn is_tight(node: &Node) -> bool {
     let Some(spacing) = node.child("spacing") else { return false };
     let lines = spacing.get("line").and_then(super::twips);
@@ -881,7 +940,22 @@ fn is_line(node: &Node) -> bool {
 fn has_color(node: &Node) -> bool {
     let fill = node.get("fill").unwrap_or("auto");
     let has_pattern = !matches!(node.val(), None | Some("clear" | "nil"));
-    has_pattern || !(fill == "auto" || fill.eq_ignore_ascii_case("ffffff"))
+    has_pattern || !is_white(fill)
+}
+
+/// Whether a colour is that of the paper.
+fn is_white(color: &str) -> bool {
+    color == "auto" || color.eq_ignore_ascii_case("ffffff")
+}
+
+/// Whether letters are as wide as those of their font, as far as anybody sees.
+fn is_as_wide(scale: &str) -> bool {
+    scale.trim_end_matches('%').parse().is_ok_and(|scale: i32| (97..=103).contains(&scale))
+}
+
+/// Whether a letter is one of a writing that runs from right to left.
+fn runs_left(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
 }
 
 /// Whether a picture has a frame, a form or an effect that it would lose.
@@ -901,14 +975,13 @@ fn is_special(node: &Node) -> bool {
     let effect = ["effectLst", "effectDag", "scene3d", "sp3d"]
         .iter()
         .any(|name| of(&["spPr", name]).is_some_and(has_effect));
-    // What a newer form of the picture has besides, or how its colours are changed.
+    // How its colours are changed. What newer versions have besides, such as the drawing that it was made of, says how
+    // the picture came about.
     let blip = of(&["blipFill", "blip"]).is_some_and(|blip| {
-        let own =
-            blip.children.iter().filter(|n| n.name != "extLst").any(|n| {
-                n.name != "alphaModFix" || n.get_in(Ns::None, "amt").is_some_and(|amt| amt != "100000")
-            });
-        let more = blip.children.iter().filter(|n| n.name == "extLst").flat_map(|n| &n.children);
-        own || more.flat_map(|ext| &ext.children).any(|n| matches!(n.name, "svgBlip" | "imgProps"))
+        blip.children
+            .iter()
+            .filter(|n| n.name != "extLst")
+            .any(|n| n.name != "alphaModFix" || n.get_in(Ns::None, "amt").is_some_and(|amt| amt != "100000"))
     });
     line || form || effect || blip || of(&["nvPicPr", "cNvPr", "hlinkClick"]).is_some()
 }

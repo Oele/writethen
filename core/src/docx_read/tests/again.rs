@@ -948,6 +948,35 @@ fn what_is_lost_is_known() {
         para("<w:jc w:val=\"center\"/><w:spacing w:after=\"120\"/><w:widowControl/>")
     );
     assert_eq!(said(&usual, &[]), "");
+    let control = |of: &str| {
+        format!(
+            "<w:sdt><w:sdtPr>{of}</w:sdtPr><w:sdtContent><w:p><w:r><w:t>a</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+        )
+    };
+    // Nobody sees these.
+    for body in [
+        run("<w:highlight w:val=\"white\"/><w:shd w:val=\"clear\" w:fill=\"FFFFFF\"/>"),
+        run("<w:w w:val=\"99\"/>"),
+        run("<w:rtl/><w:cs/>"),
+        para("<w:textDirection w:val=\"btLr\"/>"),
+        para("<w:rPr><w:highlight w:val=\"yellow\"/><w:caps/><w:rtl/><w14:glow/></w:rPr>"),
+        control("<w:id w:val=\"1\"/><w:tag w:val=\"goog_rdk_0\"/><w:text/>"),
+        run("<mc:AlternateContent><mc:Choice Requires=\"w16se\"/><mc:Fallback><w:rFonts w:ascii=\"Segoe UI Emoji\"/></mc:Fallback>\
+             </mc:AlternateContent>"),
+        p("a") + "<w:permStart w:id=\"1\" w:edGrp=\"everyone\"/><w:permEnd w:id=\"1\"/>",
+        "<w:background w:color=\"FFFFFF\"/>".into(),
+        "<w:tbl><w:tblPr><w:tblCellSpacing w:w=\"0\" w:type=\"dxa\"/><w:tblCaption w:val=\"Prices\"/></w:tblPr><w:tblGrid>\
+         <w:gridCol w:w=\"3000\"/><w:tblGridChange w:id=\"1\"><w:tblGrid/></w:tblGridChange></w:tblGrid><w:tr><w:tc><w:p/>\
+         </w:tc></w:tr></w:tbl><w:p/>"
+            .into(),
+    ] {
+        assert_eq!(said(&body, &[]), "", "{body}");
+    }
+    let hebrew = "<w:p><w:r><w:rPr><w:rtl/></w:rPr><w:t>\u{5e9}\u{5dc}\u{5d5}\u{5dd}</w:t></w:r><w:r><w:t>a</w:t></w:r></w:p>";
+    let guarded = "<w:documentProtection w:edit=\"readOnly\" w:enforcement=\"1\"/>";
+    let parted = p("a") + "<w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>";
+    assert_eq!(said(&parted, &[("settings", guarded)]), "fields to fill in");
+    assert_eq!(said(&p("a"), &[("settings", guarded)]), "");
     for (body, expected) in [
         ("<w:p><w:ins w:id=\"1\"><w:r><w:t>a</w:t></w:r></w:ins></w:p>".to_owned(), "the tracked changes"),
         ("<w:p><w:del w:id=\"1\"><w:r><w:delText>a</w:delText></w:r></w:del></w:p>".into(), "the tracked changes"),
@@ -956,9 +985,15 @@ fn what_is_lost_is_known() {
         (run("<w:highlight w:val=\"yellow\"/>"), "highlighting"),
         (run("<w:smallCaps/>"), "small caps and all caps"),
         (run("<w:vanish/>"), "hidden text, which is hidden no more"),
-        (run("<w:rtl/>"), "text that runs from right to left or upright"),
+        (hebrew.into(), "text that runs from right to left or upright"),
+        (para("<w:bidi/>"), "text that runs from right to left or upright"),
+        (run("<w:w w:val=\"80\"/>"), "text effects"),
+        (para("<w:rPr><w:del w:id=\"1\"/></w:rPr>"), "the tracked changes"),
+        (para("<w:rPr><w:vanish/></w:rPr>"), "hidden text, which is hidden no more"),
+        ("<w:background w:color=\"FFFF00\"/>".into(), "borders and background colours"),
+        (control("<w:showingPlcHdr/><w:text/>"), "fields to fill in"),
         (run("<w:something/>"), "something that WriteThen does not know"),
-        (para("<w:spacing w:line=\"200\" w:lineRule=\"auto\"/>"), "something that WriteThen does not know"),
+        (para("<w:spacing w:line=\"200\" w:lineRule=\"auto\"/>"), "line spacing of less than single"),
         (para("<w:pBdr><w:top w:val=\"single\"/></w:pBdr>"), "borders and background colours"),
         (para("<w:framePr w:dropCap=\"drop\"/>"), "drop caps"),
         ("<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>".into(), "links within the document"),
@@ -1003,6 +1038,9 @@ fn what_is_lost_is_known() {
         ("<w:p><m:oMath><m:r><m:t>a</m:t></m:r></m:oMath></w:p>".into(), "1 formula"),
     ] {
         assert_eq!(said(&body, &[]), expected, "{body}");
+    }
+    for part in ["docMetadata/", "docMetadata/docMark.xml"] {
+        assert_eq!(said(&p("a"), &[(part, "x")]), "");
     }
     // Things that are parts of their own.
     for (part, expected) in [
