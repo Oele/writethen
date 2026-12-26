@@ -614,6 +614,7 @@ impl<'p> Walker<'p> {
             match node.name {
                 "evenAndOddHeaders" => r.facing = on(&node),
                 "mirrorMargins" => r.mirrored = on(&node),
+                "printFractionalCharacterWidth" => r.fractional = on(&node),
                 "defaultTabStop" => r.default_tab = node.val().and_then(twips).unwrap_or(720),
                 "footnotePr" => r.first_note = start_of_notes(&node).unwrap_or(1),
                 "compat" => {

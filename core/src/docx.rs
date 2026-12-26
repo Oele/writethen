@@ -88,9 +88,12 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         media: Media::new(png),
         languages: Languages::new(doc),
         numbers: Numbers::new(doc),
+        own: has_own(doc),
     };
     w.document();
-    let Writer { styles, mut parts, part: mut document, notes, count, media, languages, numbers, .. } = w;
+    let Writer {
+        styles, mut parts, part: mut document, notes, count, media, languages, numbers, own, ..
+    } = w;
     let whole = |text: String| Part { text, ..Part::default() };
     parts.push(("styles.xml".to_owned(), "styles", whole(styles.part(doc, languages.main(), &numbers))));
     parts.push(("settings.xml".to_owned(), "settings", whole(settings(doc, count > 0, origin))));
@@ -143,23 +146,24 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
     }
     let is_large = |side: i32| side > FARTHEST;
     let too_large = paper_size(&doc.paper).into_iter().any(is_large);
-    Written { bytes: zip.finish(), unseen: media.unseen, too_large, own: has_own(doc) }
+    Written { bytes: zip.finish(), unseen: media.unseen, too_large, own }
 }
 
-/// Whether a document has what only WriteThen's own files hold: of Page Setup, of the notes, and tabs that are filled
-/// with `=`, which Word has none of.
+/// Whether a document has what only WriteThen's own files hold, of Page Setup and of the notes.
 fn has_own(doc: &Document) -> bool {
     let Paper { wrap, scale, ruler, .. } = Paper::LETTER;
     let paper = &doc.paper;
-    fn has_equals(s: &Story) -> bool {
-        s.paragraphs.iter().any(|p| {
-            let mut cells = p.table_before.iter().flat_map(|table| &table.cells);
-            p.runs().iter().any(|run| run.leader == Some('=')) || cells.any(|cell| has_equals(&cell.story))
-        })
-    }
-    (paper.wrap, paper.scale, paper.ruler) != (wrap, scale, ruler)
-        || !doc.numbering.auto_notes
-        || doc.stories().any(has_equals)
+    (paper.wrap, paper.scale, paper.ruler) != (wrap, scale, ruler) || !doc.numbering.auto_notes
+}
+
+/// Whether the tabs of a paragraph are filled in a way that only WriteThen has: Word has four signs for it, and a tab
+/// stop has one of them for all tabs that end there.
+fn has_own_leaders(tabs: &[(Option<Twips>, Option<char>)]) -> bool {
+    let is_own = |(stop, leader): &(Option<Twips>, Option<char>)| {
+        leader.is_some_and(|c| stop.is_none() || !matches!(c, '.' | '-' | '_' | '·'))
+            || stop.is_some() && tabs.iter().any(|(s, l)| s == stop && l != leader)
+    };
+    tabs.iter().any(is_own)
 }
 
 /// Where a paragraph is measured from.
@@ -414,6 +418,8 @@ struct Writer<'a> {
     media: Media<'a>,
     languages: Languages,
     numbers: Numbers,
+    /// There is what only WriteThen's own files hold.
+    own: bool,
 }
 
 impl Writer<'_> {
@@ -611,9 +617,10 @@ impl Writer<'_> {
         let mut leaders = Vec::new();
         if p.runs().iter().any(|r| r.leader.is_some()) {
             let width = cell.unwrap_or(self.doc.paper.column_width());
-            for (at, stop) in layout::stops(p, self.metrics, width) {
-                leaders.extend(stop.zip(p.leader_at(at)));
-            }
+            let stops = layout::stops(p, self.metrics, width);
+            let tabs: Vec<_> = stops.into_iter().map(|(at, stop)| (stop, p.leader_at(at))).collect();
+            self.own |= has_own_leaders(&tabs);
+            leaders.extend(tabs.into_iter().filter_map(|(stop, leader)| stop.zip(leader)));
         }
         self.part.text.push_str("<w:p>");
         let mut says = String::new();

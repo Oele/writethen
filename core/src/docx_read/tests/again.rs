@@ -615,7 +615,24 @@ fn what_word_has_no_place_for() {
     assert_eq!(with(&|doc| doc.paper.ruler = 80), OWN);
     assert_eq!(with(&|doc| doc.numbering.auto_notes = false), OWN);
     assert_eq!(with(&|doc| doc.body.paragraphs[0].insert_leader(1, '=', &CharFormat::default())), OWN);
+    assert_eq!(with(&|doc| doc.body.paragraphs[0].insert_leader(1, '•', &CharFormat::default())), OWN);
     assert_eq!(with(&|doc| doc.body.paragraphs[0].insert_leader(1, '.', &CharFormat::default())), "");
+    // Word has the leader with the tab stop, for both lines: the second one has none here.
+    let two_lines = |doc: &mut Document, leaders: &[(usize, char)]| {
+        let p = &mut doc.body.paragraphs[0];
+        let end = p.text().len();
+        p.insert(end, &format!(" {} next\tc", "x".repeat(66)), &CharFormat::default());
+        let tabs: Vec<_> = p.text().match_indices('\t').map(|(at, _)| at).collect();
+        let leaders: Vec<_> = leaders.iter().map(|&(n, c)| (tabs[n], c)).collect();
+        p.set_leaders(&leaders);
+    };
+    let first =
+        |doc: &Document| crate::layout::stops(&doc.body.paragraphs[0], &Even, doc.paper.column_width());
+    let mut both = doc.clone();
+    two_lines(&mut both, &[]);
+    assert!(matches!(first(&both)[..], [(_, Some(a)), (_, Some(b))] if a == b), "{:?}", first(&both));
+    assert_eq!(with(&|doc| two_lines(doc, &[(0, '.')])), OWN);
+    assert_eq!(with(&|doc| two_lines(doc, &[(0, '.'), (1, '.')])), "");
     assert_eq!(with(&|doc| doc.paper.height = Twips::points(23 * 72)), "the size of the pages");
     // What the binding, the columns and the header are is in the file.
     assert_eq!(

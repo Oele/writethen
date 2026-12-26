@@ -396,6 +396,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) facing: bool,
     /// On even pages the margins change places.
     pub(crate) mirrored: bool,
+    /// Letters are as wide as their font has them, not in whole points.
+    pub(crate) fractional: bool,
     pub(crate) first_note: i32,
     /// The document's section settings, the present section's and the first one's.
     document: Section,
@@ -467,6 +469,7 @@ impl<'a> Reader<'a> {
             default_tab: 720,
             facing: false,
             mirrored: false,
+            fractional: false,
             first_note: 1,
             document: Section::default(),
             section: Section::default(),
@@ -1424,7 +1427,7 @@ impl<'a> Reader<'a> {
         let most = paper.width.0 * 2 / 5;
         let room = |margin: i32| Twips(margin.clamp(0, most) / 20 * 20);
         paper.binding = [room(page.gutter), room(self.outer(&page))];
-        paper.alternate = self.mirrored;
+        (paper.alternate, paper.fractional) = (self.mirrored, self.fractional);
         if page.columns > 1 {
             // The margins of a page with columns are its binding margins but for half the room between
             // two columns (RT2 sections, page).

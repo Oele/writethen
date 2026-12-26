@@ -408,11 +408,15 @@ fn the_page() {
         w:gutter=\"0\"/><w:pgNumType w:start=\"5\"/><w:cols w:num=\"2\" w:space=\"400\"/></w:sectPr>";
     let doc = opened(
         &(p("a") + sect),
-        &[("settings", "<w:mirrorMargins/><w:footnotePr><w:numStart w:val=\"3\"/></w:footnotePr>")],
+        &[("settings", "<w:printFractionalCharacterWidth/><w:mirrorMargins/><w:footnotePr><w:numStart w:val=\"3\"/></w:footnotePr>")],
     )
     .document;
     assert_eq!((doc.paper.full_width().0, doc.paper.height.0, doc.paper.columns), (16840, 11900, 2));
     assert_eq!((doc.numbering.first_page, doc.numbering.first_note, doc.paper.alternate), (5, 3, true));
+    // Lines would end elsewhere without that.
+    assert!(
+        doc.paper.fractional && read(&to_docx(&doc, &Even), &[], &Even).unwrap().document.paper.fractional
+    );
 }
 
 #[test]
