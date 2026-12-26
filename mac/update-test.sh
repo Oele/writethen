@@ -97,6 +97,8 @@ only_the_name() {
 }
 ended() { ! kill -0 "$PID" 2> /dev/null; }
 asked_for() { grep -q "^GET $1" "$OUT/server.txt"; }
+lists() { grep -c "^GET /appcast.xml" "$OUT/server.txt"; }
+asked_since() { [ "$(lists)" -gt "$1" ]; }
 version() { plutil -extract CFBundleVersion raw "$APP/Contents/Info.plist"; }
 running() { PID=$(pgrep -f "${1:-$APP}/Contents/MacOS/WriteThen" | tail -1); [ -n "$PID" ]; }
 runs_anew() { local old=$PID; running && [ "$PID" != "$old" ] || { PID=$old; return 1; }; }
@@ -127,8 +129,11 @@ begin() {
   defaults write "$ID" LookChosen -bool true
   defaults write "$ID" AppleLanguages -array nl
   [ -z "${2:-}" ] || xattr -w com.apple.quarantine "$2" "$APP"
+  start "${3:-}"
+}
+start() {
   open -n "$APP"
-  within 60 running "${3:-$APP}" || wrong "it does not start"
+  within 60 running "${1:-$APP}" || wrong "it does not start"
 }
 
 end() {
@@ -273,6 +278,27 @@ expect "it quits" within 30 ended
 sleep 8
 expect "and stays away" [ -z "$(pgrep -f "$APP/Contents/MacOS/WriteThen")" ]
 expect "the new version is in its place" [ "$(version)" = 1001 ]
+
+# Later is a week from now, and not tomorrow again.
+begin put-off
+expect "it shows the new version" within 30 says "$FOUND"
+press button Later
+end
+before=$(lists)
+defaults delete "$ID" SULastCheckTime
+start
+expect "it looks once more" within 30 asked_since "$before"
+sleep 5
+expect "and says nothing of what was put off" is_silent "$FOUND"
+press menu "Zoek naar nieuwe versie…"
+expect "but whoever looks for it is told" within 20 says "$FOUND"
+press button Later
+end
+defaults delete "$ID" SULastCheckTime
+defaults write "$ID" UpdateLater -dict 1001 -date "$(date -v-8d "+%Y-%m-%d %H:%M:%S %z")"
+start
+expect "after a week it comes by itself" within 30 says "$FOUND"
+end
 
 # As its user has it who opened it in Downloads, and answered macOS that it may: macOS runs it from a place of its own,
 # where nothing can be changed.
