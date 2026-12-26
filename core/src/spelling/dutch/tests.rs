@@ -30,7 +30,7 @@ fn right_and_wrong() {
     assert_eq!(words.language(), Language::Dutch);
     let all = "Fietsenmakers financi\u{eb}le zee-eend auto-ongeluk zo\u{2019}n \u{2019}s-Gravenhage \u{2019}t \
         Amsterdam AMSTERDAM Nederlandse IJsselmeer ijs IJs IJS DNA PvdA CO\u{2082}-uitstoot vicieuze ad hoc \
-        5 5e 20ste veiligheids- en gezondheidsregels";
+        5 5e 20ste veiligheids- en gezondheidsregels \u{2019}s avonds 's nachts \u{2019}t";
     assert_eq!(wrong_ones(all, &words), [""; 0]);
     // A name has its capital, and the digraph two.
     let none = "amsterdam nederlandse dna Ijsselmeer Ijs fietsemakers financiele zeeeend autoongeluk 20steen \
@@ -119,6 +119,17 @@ fn guesses() {
         ("Fitesen", "Fietsen"),
         ("FITESEN", "FIETSEN"),
         ("onmidelijk", "onmiddellijk"),
+        // One word, for the apostrophe is between letters; loose, 's and 't are right.
+        ("s\u{2019}avonds", "'s avonds"),
+        ("s'morgens", "'s morgens"),
+        ("s\u{2019}middags", "'s middags"),
+        ("s'nachts", "'s nachts"),
+        ("snachts", "'s nachts"),
+        ("S\u{2019}avonds", "'s Avonds"),
+        ("S'AVONDS", "'S AVONDS"),
+        ("t\u{2019}is", "'t is"),
+        ("T\u{2019}was", "'t Was"),
+        ("t'huis", "'t huis"),
         ("qqqqq", ""),
     ] {
         assert_eq!(first(slip), want, "{slip}: {:?}", spelling::guesses(slip, &words));

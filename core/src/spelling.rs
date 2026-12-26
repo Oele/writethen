@@ -300,6 +300,11 @@ pub fn guesses(word: &str, words: &Words) -> Vec<String> {
             _ if all => guess.to_uppercase(),
             _ if written != *guess => written,
             Language::Dutch if first && guess.starts_with("ij") => guess.replacen("ij", "IJ", 1),
+            // "'s Avonds": the apostrophe's word has none.
+            Language::Dutch if first && guess.starts_with('\'') => match guess.split_once(' ') {
+                Some((loose, word)) => format!("{loose} {}", capitalized(word)),
+                None => written,
+            },
             _ if first => capitalized(guess),
             _ => written,
         };

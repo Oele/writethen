@@ -125,7 +125,38 @@ fn seams<'a>(words: &'a Words, word: &'a str) -> impl Iterator<Item = usize> {
     })
 }
 
-/// The guesses for a word in lower case, the likeliest first: two letters swapped, then what sounds alike,
+/// What stands behind a loose 's, short for "des": "'s avonds".
+const GENITIVES: [&str; 14] = [
+    "avonds",
+    "dinsdags",
+    "donderdags",
+    "maandags",
+    "middags",
+    "morgens",
+    "nachts",
+    "ochtends",
+    "vrijdags",
+    "winters",
+    "woensdags",
+    "zaterdags",
+    "zomers",
+    "zondags",
+];
+
+/// "'s avonds" and "'t boek" for "s'avonds" and "t'boek", with the apostrophe behind the letter that it stands
+/// before, and for "savonds"; lower case.
+fn loose(words: &Words, word: &str) -> Option<String> {
+    let (letter, rest) = word.split_at_checked(1)?;
+    let bare = rest.strip_prefix('\'');
+    let is_right = match letter {
+        "s" => GENITIVES.contains(&bare.unwrap_or(rest)),
+        "t" => bare.is_some_and(|rest| words.entry(rest).is_some_and(|e| !e.has(mark::PART | mark::SLIP))),
+        _ => false,
+    };
+    is_right.then(|| format!("'{letter} {}", bare.unwrap_or(rest)))
+}
+
+/// The guesses for a word in lower case, the likeliest first: an apostrophe on the wrong side of an s or a t, two letters swapped, then what sounds alike,
 /// then the other changes of one letter, in the order they have in English. If none of that is a word, two
 /// things that sound alike. Compounds that are not in the list stand behind the words that are, for a short
 /// part fits nearly anywhere ("burgermeesterm"), and names behind both, but a longer word that only lacks its
@@ -167,7 +198,7 @@ pub(super) fn guesses(letters: &str, words: &Words) -> Vec<String> {
     }
     found.append(&mut compounds);
     found.append(&mut names);
-    found
+    loose(words, letters).into_iter().chain(found).collect()
 }
 
 /// A word with one thing in it written as another that sounds alike: one of the pairs, a letter doubled
