@@ -19,6 +19,7 @@ mod styles;
 mod tables;
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -43,7 +44,7 @@ use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
 use tables::Table;
 
-use crate::of_word::{self as field, Label as OfLabel, Link, OfWord, WordFile};
+use crate::of_word::{self as field, Label as OfLabel, Link, OfTab, OfWord, WordFile};
 
 /// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
 const DEEPEST: usize = 24;
@@ -938,7 +939,8 @@ impl<'p> Walker<'p> {
                 let around = Box::new(std::mem::take(&mut self.drawing));
                 return Some(End::Drawing(self.drawn, around));
             }
-            "tab" | "ptab" => self.put('\t'),
+            "tab" => self.put('\t'),
+            "ptab" => self.put_tab(&e),
             "noBreakHyphen" => self.put('\u{2011}'),
             "softHyphen" => self.put(special::SOFT_HYPHEN),
             "cr" => self.line(),
@@ -1311,6 +1313,25 @@ impl<'p> Walker<'p> {
             // The field stands where its last result did, and looks the same.
             _ => r.put(c),
         }
+    }
+
+    /// A tab that says itself where it goes to. Here it goes to the next stop, as any.
+    fn put_tab(&mut self, e: &Element) {
+        let mut says = String::new();
+        for (name, known) in [
+            ("relativeTo", &["margin", "indent"][..]),
+            ("alignment", &["left", "center", "right"]),
+            ("leader", &["none", "dot", "hyphen", "underscore", "middleDot"]),
+        ] {
+            let word = e.get(name).and_then(|word| known.iter().find(|known| **known == word));
+            write!(says, " w:{name}=\"{}\"", word.unwrap_or(&known[0])).unwrap();
+        }
+        let around = self.names.r.of_word.clone();
+        let tab = Some(OfTab { says, stops: Vec::new() });
+        self.names.r.of_word =
+            Some(Arc::new(OfWord { tab, ..around.as_deref().cloned().unwrap_or_default() }));
+        self.put('\t');
+        self.names.r.of_word = around;
     }
 
     /// The sign of a note.

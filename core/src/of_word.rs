@@ -10,7 +10,7 @@ pub(crate) mod table;
 use std::sync::Arc;
 
 use crate::docx_read::lists::Lists;
-use crate::format::CharFormat;
+use crate::format::{CharFormat, Tab};
 use crate::units::Twips;
 
 pub use table::OfCell;
@@ -23,6 +23,16 @@ pub struct OfWord {
     pub(crate) label: Option<Label>,
     /// What a picture shows, for those who cannot see it.
     pub(crate) description: Option<String>,
+    pub(crate) tab: Option<OfTab>,
+}
+
+/// A tab that goes to the middle or the end of the line, wherever the tab stops are.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct OfTab {
+    /// The attributes of its `w:ptab`.
+    pub(crate) says: String,
+    /// The tab stops here, of which it goes to one: with others it is a tab like any.
+    pub(crate) stops: Vec<Tab>,
 }
 
 /// Where a link goes.
@@ -128,10 +138,8 @@ impl OfWord {
     pub(crate) fn link_only(of: Option<&Arc<OfWord>>) -> Option<Arc<OfWord>> {
         let of = of?;
         let link = of.link.clone()?;
-        if of.field.is_none() && of.label.is_none() && of.description.is_none() {
-            return Some(Arc::clone(of));
-        }
-        Some(Arc::new(OfWord { link: Some(link), ..OfWord::default() }))
+        let only = OfWord { link: Some(link), ..OfWord::default() };
+        Some(if **of == only { Arc::clone(of) } else { Arc::new(only) })
     }
 
     pub(crate) fn is_same_link(one: Option<&Arc<OfWord>>, other: Option<&Arc<OfWord>>) -> bool {

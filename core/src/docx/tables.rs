@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
-use super::{Edges, Writer};
+use super::Writer;
 use crate::document::{Cell, Table};
 use crate::format::{Alignment, Rgb};
 use crate::of_word::table::{OfCell, OfLine, OfPlace};
@@ -243,7 +243,7 @@ impl Writer<'_> {
                 if is_within {
                     out.push_str("<w:p/>");
                 } else {
-                    let place = (crate::table::text_width(cell), Edges::in_cell(self.doc, cell));
+                    let place = (crate::table::text_width(cell), self.origin.in_cell(self.doc, cell));
                     for p in &cell.story.paragraphs {
                         let keeps = super::keeps(p, false, std::mem::take(&mut new_page), false);
                         self.paragraph(p, p.format.room, style::TABLE, Some(place), keeps, "");

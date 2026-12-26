@@ -197,12 +197,12 @@ impl<'a> Edges<'a> {
         Edges { every: every.filter(|_| all), ..edges }
     }
 
-    /// Those in a cell.
-    fn in_cell(doc: &'a Document, cell: &Cell) -> Edges<'a> {
+    /// Those in a cell of a story with these.
+    fn in_cell(self, doc: &'a Document, cell: &Cell) -> Edges<'a> {
         let Some(of_word) = &cell.of_word else { return IN_CELL };
         let [_, _, _, room] = of_word.table.room;
         let room = (room - OWN_ROOM[2]).clamp(0, 2000);
-        let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (room, every));
+        let every = self.every.map(|(_, every)| (room, every));
         Edges { left: quarter(room), right: quarter(room), exact: [room; 2], places: places(doc), every }
     }
 
@@ -822,7 +822,9 @@ impl Writer<'_> {
             let props = [&props, sign.as_ref().unwrap_or(&props)];
             let description = run.of_word.as_ref().and_then(|of| of.description.as_deref());
             let graphic = run.graphic.as_deref().map(|graphic| (graphic, description));
-            self.run(text, &run.format, props.map(String::as_str), graphic, own);
+            let tab = run.of_word.as_ref().and_then(|of| of.tab.as_ref());
+            let tab = tab.filter(|tab| tab.stops == p.format.tabs).map(|tab| tab.says.as_str());
+            self.run(text, &run.format, props.map(String::as_str), graphic, [own, tab]);
         }
         links::Within::default().go_on(before, &mut self.part.relations, &mut self.part.text);
         self.part.text.push_str("</w:p>");
@@ -844,14 +846,15 @@ impl Writer<'_> {
     }
 
     /// Writes text in one format, or a picture with its description. The properties are those of text and of the signs
-    /// of notes; `instruction` is that of the field, if it is one and has its own.
+    /// of notes. What the file that the document came from says of it is the instruction of a field, and where a tab
+    /// goes to.
     fn run(
         &mut self,
         text: &str,
         format: &CharFormat,
         props: [&str; 2],
         graphic: Option<(&Graphic, Option<&str>)>,
-        instruction: Option<&str>,
+        [instruction, tab]: [Option<&str>; 2],
     ) {
         let [props, of_sign] = props.map(|props| match props {
             "" => String::new(),
@@ -893,7 +896,7 @@ impl Writer<'_> {
                 continue;
             }
             let sign = match c {
-                '\t' => "<w:tab/>".to_owned(),
+                '\t' => tab.map_or("<w:tab/>".to_owned(), |says| format!("<w:ptab{says}/>")),
                 special::SOFT_HYPHEN => "<w:softHyphen/>".to_owned(),
                 '\u{2011}' => "<w:noBreakHyphen/>".to_owned(),
                 special::FOOTNOTE_NUMBER => "<w:footnoteRef/>".to_owned(),

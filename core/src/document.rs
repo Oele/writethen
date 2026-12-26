@@ -344,7 +344,12 @@ impl Paragraph {
         format: ParaFormat,
     ) -> Paragraph {
         let mut p = Paragraph::new("", mark.clone(), format);
-        for (text, format, graphic, of_word) in pieces {
+        for (text, format, graphic, mut of_word) in pieces {
+            if let Some(of_word) = of_word.as_mut().filter(|of_word| of_word.tab.is_some())
+                && let Some(tab) = &mut Arc::make_mut(of_word).tab
+            {
+                tab.stops.clone_from(&p.format.tabs);
+            }
             p.runs.push(Run { graphic, of_word, ..Run::text(text.len(), format) });
             Arc::make_mut(&mut p.text).push_str(&text);
         }

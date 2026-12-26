@@ -4,6 +4,7 @@
 use super::*;
 use crate::document::{Break, Document, Paper, Position, Run};
 use crate::docx_read::{Loss, Losses};
+use crate::format::Tab;
 use crate::session::Session;
 
 /// The parts of a file by their names.
@@ -890,6 +891,43 @@ fn words_own_tab_stops() {
     doc.body.paragraphs[0].format.tabs.clear();
     let parts = saved(&doc);
     assert!(parts.part("word/settings.xml").contains("<w:defaultTabStop w:val=\"31680\"/>"));
+    // What was Word's own before is each paragraph's own then, also in a cell.
+    let tabbed = "<w:p><w:r><w:t>a</w:t><w:tab/><w:t>b</w:t></w:r></w:p>";
+    let cell = "<w:tbl><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr><w:tc>".to_owned() + tabbed;
+    let mut doc = opened(&(cell + "</w:tc></w:tr></w:tbl>" + tabbed), &settings).document;
+    assert!(!saved(&doc).part("word/document.xml").contains("<w:tabs>"));
+    doc.body.paragraphs[0].format.tabs.clear();
+    assert!(saved(&doc).part("word/document.xml").contains("<w:tabs>"));
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let rulers = |doc: &Document| {
+        let p = &doc.body.paragraphs[0];
+        let table = p.table_before.as_ref().unwrap();
+        [&table.cells[0].story.paragraphs[0], p].map(|p| p.format.tabs.clone())
+    };
+    assert_eq!(rulers(&doc), rulers(&back));
+}
+
+/// A tab that says itself where it goes to does so again, as long as the tab stops are what they were.
+#[test]
+fn a_tab_to_the_end_of_the_line() {
+    let end = "<w:ptab w:relativeTo=\"margin\" w:alignment=\"right\" w:leader=\"none\"/>";
+    let body = format!("<w:p><w:r><w:t>a</w:t></w:r><w:r>{end}</w:r><w:r><w:t>b</w:t></w:r></w:p>");
+    let opened = opened(&body, &[]);
+    assert!(opened.lost.is_empty());
+    assert_eq!(opened.document.body.paragraphs[0].text(), "a\tb");
+    let of = |doc: &Document| saved(doc).part("word/document.xml").to_owned();
+    let doc = edited(opened.document, |s| {
+        s.caret(Position::new(0, 1));
+        s.type_text("\tc");
+    });
+    // One that somebody typed beside it is a tab like any.
+    let kept = format!("<w:tab/><w:t xml:space=\"preserve\">c</w:t>{end}<w:t xml:space=\"preserve\">b</w:t>");
+    let bare = |text: &str| text.replace("</w:r><w:r>", "");
+    assert!(bare(&of(&doc)).contains(&kept), "{}", of(&doc));
+    let mut doc = doc;
+    let stop = Tab { position: Twips::points(100), kind: crate::format::TabKind::Left };
+    doc.body.paragraphs[0].format.tabs = vec![stop];
+    assert!(!of(&doc).contains("w:ptab"));
 }
 
 /// What is asked about: what a file has that does not come back, each kind once.

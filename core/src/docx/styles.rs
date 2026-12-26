@@ -493,7 +493,7 @@ impl<'a> Styles<'a> {
                     doc,
                     &cell.story.paragraphs,
                     style::TABLE,
-                    Edges::in_cell(doc, cell),
+                    origin.in_cell(doc, cell),
                     common,
                 );
             }

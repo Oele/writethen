@@ -396,6 +396,7 @@ impl Scan {
             | "r"
             | "t"
             | "tab"
+            | "ptab"
             | "br"
             | "cr"
             | "tr"
