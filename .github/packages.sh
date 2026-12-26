@@ -6,7 +6,9 @@ set -euo pipefail
 root=()
 [ "$(id -u)" = 0 ] || root=(sudo)
 fetch() {
-  for _ in 1 2 3 4; do
+  for try in 1 2 3 4 5 6; do
+    # On GitHub's runners the first of these is a mirror nearby. When that is the slow one, Ubuntu's own does it.
+    if [ "$try" = 3 ] && [ -f /etc/apt/apt-mirrors.txt ]; then "${root[@]}" sed -i /azure/d /etc/apt/apt-mirrors.txt; fi
     if "${root[@]}" timeout -k 10 150 apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 "$@"; then
       return
     fi
