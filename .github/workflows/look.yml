@@ -1,0 +1,24 @@
+# A look at the published application on Windows, as somebody new sees it. Never publishes, has no secrets, and never
+# comes to main: this branch goes again.
+name: look
+on:
+  push:
+    branches: ["look/win**"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ${{ endsWith(github.ref_name, '-arm') && 'windows-11-arm' || 'windows-latest' }}
+    continue-on-error: true
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm install --prefix loop --no-audit --no-fund @actions/artifact@5.0.3
+        shell: bash
+      - run: ./hand.ps1
+        shell: powershell
+      - uses: ./loop
+        with:
+          steps: ${{ github.ref_name }}-steps
