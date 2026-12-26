@@ -239,7 +239,7 @@ The commands for styles are under Styles.
 |---|---|---|---|---|---|
 | Print… | yes | yes | yes | yes | |
 | Print in the printer's full sharpness | yes | yes | yes | yes | Linux and web: but for a page with a picture that inverts what is under it, as some old QuickDraw pictures do. That one goes to the printer as a picture of 288 dots to the inch. |
-| Odd or even pages only, and reverse order | yes | yes | yes | part | Windows: on a tab of WriteThen's own in the dialog. Web: as far as the browser's dialog has them. |
+| Odd or even pages only, and reverse order | yes | yes | yes | part | Windows: on a tab of WriteThen's own in the dialog. The new print window of Windows 11 does not show that; there *Custom range* takes pages such as 1,3,5, and nothing reverses them. Web: as far as the browser's dialog has them. |
 | Page Setup: paper, landscape, reduce or enlarge | yes | yes | yes | yes | A new document has the paper of the region: A4, or US Letter in North America and where else it is used. |
 | Page Setup: number of columns | yes | yes | yes | yes | |
 | Page Setup: starting page number | yes | yes | yes | yes | |
