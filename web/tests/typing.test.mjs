@@ -347,7 +347,9 @@ pageTest("Insert Date/Time…: the forms of a letter, the last one first, and a 
   await tab.shows("");
   await tab.reload();
   await tab.menu("Format", "Insert Date/Time…");
-  assert.deepEqual(await forms(), [all[2], ...all.filter((_, n) => n !== 2)], "the last choice comes first");
+  // A minute may have gone by.
+  const still = (texts) => texts.map((text) => text.replace(/\d+:\d\d/, "0:00"));
+  assert.deepEqual(still(await forms()), still([all[2], ...all.filter((_, n) => n !== 2)]), "the last choice comes first");
   assert.equal(await checked(), all[2]);
   await tab.dialog.getByText(all[4], { exact: true }).click();
   await tab.answer("OK");
