@@ -43,6 +43,8 @@ pub struct App {
     pub visited: RefCell<Option<String>>,
     /// The language that the guide was opened in.
     guide_in: Cell<&'static str>,
+    /// The window that Quit is asking about its changes.
+    quits: RefCell<Option<Rc<Window>>>,
 }
 
 /// The document's file, and how it was when it was read or written here.
@@ -118,6 +120,7 @@ impl App {
             trial,
             visited: RefCell::default(),
             guide_in: Cell::default(),
+            quits: RefCell::default(),
         });
         Program::connect(&app);
         app
@@ -188,6 +191,36 @@ impl App {
         let file = self.files.borrow_mut().add(path);
         self.show(Some(file));
         Ok(())
+    }
+
+    /// Quit: one window after the other asks about its changes, the `first` one before the rest, and only then do all
+    /// close. With one Cancel all stay.
+    pub fn quit(self: &Rc<Self>, first: Option<&Window>) {
+        if let Some(asking) = &*self.quits.borrow() {
+            return asking.present();
+        }
+        let mut windows = self.windows();
+        windows.sort_by_key(|window| !first.is_some_and(|first| std::ptr::eq(&**window, first)));
+        let Some(window) = windows.first().cloned() else { return };
+        self.quits.replace(Some(window));
+        let app = self.clone();
+        system::spawn(async move {
+            for window in windows {
+                app.quits.replace(Some(window.clone()));
+                if !window.may_close().await {
+                    app.quits.take();
+                    return;
+                }
+            }
+            app.quits.take();
+            app.windows().iter().for_each(|window| window.closes(true));
+        });
+    }
+
+    /// Whether Quit still asks.
+    #[cfg_attr(not(windows), expect(dead_code))]
+    pub fn quits(&self) -> bool {
+        self.quits.borrow().is_some()
     }
 
     /// The window whose document this file is.
@@ -331,15 +364,36 @@ impl Window {
         }
     }
 
+    /// Whether the page lets it go before Quit closes any, after its question. One that does not answer has its own
+    /// question, when it closes.
+    async fn may_close(&self) -> bool {
+        if self.gone.get() {
+            return true;
+        }
+        if self.changed.get() || self.print_dialog.get() {
+            self.present();
+        }
+        if self.print_dialog.get() {
+            return false;
+        }
+        let answers = system::within(PATIENCE, self.run("!!globalThis.writethenHost?.onquit")).await;
+        answers != Some(Ok(json!(true))) || self.run("writethenHost.onquit()").await != Ok(json!(false))
+    }
+
     /// Lets the page ask what is to be done with changes; it answers with `Ask::Close`.
     pub fn ask_to_close(self: &Rc<Self>) {
+        self.closes(false);
+    }
+
+    /// The same, or for Quit without the question if that was answered.
+    fn closes(self: &Rc<Self>, quits: bool) {
         if self.print_dialog.get() {
             return self.present();
         }
         let window = self.clone();
         system::spawn(async move {
             // Until the page is ready there is nothing in it to lose.
-            let script = "writethenHost.onclose ? (writethenHost.onclose(), true) : false";
+            let script = &format!("writethenHost.onclose ? (writethenHost.onclose({quits}), true) : false");
             let mut answer = None;
             if !window.asked.get() {
                 answer = system::within(SOON, window.run(script)).await;
@@ -676,7 +730,7 @@ impl Window {
                 Answer::Nothing
             }
             Ask::Quit => {
-                app.windows().iter().for_each(Window::ask_to_close);
+                app.quit(Some(&self));
                 Answer::Nothing
             }
         }

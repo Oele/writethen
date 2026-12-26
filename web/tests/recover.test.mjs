@@ -143,6 +143,37 @@ pageTest("in a program Close and Quit still answer when the core has stopped", a
   await becomes("Quit", times("quit"), 1);
 });
 
+pageTest("in a program Quit asks in each window before any closes", async (tab) => {
+  const asked = await asProgram(tab);
+  const closes = () => asked.filter((one) => one === "close").length;
+  /** Quit's question, the button for an answer, and whether the window may close. */
+  const quits = async (button) => {
+    const answer = tab.page.evaluate(() => window.writethenHost.onquit());
+    if (button) await tab.answer(button);
+    return answer;
+  };
+  const close = () => tab.page.evaluate(() => window.writethenHost.onclose(true));
+  assert.equal(await quits(), true, "nothing to save, no question");
+  await tab.type("Dear Di");
+  assert.equal(await quits("Cancel"), false);
+  assert.equal(await quits("Don’t Save"), true);
+  await tab.shows("Dear Di");
+  assert.deepEqual([closes(), await changed(tab)], [0, 1], "it waits for the other windows");
+  // Something was done since: that is asked about again.
+  await tab.type("!");
+  await close();
+  await tab.answer("Cancel");
+  await tab.shows("Dear Di!");
+  assert.equal(closes(), 0);
+  assert.equal(await quits("Don’t Save"), true);
+  await close();
+  await becomes("closed without another question", closes, 1);
+  // Its own Close asks, whatever was said to Quit.
+  await tab.press("⌘w");
+  await tab.answer("Don’t Save");
+  await becomes("closed", closes, 2);
+});
+
 pageTest("the core stops before there is a copy", async (tab) => {
   await fault(tab);
   await tab.page.setViewportSize({ width: 700, height: 500 }); // It is asked for nothing then.

@@ -134,8 +134,10 @@ export const host = start ? {
   quit: () => ask({ ask: "quit" }),
   /** Whether this window is the one to ask which look the user wants. */
   asksLook: () => told({ ask: "asks-look" }),
-  /** `ask` is called when the window is to close; it calls `close` if it may. */
-  onclose: (ask) => (start.onclose = () => void ask()),
+  /** `ask` is called when the window is to close; it calls `close` if it may. With `quits` every window was asked. */
+  onclose: (ask) => (start.onclose = (quits) => void ask(quits)),
+  /** `ask` is called before that for Quit, in one window after the other: whether this one may close. */
+  onquit: (ask) => (start.onquit = ask),
   /** `heard` gets the name of what another window has kept. */
   onkept: (heard) => (start.onkept = (name, text) => {
     start.kept[name] = text;

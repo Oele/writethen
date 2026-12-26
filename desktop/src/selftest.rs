@@ -38,6 +38,7 @@ pub async fn pause(milliseconds: u64) {
 /// Text in the window, a line to each paragraph.
 pub const TEXT: &str = "writethen.session.text('export', 0)";
 const SAVE: &str = "Do you want to save the changes to “letter.wn”?";
+const UNTITLED: &str = "Do you want to save the changes to “Untitled”?";
 /// What a page of the guide is called.
 const HEADING: &str = "document.querySelector('h1')?.textContent";
 pub const ASKS: &str = "document.querySelector('#dialog[open] p')?.textContent ?? null";
@@ -537,7 +538,7 @@ impl Test {
         self.on_clipboard("undone, there is nothing", None).await;
         self.menu(&second, "Classic", "Modern").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.answer(&second, UNTITLED, "Don’t Save").await;
         self.windows(1).await;
         // Quit closes a window that has a dialog open, and the dialog goes with it.
         self.press(&["ctrl+n"]).await;
@@ -951,7 +952,7 @@ impl Test {
         self.paragraph_space(&second).await;
         self.ruler_and_table(&second).await;
         self.press(&["ctrl+w"]).await;
-        let question = "Do you want to save the changes to “Untitled”?";
+        let question = UNTITLED;
         self.answer(&second, question, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
@@ -1521,7 +1522,7 @@ impl Test {
         self.windows(2).await;
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.answer(&second, UNTITLED, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
     }
@@ -1658,7 +1659,7 @@ impl Test {
         self.page(&second, "as it was", &chooses(""), json!("")).await;
         self.page(window, "there too", language, json!("")).await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&second, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.answer(&second, UNTITLED, "Don’t Save").await;
         self.windows(1).await;
         self.front(window).await;
     }
@@ -1718,7 +1719,7 @@ impl Test {
         .await;
         self.picture("letters").await;
         self.press(&["ctrl+w"]).await;
-        self.answer(&letters, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.answer(&letters, UNTITLED, "Don’t Save").await;
         self.windows(1).await;
     }
 
@@ -1831,6 +1832,34 @@ impl Test {
         }
     }
 
+    /// With several windows Quit asks one after the other, and Cancel leaves all as they are, also those with nothing
+    /// to save.
+    async fn quitting(&self, window: &Window) {
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.write("Not saved.").await;
+        self.press(&["ctrl+n"]).await;
+        self.newest(3).await;
+        self.press(&["ctrl+q"]).await;
+        self.page(window, "Quit asks in one window", ASKS, json!(SAVE)).await;
+        self.page(&second, "and not in the next at once", ASKS, Value::Null).await;
+        self.answer(window, SAVE, "Don’t Save").await;
+        self.page(&second, "then in the next", ASKS, json!(UNTITLED)).await;
+        self.windows(3).await;
+        self.picture("quitting").await;
+        self.answer(&second, UNTITLED, "Cancel").await;
+        pause(500).await;
+        self.windows(3).await;
+        self.page(
+            window,
+            "Cancel leaves all as they are",
+            "[writethen.session.call('changed'), document.querySelector('#dialog').open]",
+            json!([1, false]),
+        )
+        .await;
+        self.expect(!copies(&self.folder.join("kept")).is_empty(), "and what was not saved is still kept");
+    }
+
     pub async fn closing(&self, window: Rc<Window>) {
         self.front(&window).await;
         self.write("Changed.").await;
@@ -1842,8 +1871,18 @@ impl Test {
         self.answer(&window, SAVE, "Cancel").await;
         self.windows(1).await;
         self.page(&window, "faults in the page", "globalThis.faults", json!([])).await;
+        self.quitting(&window).await;
+        // The window in front asks first.
+        self.front(&window).await;
         self.press(&["ctrl+q"]).await;
-        self.page(&window, "Quit asks", ASKS, json!(SAVE)).await;
+        self.answer(&window, SAVE, "Don’t Save").await;
+        // What is done after the answer is asked about again.
+        let done = window.run("writethen.act((s) => s.say('type', '!'))").await;
+        self.expect(done.is_ok(), "the first window goes on while the second asks");
+        let second = &self.windows(3).await[1];
+        self.answer(second, UNTITLED, "Don’t Save").await;
+        self.windows(1).await;
+        self.page(&window, "Quit asks again", ASKS, json!(SAVE)).await;
         let before = fs::read(self.folder.join("letter.wn")).unwrap();
         self.button(&window, "Save").await;
         self.windows(0).await;

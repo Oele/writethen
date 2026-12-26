@@ -33,6 +33,7 @@ const [desk, space, canvas, keys, palette, wayBack] = ["desk", "space", "view", 
 let blink;
 let recovery; // what keeps a copy of the document, once the page is there
 let over = false; // whether the core has stopped
+let givenUp = false; // the question about changes was answered for Quit, and nothing was done since
 let ending; // what is said then
 const Session = await loadCore("writethen_web.wasm", stopped);
 readWords(Session, MAC);
@@ -63,6 +64,7 @@ still.addEventListener("change", () => refresh());
 function refresh() {
   // A core that has stopped has nothing to show any more, also where the window becomes another size meanwhile.
   if (over) return;
+  givenUp = false;
   setClock(session);
   view = pages.show();
   // It takes its room from the pages.
@@ -1260,17 +1262,27 @@ buildPanels(["find", "spelling", "merge"].map($), ["styles", "clipboard"].map($)
 });
 
 let closing = false;
-/** The window closes, after the question about what was changed. */
-async function close() {
+/** The window closes, after the question about what was changed; `quits` if that may have been answered. */
+async function close(quits) {
   if (over) return host.stopped();
   closing = true;
   dismiss();
-  if (!(await leave())) return (closing = false);
+  if (!(quits === true && givenUp) && !(await leave())) return (closing = false);
   recovery.forget();
   host.close();
 }
+/** Before any window closes for Quit: whether this one may. The document stays as it is, for another may say no. */
+async function mayClose() {
+  if (over || !changed()) return true;
+  closing = true;
+  dismiss();
+  givenUp = await leave();
+  closing = false;
+  return givenUp;
+}
 if (host) {
   host.onclose(close);
+  host.onquit(mayClose);
   host.onkept(() => {
     readPreferences();
     inLanguage();
