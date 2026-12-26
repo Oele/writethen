@@ -269,3 +269,97 @@ pageTest("a high window has the first page under the grey, whichever appearance 
     await becomes(look, async () => (await grey(tab))[0], above);
   }
 }, { width: 1200, height: 1100 });
+
+/** Where the desk is scrolled to, and the insertion point's or the selection's last line on it, in dots. */
+const deskIs = (tab) => tab.page.evaluate(() => {
+  const { scrollTop: top, clientHeight: high, scrollHeight: all } = document.getElementById("desk");
+  const { view: { caret, highlight }, pages: { zoom, start } } = window.writethen;
+  const { y, height } = caret ?? highlight.at(-1);
+  const [from, to] = [y, y + height].map((y) => (y - start) * zoom);
+  return { top, bottom: top + high, high, from, to, zoom, grey: -start * zoom, most: all - high };
+});
+
+/** Presses a key, or types a letter: nothing moves while the line is whole in the window, and else no more than shows it
+    with a little room, or takes the grey above away. Where a page goes the window goes to the new end. */
+async function calmly(tab, key) {
+  const was = await deskIs(tab);
+  await (key.length === 1 && key !== " " ? tab.type(key) : tab.press(key));
+  const now = await deskIs(tab);
+  const told = `${key}: ${JSON.stringify([was, now])}`;
+  const room = 8 * now.zoom + 1;
+  if (was.top > now.most) assert.ok(now.most - now.top <= 1 || now.from >= now.top, told);
+  else if (now.from >= was.top && now.to <= was.bottom) assert.equal(now.top, was.top, told);
+  else if (now.to > was.bottom) {
+    assert.ok(now.to <= now.bottom + 1 && now.top <= Math.max(now.to + room - now.high, now.grey + now.zoom + 1), told);
+  } else assert.ok(now.from >= now.top - 1 && now.top >= Math.min(now.from - room, was.top), told);
+  return now.top - was.top;
+}
+
+pageTest("in Modern the text goes up only when one types on below the window", async (tab) => {
+  for (const [high, size, count] of [[633, "100%", 40], [633, "200%", 25], [330, "100%", 30], [330, "50%", 40], [330, "150%", 20]]) {
+    const at = `at ${size} in a window of ${high}`;
+    await tab.page.setViewportSize({ width: 1366, height: high });
+    await tab.press("⌘a", "Backspace");
+    await tab.sizes(size);
+    await tab.press("⌘a", "Backspace");
+    const moves = [];
+    for (let k = 0; k < count; k++) moves.push(await calmly(tab, "Enter") + await calmly(tab, "a"));
+    // From the first that moves it each line does so by its own height, once the grey is gone; but at a page's end the
+    // next line is on the next page.
+    const first = moves.findIndex((by) => by > 0);
+    const line = await deskIs(tab);
+    assert.ok(first > 0 && first < count - 5, `${at}: ${moves}`);
+    const others = moves.slice(first + 4).filter((by) => Math.abs(by - (line.to - line.from)) > 1.01);
+    assert.ok(others.length <= 1 && others.every((by) => by > 100 * line.zoom), `${at}: ${moves}`);
+    // In the window one goes to and fro without moving it, and out of it by as little.
+    for (const key of ["Backspace", "b", "⌘z", "⇧⌘z", "ArrowLeft", "ArrowRight", "⌘b"]) assert.equal(await calmly(tab, key), 0, `${at}: ${key}`);
+    for (let k = 0; k < count; k++) await calmly(tab, "ArrowUp");
+    for (let k = 0; k < count; k++) await calmly(tab, "ArrowDown");
+    for (let k = 0; k < 6; k++) await calmly(tab, "Backspace");
+  }
+}, { width: 1366, height: 633 });
+
+pageTest("in Modern pasting, undoing and typing after scrolling away move no further than they must", async (tab) => {
+  await tab.fill(Array.from({ length: 150 }, (_, k) => `Line ${k + 1}`).join("\n"));
+  await tab.press("⌘a", "⌘c");
+  await tab.press("⌘End");
+  const end = await deskIs(tab);
+  // The pasted text's end comes in from below.
+  await calmly(tab, "⌘v");
+  assert.ok((await deskIs(tab)).top > end.top + 1000);
+  await tab.press("⌘z");
+  await becomes("back where it was", async () => (await deskIs(tab)).top, end.top);
+  // From out of sight the line comes a quarter of the window down.
+  for (let k = 0; k < 60; k++) await calmly(tab, "ArrowUp");
+  await tab.scrollTo(300);
+  await becomes("scrolled away", async () => Math.abs((await tab.scrolled()) - 300) <= 1, true);
+  await tab.type("x");
+  const back = await deskIs(tab);
+  assert.ok(back.from > back.top && back.to < back.top + back.high / 3, `typing after that: ${JSON.stringify(back)}`);
+  // What is found in the window moves nothing, what is not comes a quarter down.
+  const find = async (text) => {
+    await tab.press("⌘f");
+    await tab.page.locator("#find input").first().fill(text);
+    await tab.press("Enter");
+  };
+  await tab.press("⌘Home");
+  await becomes("the first line", async () => { const { top, from } = await deskIs(tab); return from - top; }, 8);
+  const { top } = await deskIs(tab);
+  const place = async (text) => tab.page.evaluate((text) => {
+    const { view, pages } = window.writethen;
+    const line = view.lines.find((l) => l.pieces.map((p) => p.text).join("") === text);
+    return line && (line.top - pages.top) * pages.zoom / document.getElementById("desk").clientHeight;
+  }, text);
+  await find("Line 12");
+  await becomes("found", () => tab.selected(), "Line 12");
+  assert.equal((await deskIs(tab)).top, top, "in sight");
+  await tab.press("Enter");
+  await becomes("the next", async () => (await tab.selected()) === "Line 12", true);
+  await becomes("a quarter down", async () => { const at = await place("Line 120"); return at > 0.15 && at < 0.3; }, true);
+}, { width: 1366, height: 633 });
+
+pageTest("in Classic the text goes up from a third of the window, as WriteNow's", async (tab) => {
+  for (let k = 0; k < 18; k++) await tab.press("Enter");
+  const { top, from, high } = await deskIs(tab);
+  assert.ok(top > 0 && Math.abs((from - top) - high / 3) < 3, `${from - top} of ${high}`);
+}, { classic: true, width: 1366, height: 633 });
