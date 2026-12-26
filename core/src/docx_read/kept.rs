@@ -5,12 +5,14 @@ use super::{Package, Walker, lists};
 use crate::document::Document;
 use crate::docx::margins;
 use crate::docx::xml::{Event, Ns, Xml};
-use crate::of_word::{Properties, Settings, WordFile};
+use crate::of_word::{Page, Properties, Settings, WordFile};
 use crate::rtf_read::Reader;
 
 /// Characters of a property, and how many of them somebody can have named.
 const LONGEST: usize = 100_000;
 const MOST: usize = 2000;
+/// Each place of a paragraph is looked for among these.
+const MOST_PLACES: usize = 300;
 /// No tab stops but those that the paragraphs have, as WriteThen writes it.
 const NO_TABS: i32 = 30_000;
 
@@ -36,14 +38,28 @@ impl WordFile {
             style_ids: names(styles, number),
             language: Some(walker.names.full_language.clone()).filter(|l| !l.is_empty()),
             margins: Some((of_page, margins(document))),
+            page: Page {
+                size: page.size,
+                margins: (page.like_word || !r.ours).then_some([
+                    [page.top.unwrap_or(1440), page.bottom.unwrap_or(1440)],
+                    [page.header, page.footer],
+                ]),
+            },
             default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
             widow_control: styles.widow_control,
+            places: places(r),
             lines: lines(r),
             keeps: keeps.collect(),
             settings: settings(&walker.package.settings),
             properties: properties(walker.package),
         }
     }
+}
+
+fn places(r: &Reader) -> Vec<i32> {
+    let mut places: Vec<_> = r.places.iter().collect();
+    places.sort_by_key(|(_, often)| std::cmp::Reverse(**often));
+    places.into_iter().take(MOST_PLACES).map(|(&at, _)| at).collect()
 }
 
 fn lines(r: &Reader) -> Vec<(u8, i32)> {

@@ -8,7 +8,7 @@ use super::{
     Edges, HEAD, IN_CELL, Ruler, SPACES, Spacing, escape, own_words, paragraph_format, raise_of, tab_word,
     underline,
 };
-use crate::document::{Document, Story};
+use crate::document::{Document, Paragraph, Story};
 use crate::format::{
     CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
@@ -337,7 +337,13 @@ pub(super) struct Styles<'a> {
 }
 
 impl<'a> Styles<'a> {
-    pub(super) fn new(doc: &Document, metrics: &'a dyn Metrics, origin: Edges) -> Styles<'a> {
+    /// `edges` are how far headers and footers are from the paper's edge, if no empty lines are written for that.
+    pub(super) fn new(
+        doc: &Document,
+        metrics: &'a dyn Metrics,
+        origin: Edges,
+        edges: Option<[i32; 2]>,
+    ) -> Styles<'a> {
         let sheet = &doc.styles;
         let mut names: Vec<Option<Named>> = vec![None; usize::from(u8::MAX) + 1];
         // Names are the same whatever their capitals.
@@ -410,22 +416,27 @@ impl<'a> Styles<'a> {
             tabs,
         };
         styles.says = (0..=u8::MAX).map(|n| styles.says(n).map(|(own, base)| own.on(&base))).collect();
-        styles.rule(doc, origin);
+        styles.rule(doc, origin, edges);
         styles
     }
 
     /// Decides what the file shows of the styles' tab stops. Word in a browser gives no tab of a paragraph any width
     /// if that takes one of its style's stops away. So a style has only those that all of its paragraphs have too, and
     /// these say themselves which others they have.
-    fn rule(&mut self, doc: &Document, origin: Edges) {
+    fn rule<'d>(&mut self, doc: &'d Document, origin: Edges, edges: Option<[i32; 2]>) {
         let count = usize::from(u8::MAX) + 1;
         let mut common: Vec<Option<Vec<(i32, TabKind)>>> = vec![None; count];
         let notes = doc.footnotes.iter().map(|story| (story, style::FOOTNOTE));
-        let headers = doc.headers.iter().map(|story| (story, style::HEADER));
-        let footers = doc.footers.iter().map(|story| (story, style::FOOTER));
+        // The first is of a document without any, and has empty lines.
+        let shown = |stories: &'d [Story]| stories.iter().filter(|story| story.shows());
+        let headers = shown(&doc.headers).map(|story| (story, style::HEADER));
+        let footers = shown(&doc.footers).map(|story| (story, style::FOOTER));
         for (story, own) in [(&doc.body, style::BODY)].into_iter().chain(notes).chain(headers).chain(footers)
         {
-            self.common_tabs(doc, story, own, origin, &mut common);
+            let edges = edges.filter(|_| matches!(own, style::HEADER | style::FOOTER));
+            let without = edges.and_then(|edges| super::without_blanks(story, own == style::FOOTER, edges));
+            let paragraphs = without.unwrap_or(&story.paragraphs);
+            self.common_tabs(doc, paragraphs, own, origin, &mut common);
         }
 
         let mut own: Vec<Option<Ruler>> = vec![None; count];
@@ -471,14 +482,20 @@ impl<'a> Styles<'a> {
     fn common_tabs(
         &self,
         doc: &Document,
-        story: &Story,
+        paragraphs: &[Paragraph],
         own: u8,
         origin: Edges,
         common: &mut [Option<Vec<(i32, TabKind)>>],
     ) {
-        for p in &story.paragraphs {
+        for p in paragraphs {
             for cell in p.table_before.iter().flat_map(|table| &table.cells) {
-                self.common_tabs(doc, &cell.story, style::TABLE, Edges::in_cell(doc, cell), common);
+                self.common_tabs(
+                    doc,
+                    &cell.story.paragraphs,
+                    style::TABLE,
+                    Edges::in_cell(doc, cell),
+                    common,
+                );
             }
             let n = self.number(if p.format.style == 0 { own } else { p.format.style }, own);
             let tabs = Ruler::new(&p.format, origin).tabs;

@@ -153,10 +153,14 @@ pub struct WordFile {
     /// The margins of the page, those between columns being half of what is between two, and those that most of the
     /// text had when the file was read.
     pub(crate) margins: Option<([i32; 2], [Twips; 2])>,
+    pub(crate) page: Page,
     /// How far tab stops are apart where a paragraph has none of its own, if there are any.
     pub(crate) default_tab: Option<i32>,
     /// Whether no first or last line of a paragraph stands alone on a page.
     pub(crate) widow_control: bool,
+    /// Where tab stops are and how wide indents are, in twips, where a document has quarters of a point. The most
+    /// frequent are first.
+    pub(crate) places: Vec<i32>,
     /// Line spacing that the file has in lines, 240 to one, where a document has points: by the numbers of the styles
     /// that say it, and by 0 those of the text, the most frequent first.
     pub(crate) lines: Vec<(u8, i32)>,
@@ -165,6 +169,15 @@ pub struct WordFile {
     pub(crate) keeps: Vec<(u8, String, [bool; 3])>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
+}
+
+/// The page as the file has it, in twips, where a document has points and lines.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Page {
+    pub(crate) size: [i32; 2],
+    /// The margins at the top and at the bottom, and how far the header and the footer are from the paper's edge, which
+    /// empty lines keep them from here.
+    pub(crate) margins: Option<[[i32; 2]; 2]>,
 }
 
 /// What of the settings goes back as it is, by its place among the others: at their start, and before and behind the

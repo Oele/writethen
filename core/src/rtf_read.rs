@@ -49,13 +49,15 @@ const MOST_TABS: usize = 64;
 /// From the top of a header's or a footer's room to the text: the main text's first line starts this
 /// much below the header (P1: 80 points from the paper's top with a header of 65).
 const BELOW_BAND: i32 = 300;
+/// The least room for one in a file of another program, however small the margin is.
+const LEAST_ROOM: i32 = 400;
 /// The two fonts of signs that WriteNow's documents have, as numbers no font of a file has.
 const SYMBOL: i32 = -1;
 const DINGBATS: i32 = -2;
 /// The names LibreOffice and its relatives go by.
 const LIBRE_OFFICE: [&[u8]; 4] = [b"LibreOffice", b"OpenOffice", b"Collabora", b"NeoOffice"];
 /// The distance between the lines WriteNow puts around a header's and a footer's text (RT2 bands).
-const BLANK: Twips = Twips::points(16);
+pub(crate) const BLANK: Twips = Twips::points(16);
 
 /// A picture a shell has decoded: four bytes a pixel, row by row from the top.
 pub struct Image {
@@ -325,6 +327,8 @@ pub(crate) struct Section {
     /// From the paper's edge to the header and the footer.
     pub(crate) header: i32,
     pub(crate) footer: i32,
+    /// In a file of WriteThen: the margins and these are as in the file of Word that the document was opened from.
+    pub(crate) like_word: bool,
     pub(crate) columns: i32,
     pub(crate) gap: i32,
     pub(crate) title_page: bool,
@@ -344,6 +348,7 @@ impl Default for Section {
             bottom: None,
             header: 720,
             footer: 720,
+            like_word: false,
             columns: 1,
             // What WriteNow takes when nothing is said (RT2 page).
             gap: 360,
@@ -417,6 +422,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) lines_of_text: BTreeMap<i32, usize>,
     /// The styles that keep a paragraph with the next one, keep all of it on one page or begin a page.
     pub(crate) keeps_of_styles: BTreeMap<u8, [bool; 3]>,
+    /// Where tab stops are and how wide indents are in the file, and how often.
+    pub(crate) places: BTreeMap<i32, usize>,
     color: [Option<i32>; 3],
     pub(crate) entries: Vec<Entry<'a>>,
     /// The document's numbers of the file's styles, of characters or not, and their places in
@@ -504,6 +511,7 @@ impl<'a> Reader<'a> {
             lines_of_styles: BTreeMap::new(),
             lines_of_text: BTreeMap::new(),
             keeps_of_styles: BTreeMap::new(),
+            places: BTreeMap::new(),
             color: [None; 3],
             entries: Vec::new(),
             numbers: HashMap::new(),
@@ -952,6 +960,9 @@ impl<'a> Reader<'a> {
         let tallest = pieces.iter().map(|p| p.chars).max_by_key(|c| c.size).unwrap_or(chars);
         let mark = self.format(chars);
         let mut format = self.ruler(&para, in_cell);
+        if self.literal {
+            self.count_places(&para);
+        }
         if para.multiple && para.spacing > 0 {
             *self.lines_of_text.entry(para.spacing).or_default() += 1;
             format.line_spacing = spaced(para.spacing, &self.format(tallest), self.metrics);
@@ -1373,6 +1384,13 @@ impl<'a> Reader<'a> {
         )
     }
 
+    /// Remembers the places of a ruler, which a document has rounded.
+    fn count_places(&mut self, p: &Para) {
+        for at in p.tabs.iter().map(|t| t.at).chain([p.left, p.right, p.first]).filter(|&at| at != 0) {
+            *self.places.entry(at).or_default() += 1;
+        }
+    }
+
     fn ruler(&self, p: &Para, in_cell: bool) -> ParaFormat {
         let ((left, right), width) = self.width(in_cell);
         let farthest = if self.ours { FAR } else { width.0 };
@@ -1442,10 +1460,8 @@ impl<'a> Reader<'a> {
         let margins = [page.top, page.bottom].map(given);
         if margins != [None, None] {
             let most = paper.height.0 / 3;
-            let least = if self.ours { 0 } else { 400 };
-            let band = |margin: Option<i32>| {
-                Twips((margin.unwrap_or(1440) - BELOW_BAND).clamp(least, most) / 20 * 20)
-            };
+            let least = if self.has_own_bands() { 0 } else { LEAST_ROOM };
+            let band = |margin: Option<i32>| band_room(margin.unwrap_or(1440), least, most);
             (paper.header, paper.footer) = (band(margins[0]), band(margins[1]));
             paper.fixed_bands = true;
         }
@@ -1465,6 +1481,11 @@ impl<'a> Reader<'a> {
     }
 
     // Headers, footers and footnotes.
+
+    /// Whether the margins, headers and footers are as WriteThen has them, and not as Word.
+    fn has_own_bands(&self) -> bool {
+        self.ours && !self.first_section.unwrap_or(self.section).like_word
+    }
 
     pub(crate) fn begin_story(&mut self, ends: Ends) {
         self.state.ends = ends;
@@ -1493,8 +1514,8 @@ impl<'a> Reader<'a> {
         }
         // RT2 bands: empty lines keep the text from the paper's edge. WriteThen's own files have them.
         let from_edge = if footer { self.section.footer } else { self.section.header };
-        let count = usize::try_from(from_edge.clamp(0, 7200) / BLANK.0).unwrap_or(0);
-        if count > 0 && !empty && !self.ours {
+        let count = blanks(from_edge);
+        if count > 0 && !empty && !self.has_own_bands() {
             let blank = Paragraph::from_pieces(
                 [],
                 self.format(plain(self.default_font)),
@@ -2089,12 +2110,32 @@ impl<'a> Reader<'a> {
         let paper = &mut document.paper;
         paper.fixed_bands = given.fixed_bands && need != (given.header, given.footer);
         (paper.header, paper.footer) = need;
-        if self.ours {
+        if self.has_own_bands() {
             (paper.header, paper.footer) = (given.header, given.footer);
         } else if paper.fixed_bands {
             (paper.header, paper.footer) = (need.0.max(given.header), need.1.max(given.footer));
         }
     }
+}
+
+/// How many empty lines keep a header or a footer so far from the paper's edge.
+pub(crate) fn blanks(from_edge: i32) -> usize {
+    usize::try_from(from_edge.clamp(0, 7200) / BLANK.0).unwrap_or(0)
+}
+
+/// How much room the headers and the footers have in a document of Word with these margins at the top and at the
+/// bottom.
+pub(crate) fn rooms_of_word(doc: &Document, margins: [i32; 2], metrics: &dyn Metrics) -> [Twips; 2] {
+    let room = |stories: &[Story], margin: i32| {
+        let given = band_room(margin.saturating_abs(), LEAST_ROOM, doc.paper.height.0 / 3);
+        fit_band(&mut stories.to_vec(), Some(given), &doc.paper, metrics).max(given)
+    };
+    [room(&doc.headers, margins[0]), room(&doc.footers, margins[1])]
+}
+
+/// The room for a header or a footer in a margin.
+fn band_room(margin: i32, least: i32, most: i32) -> Twips {
+    Twips((margin - BELOW_BAND).clamp(least, most) / 20 * 20)
 }
 
 /// How high the headers or the footers need to be. The empty lines of the first one, which no marker

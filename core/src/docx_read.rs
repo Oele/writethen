@@ -1574,6 +1574,7 @@ fn sect(node: &Node, before: Option<&Sect>) -> Sect {
                 page.footer = side("footer").unwrap_or(720).max(0);
                 page.gutter = side("gutter").unwrap_or(0).max(0);
                 page.outer = Some(n.get_in(Ns::Own, "outer").and_then(twips).unwrap_or(0).max(0));
+                page.like_word = n.get_in(Ns::Own, "word").is_some();
             }
             "cols" => {
                 let each = n.children.iter().filter(|c| c.is(Ns::W, "col")).count() as i32;

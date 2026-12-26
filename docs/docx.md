@@ -31,7 +31,8 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - What is kept with the next paragraph, is all on one page or begins one, of paragraphs and of styles. *Keep on Same Page* keeps all of the text below a heading with it, where Word does so with its first lines; Word goes on doing that, unless somebody chooses *Keep on Same Page* or *Allow to Cross Page* there.
 - Tables that are longer than a page, which are several here, are one again if nobody has typed between their parts. The colour, kind and width of lines come back where nobody has chosen another line; so do the height of rows that are as high as they were, rows that are repeated on each page or may go on over its end, columns that grow with their text, the room between lines and text, and the place of the text in a cell's height and the way it runs.
 - Half points in the size of letters, and room between letters; the language of each part of the text, unless it shows that it is in the other one.
-- Margins of the page and indents as they were divided between them, the room between default tab stops, hyphenation, whether single lines are kept together, whether changes are tracked, and protection against changes.
+- The size of the paper, the margins, indents and tab stops to the twentieth of a point, where a document here has points and quarters of them; and how far headers and footers are from the paper's edge, which here are empty lines in them, for as long as these are there.
+- How the room beside the text is divided between the page's margins and indents, the room between default tab stops, hyphenation, whether single lines are kept together, whether changes are tracked, and protection against changes.
 - Title, author, subject, keywords, company and a document's own properties, and the label with which an office says how confidential it is.
 
 ### What it asks about

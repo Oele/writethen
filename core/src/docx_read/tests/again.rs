@@ -2,7 +2,7 @@
 //! said of that.
 
 use super::*;
-use crate::document::{Break, Document, Position, Run};
+use crate::document::{Break, Document, Paper, Position, Run};
 use crate::docx_read::{Loss, Losses};
 use crate::session::Session;
 
@@ -741,6 +741,86 @@ fn what_nobody_sees_comes_back() {
         s.size(10);
     });
     assert!(!saved(&doc).paragraphs()[0].contains("w:sz"));
+}
+
+/// The page is as long and wide as it was, and its header and its footer are as far from the paper's edge: the empty
+/// lines that keep them from it here are not in the file.
+#[test]
+fn the_page_as_it_was() {
+    let size = "<w:pgSz w:w=\"11906\" w:h=\"16838\"/>";
+    let margins = "<w:pgMar w:top=\"1417\" w:right=\"1417\" w:bottom=\"1134\" w:left=\"1417\" w:header=\"708\" \
+                   w:footer=\"709\" w:gutter=\"0\"";
+    let tabs =
+        "<w:tabs><w:tab w:val=\"center\" w:pos=\"4513\"/><w:tab w:val=\"right\" w:pos=\"9026\"/></w:tabs>";
+    let indents = "<w:ind w:left=\"567\" w:right=\"283\" w:hanging=\"357\"/>";
+    let own = "<w:tabs><w:tab w:val=\"left\" w:pos=\"4252\"/></w:tabs>";
+    let body = format!("<w:p><w:pPr>{own}{indents}</w:pPr><w:r><w:t>a</w:t></w:r></w:p>")
+        + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/><w:footerReference w:type=\"default\" r:id=\"f\"/>"
+        + size
+        + margins
+        + "/></w:sectPr>";
+    let relations = "<Relationships><Relationship Id=\"h\" Type=\"x/header\" Target=\"head.xml\"/>\
+        <Relationship Id=\"f\" Type=\"x/footer\" Target=\"foot.xml\"/></Relationships>";
+    let band = |style: &str, text: &str| {
+        format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"{style}\"/></w:pPr><w:r><w:t>{text}</w:t><w:tab/><w:t>1</w:t></w:r></w:p>"
+        )
+    };
+    let head = format!("<w:hdr {SPACES}>{}</w:hdr>", band("Header", "top"));
+    let foot = format!("<w:ftr {SPACES}>{}{}</w:ftr>", band("Footer", "one"), band("Footer", "two"));
+    let style = |id: &str, name: &str| {
+        format!(
+            "<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{name}\"/><w:pPr>{tabs}</w:pPr></w:style>"
+        )
+    };
+    let styles = style("Header", "header") + &style("Footer", "footer");
+    let parts = [
+        ("styles", styles.as_str()),
+        ("word/_rels/document.xml.rels", relations),
+        ("word/head.xml", &head),
+        ("word/foot.xml", &foot),
+    ];
+    let doc = opened(&body, &parts).document;
+    assert_eq!([doc.headers[1].paragraphs.len(), doc.footers[1].paragraphs.len()], [3, 4]);
+    let count = |parts: &Parts, name: &str| parts.part(name).matches("<w:p>").count();
+    let again = |doc: &Document| read(&to_docx(doc, &Even), &[], &Even).unwrap().document;
+    let mut doc = doc;
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        let text = parts.part("word/document.xml");
+        assert!(text.contains(size) && text.contains(margins), "{text}");
+        assert_eq!([count(&parts, "word/header2.xml"), count(&parts, "word/footer2.xml")], [1, 2]);
+        // So are its tab stops, which are the styles' and not its own, and its indents, though a document has quarters
+        // of a point.
+        assert_eq!(
+            parts.part("word/styles.xml").matches(tabs).count(),
+            2,
+            "{}",
+            parts.part("word/styles.xml")
+        );
+        assert!(!parts.part("word/header2.xml").contains("<w:tabs>") && text.contains(indents), "{text}");
+        assert!(text.contains(own), "{text}");
+        // It looks the same when it is opened again.
+        let back = again(&doc);
+        assert_eq!(differs(&doc, &back, &Even), None);
+        doc = back;
+    }
+    // Somebody wrote in one of those lines: then they are all text.
+    let mut other = doc.clone();
+    other.headers[1].insert(Position::new(0, 0), "x", &doc.headers[1].paragraphs[2].runs()[0].format);
+    let parts = saved(&other);
+    assert!(parts.part("word/document.xml").contains(" w:header=\"0\""));
+    assert_eq!([count(&parts, "word/header2.xml"), count(&parts, "word/footer2.xml")], [3, 4]);
+    assert_eq!(differs(&other, &again(&other), &Even), None);
+    // Another paper, and more room above the text.
+    let mut other = doc.clone();
+    other.paper = Paper { header: doc.paper.header + Twips::points(20), ..Paper::LETTER };
+    let parts = saved(&other);
+    let text = parts.part("word/document.xml");
+    assert!(
+        text.contains("<w:pgSz w:w=\"12240\" w:h=\"15840\"/>") && text.contains("<w:pgMar w:top=\"1800\""),
+        "{text}"
+    );
 }
 
 /// Word's own tab stops need no words: there are as many of them as the line is long.

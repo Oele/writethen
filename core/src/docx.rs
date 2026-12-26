@@ -23,12 +23,14 @@ use std::fmt::Write;
 use std::rc::Rc;
 
 use crate::document::{Break, Cell, Document, Paper, Paragraph, Story, Table, special};
-use crate::format::{Alignment, CharFormat, ParaFormat, Room, TabKind, Underline, VerticalPosition};
+use crate::format::{
+    Alignment, CharFormat, LineSpacing, ParaFormat, Room, TabKind, Underline, VerticalPosition,
+};
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
 use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, FILLER, MARGIN, Pngs, room_beside_tables};
-use crate::rtf_read::quarter;
+use crate::rtf_read::{BLANK, blanks, quarter, rooms_of_word};
 use crate::sections::{self, Section, has_facing_pages};
 use crate::style;
 use crate::units::Twips;
@@ -69,12 +71,13 @@ pub fn to_docx(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
 pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written {
     let of_page = of_page(doc);
     let origin = Edges::of(doc, of_page);
+    let margins = margins_of_word(doc, metrics);
     let mut w = Writer {
         doc,
         metrics,
         origin,
         of_page,
-        styles: Styles::new(doc, metrics, origin),
+        styles: Styles::new(doc, metrics, origin, margins.map(|[_, edges]| edges)),
         part: Part::default(),
         parts: Vec::new(),
         notes: Part::default(),
@@ -83,6 +86,7 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         sections: sections::sections(doc, metrics).into_iter().map(Rc::new).collect(),
         section: String::new(),
         below_footer: 0,
+        margins,
         media: Media::new(png),
         languages: Languages::new(doc),
         numbers: Numbers::new(doc),
@@ -166,22 +170,26 @@ fn has_own_leaders(tabs: &[(Option<Twips>, Option<char>)]) -> bool {
 
 /// Where a paragraph is measured from.
 #[derive(Clone, Copy)]
-struct Edges {
+struct Edges<'a> {
     left: Twips,
     right: Twips,
+    /// The same as they are in the document's Word file, and the places that are in it (`WordFile::places`).
+    exact: [i32; 2],
+    places: &'a [i32],
     /// Behind the last of its own tab stops there are more of them, as Word has them by itself: from here on, and so
     /// far apart.
     every: Option<(i32, i32)>,
 }
 
 /// Where one in a cell is measured from: its edges.
-const IN_CELL: Edges = Edges { left: Twips(0), right: Twips(0), every: None };
+const IN_CELL: Edges<'static> =
+    Edges { left: Twips(0), right: Twips(0), exact: [0; 2], places: &[], every: None };
 
-impl Edges {
-    fn of(doc: &Document, of_page: [i32; 2]) -> Edges {
+impl<'a> Edges<'a> {
+    fn of(doc: &'a Document, of_page: [i32; 2]) -> Edges<'a> {
         let [left, right] = of_page.map(quarter);
         let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (of_page[0], every));
-        let edges = Edges { left, right, every };
+        let edges = Edges { left, right, exact: of_page, places: places(doc), every };
         let width = doc.paper.column_width();
         let ends = |p: &Paragraph| edges.ends(p, width);
         let notes = doc.footnotes.iter().chain(&doc.headers).chain(&doc.footers);
@@ -190,12 +198,19 @@ impl Edges {
     }
 
     /// Those in a cell.
-    fn in_cell(doc: &Document, cell: &Cell) -> Edges {
+    fn in_cell(doc: &'a Document, cell: &Cell) -> Edges<'a> {
         let Some(of_word) = &cell.of_word else { return IN_CELL };
         let [_, _, _, room] = of_word.table.room;
         let room = (room - OWN_ROOM[2]).clamp(0, 2000);
         let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (room, every));
-        Edges { left: quarter(room), right: quarter(room), every }
+        Edges { left: quarter(room), right: quarter(room), exact: [room; 2], places: places(doc), every }
+    }
+
+    /// A place as far as this from another one, as the file had it if that is the same but for the rounding.
+    fn place(self, from: i32, far: Twips) -> i32 {
+        let same = |at: &&i32| quarter(from.saturating_add(**at)) - quarter(from) == far;
+        let known = self.places.iter().filter(|_| far != Twips(0)).find(same);
+        known.copied().unwrap_or(far.0).clamp(-FARTHEST, FARTHEST)
     }
 
     /// Whether no tab of a paragraph, whose lines are at most this wide, finds a tab stop in Word that it has not
@@ -221,6 +236,11 @@ impl Edges {
         };
         (0..f.tabs.len()).rev().find(is_own).map_or(0, |last| last + 1)
     }
+}
+
+/// The places of tab stops and indents in the document's Word file.
+fn places(doc: &Document) -> &[i32] {
+    doc.word.as_ref().map_or(&[], |word| &word.places)
 }
 
 /// The margins of the page in the file: those of the file that it was read from as long as the text has the same as
@@ -262,6 +282,40 @@ fn own_words() -> String {
 fn paper_size(paper: &Paper) -> [i32; 2] {
     let [inside, outside] = paper.binding.map(|b| b.0);
     [paper.width.0 + inside + outside, paper.height.0]
+}
+
+/// A length that a document has in points.
+fn whole_points(twips: i32) -> i32 {
+    (f64::from(twips) / 20.0).round() as i32 * 20
+}
+
+/// The margins of the document's Word file at the top and at the bottom, and how far its headers and footers are from
+/// the paper's edge: as long as they lead to the room that there is here, and the empty lines that keep headers and
+/// footers from the edge are all there.
+fn margins_of_word(doc: &Document, metrics: &dyn Metrics) -> Option<[[i32; 2]; 2]> {
+    let of_word = doc.word.as_ref()?.page.margins?;
+    let [margins, edges] = of_word;
+    if rooms_of_word(doc, margins, metrics) != [doc.paper.header, doc.paper.footer] {
+        return None;
+    }
+    let bands = doc.headers.iter().map(|h| (h, false)).chain(doc.footers.iter().map(|f| (f, true)));
+    let mut shown = bands.filter(|(story, _)| story.shows());
+    shown.all(|(story, footer)| without_blanks(story, footer, edges).is_some()).then_some(of_word)
+}
+
+/// A header or a footer (true) without the empty lines between it and the paper's edge, if they are all there.
+fn without_blanks(story: &Story, footer: bool, edges: [i32; 2]) -> Option<&[Paragraph]> {
+    let all = &story.paragraphs[..];
+    let count = blanks(edges[usize::from(footer)]);
+    let rest = all.len().checked_sub(count).filter(|&rest| rest > 0)?;
+    let (blanks, rest) = if footer { (&all[rest..], &all[..rest]) } else { all.split_at(count) };
+    let is_blank = |p: &Paragraph| {
+        p.text().is_empty()
+            && p.table_before.is_none()
+            && p.format.line_spacing == LineSpacing::Fixed(BLANK)
+            && p.format.alignment == Alignment::Center
+    };
+    blanks.iter().all(is_blank).then_some(rest)
 }
 
 /// What a part names: the others that belong to it.
@@ -405,7 +459,7 @@ struct Writer<'a> {
     doc: &'a Document,
     metrics: &'a dyn Metrics,
     /// What paragraph indents are given relative to, at the left and at the right: the margins of the page.
-    origin: Edges,
+    origin: Edges<'a>,
     of_page: [i32; 2],
     styles: Styles<'a>,
     /// The part that is being written.
@@ -423,6 +477,9 @@ struct Writer<'a> {
     section: String,
     /// How far the text of the latest footer ends above the paper's end, in twips.
     below_footer: i32,
+    /// The margins of the document's Word file at the top and at the bottom, and how far headers and footers are from
+    /// the paper's edge there, if they hold still.
+    margins: Option<[[i32; 2]; 2]>,
     media: Media<'a>,
     languages: Languages,
     numbers: Numbers,
@@ -432,7 +489,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     fn document(&mut self) {
-        let own = if self.outer() > 0 { own_words() } else { String::new() };
+        let own = if self.outer() > 0 || self.margins.is_some() { own_words() } else { String::new() };
         self.part.text = format!("{HEAD}<w:document {SPACES}{own}><w:body>");
         self.notes.text = format!("{HEAD}<w:footnotes {SPACES}>");
         // The line between the text and its notes, and the longer one where a note goes on.
@@ -491,7 +548,12 @@ impl Writer<'_> {
         let around = std::mem::take(&mut self.part);
         let in_body = std::mem::replace(&mut self.in_body, false);
         self.part.text = format!("{HEAD}<w:{root} {SPACES}>");
-        self.story(story, own);
+        match self.margins.and_then(|[_, edges]| without_blanks(story, footer, edges)) {
+            Some(paragraphs) => {
+                self.story(&Story { paragraphs: paragraphs.to_vec().into() }, own);
+            }
+            None => self.story(story, own),
+        }
         write!(self.part.text, "</w:{root}>").unwrap();
         self.in_body = in_body;
         let part = std::mem::replace(&mut self.part, around);
@@ -527,7 +589,12 @@ impl Writer<'_> {
     fn page(&self, out: &mut String, first: bool) {
         let paper = &self.doc.paper;
         let [inside, outside] = paper.binding.map(|b| b.0);
-        let [width, height] = paper_size(paper).map(|side| side.clamp(144, FARTHEST));
+        let of_word = self.doc.word.as_ref().map(|word| word.page).unwrap_or_default();
+        let [width, height] = match paper_size(paper) {
+            // Points there are, and Word has twentieths of them.
+            size if of_word.size.map(whole_points) == size => of_word.size,
+            size => size.map(|side| side.clamp(144, FARTHEST)),
+        };
         write!(out, "<w:pgSz w:w=\"{width}\" w:h=\"{height}\"").unwrap();
         if width > height {
             out.push_str(" w:orient=\"landscape\"");
@@ -538,19 +605,21 @@ impl Writer<'_> {
         let gutter = if paper.columns > 1 { 0 } else { inside };
         let [left, right] = self.of_page;
         // Which part of the right one binds the pages is only for WriteThen itself.
-        let own = match self.outer() {
+        let mut own = match self.outer() {
             0 => String::new(),
             outer => format!(" o:outer=\"{outer}\""),
         };
+        if self.margins.is_some() {
+            own.push_str(" o:word=\"1\"");
+        }
+        let here = [paper.header, paper.footer].map(|room| room.0 + BELOW_BAND);
+        let [[top, bottom], [header, footer]] = self.margins.unwrap_or([here, [0, self.below_footer]]);
         write!(
             out,
-            "<w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"0\" \
-             w:footer=\"{}\" w:gutter=\"{gutter}\"{own}/>",
-            paper.header.0 + BELOW_BAND,
+            "<w:pgMar w:top=\"{top}\" w:right=\"{}\" w:bottom=\"{bottom}\" w:left=\"{}\" w:header=\"{header}\" \
+             w:footer=\"{footer}\" w:gutter=\"{gutter}\"{own}/>",
             right + outside,
-            paper.footer.0 + BELOW_BAND,
             left + inside - gutter,
-            self.below_footer,
         )
         .unwrap();
         if first && self.doc.numbering.first_page != 1 {
@@ -655,7 +724,7 @@ impl Writer<'_> {
         p: &Paragraph,
         room: Room,
         own: u8,
-        cell: Option<(Twips, Edges)>,
+        cell: Option<(Twips, Edges<'_>)>,
         keeps: [Option<bool>; 3],
         section: &str,
     ) {
@@ -685,7 +754,8 @@ impl Writer<'_> {
             None => Edges { every: None, ..self.origin },
         };
         let format = ParaFormat { room, ..p.format.clone() };
-        let leaders: Vec<_> = leaders.into_iter().map(|(at, c)| ((at - origin.left).0, c)).collect();
+        let leaders: Vec<_> =
+            leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c)).collect();
         let tallest = p.runs().iter().map(|r| &r.format).max_by_key(|f| f.half_points()).or(p.mark.as_ref());
         let spacing = self.styles.spacing(&format, tallest.unwrap_or(&CharFormat::default()), n);
         let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
@@ -871,8 +941,6 @@ fn raise_of(format: &CharFormat, metrics: &dyn Metrics) -> u16 {
     (metrics.vertical(&level).0 * 3.0 / 8.0).floor().clamp(1.0, 100.0) as u16
 }
 
-/// Writes what differs of a ruler from that of the paragraph's style. `leaders` fill the room before the tab stops
-/// at these places. With `in_full` the indents at the left are said whatever the style has.
 /// Whether a paragraph stays with the next one, is all on one page and starts one; None where its style may say it.
 fn keeps(p: &Paragraph, together: bool, on_new_page: bool, is_first: bool) -> [Option<bool>; 3] {
     let [next, whole] = p.keeps_in_word.unwrap_or([p.keep && together, p.keep]);
@@ -892,6 +960,8 @@ fn keep_words(out: &mut String, keeps: [Option<bool>; 3], of_style: [bool; 3]) {
     }
 }
 
+/// Writes what differs of a ruler from that of the paragraph's style. `leaders` fill the room before the tab stops
+/// at these places. With `in_full` the indents at the left are said whatever the style has.
 fn paragraph_format(
     out: &mut String,
     own: &Ruler,
@@ -1005,16 +1075,16 @@ pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
 
 impl Ruler {
     fn new(f: &ParaFormat, edges: Edges) -> Ruler {
-        let Edges { left, right, .. } = edges;
-        let mut tabs: Vec<_> =
-            f.tabs[..edges.own_tabs(f)].iter().map(|t| ((t.position - left).0, t.kind)).collect();
+        let Edges { left, right, exact, .. } = edges;
+        let tabs = f.tabs[..edges.own_tabs(f)].iter().map(|t| (t.position - left, t.kind));
+        let tabs = tabs.filter(|(at, _)| at.0.abs() <= FARTHEST);
+        let mut tabs: Vec<_> = tabs.map(|(at, kind)| (edges.place(exact[0], at), kind)).collect();
         tabs.dedup_by_key(|(at, _)| *at);
-        tabs.retain(|(at, _)| at.abs() <= FARTHEST);
-        let within = |measure: Twips| measure.0.clamp(-FARTHEST, FARTHEST);
+        let indent = edges.place(exact[0], f.left_margin - left);
         Ruler {
-            left: within(f.left_margin - left),
-            first: within(f.first_line - f.left_margin),
-            right: within(f.right_margin - right),
+            left: indent,
+            first: edges.place(exact[0] + indent, f.first_line - f.left_margin),
+            right: edges.place(exact[1], f.right_margin - right),
             alignment: f.alignment,
             spacing: None,
             room: Room {
