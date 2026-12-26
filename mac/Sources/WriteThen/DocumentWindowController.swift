@@ -189,7 +189,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         // Other pages may be as wide as the window otherwise, and then it shows more or less of them.
         if page.fit() { shown = read() }
         if opensAtTop() {
-            session.setWindow(top: 0, height: toldHeight)
+            session.setWindow(top: 0, height: height, above: above)
             (shown, place) = (read(), 0)
         }
         page.tellReader()
@@ -232,14 +232,12 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// How much of the paper is as high as the window.
     private var height: Double { scrollView.contentView.bounds.height / page.zoom }
 
-    /// The core's window is lower than this one by the grey above the first page: so what it keeps in there shows
-    /// while that does.
-    private var toldHeight: Double { max(height - page.margin / page.zoom, 0) }
+    /// How much of that the grey above the first page takes while it shows.
+    private var above: Double { page.margin / page.zoom }
 
-    /// What the core shows from where it is scrolled, as far down as the window may show.
+    /// What the core shows from where it is scrolled.
     private func read() -> View {
-        session.setWindow(height: height)
-        defer { session.setWindow(height: toldHeight) }
+        session.setWindow(height: height, above: above)
         return session.view
     }
 
@@ -249,7 +247,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         if shown.scroll > 85 { isOpening = false }
         guard isOpening, page.margin > 0 else { return false }
         let end = (shown.caret ?? shown.highlight.last)?.bottom ?? 0
-        if end > toldHeight, end <= shown.scroll + height { return false }
+        if end > height - above, end <= shown.scroll + height { return false }
         isOpening = false
         return shown.scroll > 0
     }
@@ -261,8 +259,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// says where the window was.
     func tellWindow() {
         // The window goes by whole points of the screen, which is no news.
-        if abs(top - down(to: told)) >= 1 { told = max(0, page.onPaper(NSPoint(x: 0, y: top)).y) }
-        session.setWindow(top: told, height: toldHeight)
+        var place = told
+        if abs(top - down(to: told)) >= 1 {
+            // Less than 0 where only some of the grey above shows.
+            place = page.onPaper(NSPoint(x: 0, y: top)).y
+            told = max(0, place)
+        }
+        session.setWindow(top: place, height: height, above: above)
     }
 
     /// How far the window is scrolled.

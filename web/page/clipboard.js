@@ -17,7 +17,7 @@ export function buildClipboard(panel, read, focusText) {
 
   /** Asks the clip for what the panel shows of it. */
   const look = () => {
-    clip.call("set_window_height", scroller.clientHeight);
+    clip.call("set_window_height", scroller.clientHeight, 0);
     clip.call("set_scroll", scroller.scrollTop);
     view = clip.json("view_json");
     shown = pagesShown(view, scroller.scrollTop, scroller.clientHeight);

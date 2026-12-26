@@ -1,7 +1,7 @@
 // Where the pages lie on the desk and how large they show: in Modern with grey above the first and below the last
-// (appearance.js), and as large as View ▸ Zoom says. The core knows nothing of that. It counts in points from the
-// top of the first page, and its window is lower than the desk by the grey, so that what it keeps in the window
-// shows, also while the grey does. So lines, pages and paper are the same at every zoom.
+// (appearance.js), and as large as View ▸ Zoom says. The core counts in points from the top of the first page, and
+// knows only how many of them the desk is high, and how many of those the grey takes while it shows. So lines, pages
+// and paper are the same at every zoom.
 
 import { look } from "./appearance.js";
 import { pagesShown, viewSize } from "./draw.js";
@@ -27,16 +27,15 @@ export function buildDesk(desk, space, session) {
   let isOpening = true; // until the document has been shown from the top of its page, or was scrolled away from there
 
   const height = () => desk.clientHeight / zoom;
-  const windowIs = (height) => session().call("set_window_height", Math.max(height, 0));
+  const tellHeight = () => session().call("set_window_height", height(), margin / zoom);
   const reached = () => pagesShown(view, scrolled, height());
   /** Where the desk is scrolled to when the core's window is at `y`. */
   const down = (y) => (y ? y * zoom + margin : 0);
 
   /** What the core shows from where it is scrolled, as far down as the desk may show. */
   function read() {
-    windowIs(height());
+    tellHeight();
     view = session().json("view_json");
-    windowIs(height() - margin / zoom);
     scrolled = view.scroll;
     has = reached();
     return view;
@@ -44,8 +43,9 @@ export function buildDesk(desk, space, session) {
   /** Tells the core where the desk is. That the browser puts it on whole pixels is no news. */
   function tell() {
     if (Math.abs(desk.scrollTop - down(scrolled)) < 1) return;
-    scrolled = Math.max((desk.scrollTop - margin) / zoom, 0);
-    session().call("set_scroll", scrolled);
+    const y = (desk.scrollTop - margin) / zoom; // less than 0 where some of the grey above shows
+    scrolled = Math.max(y, 0);
+    session().call("set_scroll", y);
   }
   /** The view after the desk was scrolled. */
   function scroll() {
@@ -127,14 +127,13 @@ export function buildDesk(desk, space, session) {
       if (!moved && scrolled === before) return view;
       const to = down(scrolled);
       desk.scrollTop = to;
-      // The core's end is further, by as much as is between two pages.
       return desk.scrollTop < to - 1 ? scroll() : view;
     },
     /** Another document has come: from its start, unless the core says otherwise. */
     reset() {
       desk.scrollTop = scrolled = 0;
       isOpening = true;
-      windowIs(height() - margin / zoom);
+      tellHeight();
     },
     /** A place on the screen as one in the view, and the other way round. */
     fromScreen,

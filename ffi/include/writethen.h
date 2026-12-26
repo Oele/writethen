@@ -397,10 +397,12 @@ char *wt_read_rect_json(WtSession *session, uint32_t start, uint32_t end);
 int32_t wt_read_point(WtSession *session, double x, double y);
 void wt_type_over(WtSession *session, uint32_t start, uint32_t end, const char *text);
 
-/* wt_set_window_height: how tall the window shows the document, in points; wt_set_scroll: how far
-   down it is scrolled. Headers, footers and notes are laid out only for the pages in view, so
-   ask for the view again when other pages come into it. The core scrolls too (the Home key,
-   another view): the view's "scroll" then differs from what was set. */
+/* wt_set_window_height: how tall the window shows the document, in points, and how much of that is
+   "above" the first page while it is scrolled to the start (0: nothing), which it then also has below
+   the last; wt_set_scroll: how far down it is scrolled, less than 0 where only some of that shows.
+   Headers, footers and notes are laid out only for the pages in view, so ask for the view again when
+   other pages come into it. The core scrolls too (the Home key, another view): the view's "scroll"
+   then differs from what was set. */
 /* View ▸ Show Markers / Hide Markers (and wt_invisibles: Show Invisibles): toggles (query 0)
    or only tells (query nonzero) whether markers show. wt_set_clock gives the local date and time for Insert Date/Time… (month 1-12,
    hour 0-23). wt_insert: Format ▸ Insert Page # (0), Insert Soft Hyphen (1), Page Break (2),
@@ -410,7 +412,7 @@ void wt_type_over(WtSession *session, uint32_t start, uint32_t end, const char *
    what it shows now, the date or with time not 0 the time. wt_insert_dated puts in another form, as text. */
 bool wt_markers(WtSession *session, int32_t query);
 bool wt_invisibles(WtSession *session, int32_t query);
-void wt_set_window_height(WtSession *session, double height);
+void wt_set_window_height(WtSession *session, double height, double above);
 void wt_set_scroll(WtSession *session, double y);
 void wt_set_clock(WtSession *session, uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
                   uint8_t minute);

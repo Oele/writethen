@@ -1,7 +1,7 @@
 //! What part of the pages the window shows: how it follows the insertion point, and the keys
 //! that move by what is in it (spec/screen.md, "Scrolling"; K4, K5).
 
-use super::{Home, Part, Session, ViewKind};
+use super::{Habits, Home, Part, Session, ViewKind};
 use crate::document::Position;
 use crate::layout::Metrics;
 use crate::navigate::{Move, Selection};
@@ -9,8 +9,22 @@ use crate::navigate::{Move, Selection};
 /// What a page up or down leaves in the window of what it showed.
 const OVERLAP: f64 = 20.0;
 
+/// In today's habits what is left free beyond a line that had to be brought into the window: half of it, but no more
+/// than this. So a line below the last one never fits in there, and while lines are typed the text goes up by one each
+/// time, with the insertion point at the same height; with a whole line free it would go by two every second time.
+const ROOM: f64 = 8.0;
+
 /// A stretch of the view: a line's top and bottom.
 type Span = (f64, f64);
+
+/// What of the selection was in the window before a step.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Seen {
+    /// Some of the line that it starts on.
+    start: bool,
+    /// Anything between its ends.
+    any: bool,
+}
 
 impl<M: Metrics> Session<M> {
     /// How tall all pages are, or all headers, footers or notes in their view.
@@ -23,19 +37,38 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// How far the window can be scrolled.
+    /// How far the window can be scrolled. What a shell shows above the first page it shows below the last as well.
     fn scroll_end(&self) -> f64 {
-        (self.view_end() - self.window_height).max(0.0)
+        let below = if self.above > 0.0 && self.view_kind == ViewKind::Document {
+            self.above - crate::screen::BAND
+        } else {
+            self.above
+        };
+        (self.view_end() + below - self.window_height).max(0.0)
+    }
+
+    /// How much of the pages the window shows, wherever it is scrolled to.
+    fn height(&self) -> f64 {
+        (self.window_height - self.above).max(0.0)
+    }
+
+    /// Where the window ends in the view.
+    fn bottom(&self) -> f64 {
+        let above =
+            if self.scroll > 0.0 { 0.0 } else { self.over.map_or(self.above, |over| over.min(self.above)) };
+        self.scroll + (self.window_height - above).max(0.0)
     }
 
     /// Scrolls the window to have `y` at its top, as far as the pages go.
     pub fn scroll_to(&mut self, y: f64) {
         self.low = false;
-        self.scroll = y.min(self.scroll_end()).max(0.0);
+        (self.scroll, self.over) = (y.min(self.scroll_end()).max(0.0), None);
     }
 
-    /// The window was scrolled by its scroll bar, as shells tell.
+    /// The window was scrolled by its scroll bar, as shells tell: less than 0 is within what they show above the
+    /// first page.
     pub fn scrolled(&mut self, y: f64) {
+        self.over = (y < 0.0).then_some(-y);
         if y != self.scroll {
             (self.scroll, self.low) = (y.max(0.0), false);
         }
@@ -43,7 +76,7 @@ impl<M: Metrics> Session<M> {
 
     /// Page Up and Page Down: only the window moves (K4, K5).
     fn scroll_page(&mut self, down: bool) {
-        let page = self.window_height - OVERLAP;
+        let page = self.height() - OVERLAP;
         self.scroll_to(self.scroll + if down { page } else { -page });
     }
 
@@ -138,25 +171,139 @@ impl<M: Metrics> Session<M> {
     /// Before a key moves the insertion point or types, and after any other step: when the line
     /// `at` is on is not whole in the window, the window scrolls until the line starts a quarter
     /// of its height down, or ends there when it was below the window. After ⌘↓ the line at the
-    /// window's bottom counts as above it.
+    /// window's bottom counts as above it. In today's habits a line that shows in part comes in as after an arrow.
     pub(super) fn reveal(&mut self, at: Position) {
-        let (top, bottom) = self.line_span(at);
-        let quarter = (self.window_height / 4.0).floor();
-        if top < self.scroll || self.low {
-            self.scroll_to(top - quarter);
-        } else if bottom > self.scroll + self.window_height {
-            self.scroll_to(bottom - quarter);
+        let today = self.habits == Habits::Today;
+        let (top, bottom) = if today { self.text_span(at) } else { self.line_span(at) };
+        if today && self.meets((top, bottom)) {
+            self.follow(at);
+        } else if top < self.scroll || self.low && !today {
+            self.scroll_to(top - self.quarter());
+        } else if bottom > self.bottom() {
+            self.scroll_to(bottom - self.quarter());
         }
+    }
+
+    /// The line with the insertion point a quarter of the window down, wherever it was.
+    pub(super) fn show_from_quarter(&mut self) {
+        let (top, _) = self.line_span(self.selection.start());
+        self.scroll_to(top - self.quarter());
+    }
+
+    fn quarter(&self) -> f64 {
+        (self.height() / 4.0).floor()
     }
 
     /// Scrolls as little as shows the whole line the insertion point is on: after an arrow and
     /// a click.
     pub(super) fn show_line(&mut self) {
+        if self.habits == Habits::Today {
+            return self.follow(self.selection.active);
+        }
         let (top, bottom) = self.line_span(self.selection.active);
         if top < self.scroll {
             self.scroll_to(top);
-        } else if bottom > self.scroll + self.window_height {
+        } else if bottom > self.bottom() {
             self.scroll_to(bottom - self.window_height);
+        }
+    }
+
+    /// Today's habits: the text stands still for as long as the line `at` is on is whole in the window. Else it goes
+    /// up or down by as little as shows it, with a little room beyond it.
+    fn follow(&mut self, at: Position) {
+        let (top, bottom) = self.text_span(at);
+        let high = bottom - top;
+        let room = ROOM.min(high / 2.0).min((self.height() - high) / 2.0).max(0.0);
+        if top < self.scroll {
+            self.scroll_to(top - room);
+        } else if bottom > self.bottom() {
+            // At the start the shell may show something above the first page, which then goes first.
+            self.scroll_to((bottom + room - self.window_height).max(1.0));
+        }
+    }
+
+    /// The line `at` is on, in the view; of one that is higher than the window, as with a large picture in it, as much
+    /// as the window has room for, round where its letters stand.
+    fn text_span(&self, at: Position) -> Span {
+        let (top, bottom) = self.line_span(at);
+        let height = self.height();
+        if bottom - top <= height {
+            return (top, bottom);
+        }
+        let line = &self.layout().paragraphs[at.paragraph][self.layout().line_of(at)];
+        let end = bottom.min(top + line.baseline + height / 4.0).max(top + height);
+        (end - height, end)
+    }
+
+    /// Whether some of a stretch of the view is in the window.
+    fn meets(&self, (top, bottom): Span) -> bool {
+        top < self.bottom() && bottom > self.scroll
+    }
+
+    /// Whether all of the line `at` is on is.
+    fn has(&self, at: Position) -> bool {
+        let (top, bottom) = self.text_span(at);
+        top >= self.scroll && bottom <= self.bottom()
+    }
+
+    /// From the top of the selection's first line to the bottom of its last. In columns the last one may be higher up.
+    fn selected_span(&self) -> Span {
+        let [from, to] = [self.selection.start(), self.selection.end()].map(|at| self.line_span(at));
+        (from.0.min(to.0), from.1.max(to.1))
+    }
+
+    /// Before a step: what of the selection is in the window. WriteNow does not ask.
+    pub(super) fn note_seen(&mut self) {
+        if self.habits == Habits::Today {
+            self.seen = self.sees();
+        }
+    }
+
+    /// What of the selection is in the window.
+    pub(super) fn sees(&self) -> Seen {
+        let start = self.meets(self.text_span(self.selection.start()));
+        Seen { start, any: start || self.meets(self.selected_span()) }
+    }
+
+    /// After a step that is no typing: the insertion point or the start of the selection is to be seen. In today's
+    /// habits the window follows what was in it, and stays where some of a selection shows.
+    pub(super) fn show_step(&mut self) {
+        let start = self.selection.start();
+        if self.habits == Habits::WriteNow {
+            return self.reveal(start);
+        }
+        self.stay_on_pages();
+        let (top, bottom) = self.selected_span();
+        if self.selection.is_empty() {
+            if self.seen.start { self.follow(start) } else { self.reveal(start) }
+        } else if bottom - top > self.height() && self.meets((top, bottom)) || self.has(self.selection.active)
+        {
+        } else if self.seen.any {
+            self.follow(self.selection.active);
+        } else {
+            self.reveal(start);
+        }
+    }
+
+    /// After Undo and Redo in today's habits, with `seen` in the window of where the step was made: the window follows
+    /// as after any other step. But what is out of sight, or so far off that nothing of what was seen stays, is shown
+    /// from where the window was `then`.
+    pub(super) fn show_undone(&mut self, seen: Seen, then: f64) {
+        self.stay_on_pages();
+        let at = self.selection.start();
+        let (top, bottom) = self.text_span(at);
+        let off = (self.scroll - top).max(bottom - self.bottom());
+        if !seen.any && !self.meets(self.selected_span()) || off > self.height() {
+            self.scroll_to(then);
+        }
+        self.seen = seen;
+        self.show_step();
+    }
+
+    /// Where the document got shorter, the window goes no further than its end. A shell's own end may be a dot off.
+    fn stay_on_pages(&mut self) {
+        if self.scroll > self.scroll_end() + 1.0 {
+            self.scroll_to(self.scroll);
         }
     }
 
@@ -168,7 +315,7 @@ impl<M: Metrics> Session<M> {
         if self.scaling.is_some() || self.column.is_some() {
         } else if y < self.scroll {
             self.scroll_to(self.scroll - STEP);
-        } else if y >= self.scroll + self.window_height {
+        } else if y >= self.bottom() {
             self.scroll_to(self.scroll + STEP);
         }
     }
@@ -183,12 +330,18 @@ impl<M: Metrics> Session<M> {
 
     /// After typing or deleting: the text moves and the insertion point stays at its height in
     /// the window, except that it goes down until it is a third of the window down. When it comes to
-    /// a line of 27 points or more, the window stays as long as that line shows whole (K8).
+    /// a line of 27 points or more, the window stays as long as that line shows whole (K8). In today's habits
+    /// the text stands still instead, for as long as that line is in the window.
     pub(super) fn keep_place(&mut self, (before, scroll): (f64, f64)) {
         const TALL: f64 = 27.0;
         const NEAR: f64 = 4.0; // K8: 0 (x27) and 3 (x33) pixels are, 5 (x61) are not
+        if self.habits == Habits::Today {
+            self.scroll = scroll;
+            self.stay_on_pages();
+            return self.follow(self.selection.active);
+        }
         let (top, bottom) = self.line_span(self.selection.active);
-        let third = (self.window_height / 3.0).floor();
+        let third = (self.height() / 3.0).floor();
         let now = top - scroll;
         let below = self.window_height - (bottom - scroll);
         let stays = bottom - top >= TALL && now >= 0.0 && below >= 0.0;
@@ -245,7 +398,7 @@ impl<M: Metrics> Session<M> {
     /// first or last line it goes to the text's start or end. With `extend` a selection in a cell stays in
     /// it, and one in the text goes over tables.
     pub(super) fn go_a_page(&mut self, down: bool, extend: bool) {
-        let page = (self.window_height - OVERLAP).max(OVERLAP);
+        let page = (self.height() - OVERLAP).max(OVERLAP);
         let page = if down { page } else { -page };
         let layout = self.layout();
         let from = self.selection.active;
@@ -366,7 +519,7 @@ impl<M: Metrics> Session<M> {
                 let line = &layout.paragraphs[p][l];
                 let y = layout.tops[p] + line.top;
                 let top = pages.as_ref().map_or(story_top + y, |pages| pages.place(y).1);
-                if top < self.scroll + self.window_height && top + line.height > self.scroll {
+                if self.meets((top, top + line.height)) {
                     if !last {
                         return Some((home, p, l));
                     }

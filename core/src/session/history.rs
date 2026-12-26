@@ -3,6 +3,7 @@
 
 use std::collections::{HashSet, VecDeque};
 
+use super::window::Seen;
 use super::{Across, Clip, Part, Session, Stories, ViewKind};
 use crate::document::{Numbering, Paper, Paragraph, Story, shared};
 use crate::layout::Metrics;
@@ -393,6 +394,7 @@ impl<M: Metrics> Session<M> {
         history.kept = true;
         self.typing_open = false;
         self.note_needs();
+        self.note_seen();
     }
 
     /// Starts a step that changes the document's styles (ST8: Undo takes a new style away
@@ -419,6 +421,7 @@ impl<M: Metrics> Session<M> {
         }
         self.history.typed = Some(typed);
         self.note_needs();
+        self.note_seen();
     }
 
     /// What is typed next is a step of its own. Saving, a dialog, also when it is cancelled, and
@@ -510,6 +513,7 @@ impl<M: Metrics> Session<M> {
         if today {
             self.go_to_spot(spot);
         }
+        let seen = if self.view_kind == view { self.sees() } else { Seen::default() };
         let mut now = self.snapshot();
         now.styles = step.other.styles.is_some().then(|| self.rest.styles.clone());
         now.setup = step.other.setup.is_some().then_some((self.paper, self.rest.numbering));
@@ -547,13 +551,12 @@ impl<M: Metrics> Session<M> {
         if let Some(styles) = then.styles {
             self.take_styles(styles);
         }
-        if !today || self.view_kind != view {
+        let stays = self.view_kind == view;
+        if !today || !stays {
             self.scroll = scroll;
         }
         if today {
-            // What was done is to be seen, but the window moves no further than that takes.
-            self.scroll_to(self.scroll);
-            self.reveal(self.selection.start());
+            self.show_undone(if stays { seen } else { Seen::default() }, scroll);
         }
     }
 

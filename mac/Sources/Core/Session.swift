@@ -384,14 +384,14 @@ public final class Session {
     public var showsInvisibles: Bool { wt_invisibles(session, 1) }
     public var hidesGraphics: Bool { wt_graphics_hidden(session, 1) }
 
-    /// The part of the view the window shows.
-    public func setWindow(top: Double, height: Double) {
+    /// The part of the view the window shows. So much of its height is `above` the first page at the start.
+    public func setWindow(top: Double, height: Double, above: Double = 0) {
         wt_set_scroll(session, top)
-        wt_set_window_height(session, height)
+        setWindow(height: height, above: above)
     }
 
     /// How high a part of the view the window shows.
-    public func setWindow(height: Double) { wt_set_window_height(session, height) }
+    public func setWindow(height: Double, above: Double) { wt_set_window_height(session, height, above) }
 
     public func setClock(_ date: Date, calendar: Calendar = .current) {
         let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)

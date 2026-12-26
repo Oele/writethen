@@ -2265,14 +2265,14 @@ pub unsafe extern "C" fn wt_arrangement_json(
 }
 
 /// Sets how tall the window shows the document, in points: headers, footers and notes are
-/// laid out only for the pages in view.
+/// laid out only for the pages in view. So much of it is `above` the first page at the start.
 ///
 /// # Safety
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f64) {
+pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f64, above: f64) {
     if let Some(s) = unsafe { self::session(session) } {
-        s.window_height = height.max(0.0);
+        (s.window_height, s.above) = (height.max(0.0), above.max(0.0));
     }
 }
 
@@ -3987,7 +3987,7 @@ mod tests {
             for _ in 0..4 {
                 wt_insert(s, 2);
             }
-            wt_set_window_height(s, 400.0);
+            wt_set_window_height(s, 400.0, 0.0);
             wt_set_scroll(s, 0.0);
             assert_eq!(headers(), 1);
             wt_set_scroll(s, 802.0 * 3.0 - 200.0);
