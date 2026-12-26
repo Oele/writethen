@@ -57,6 +57,89 @@ pageTest("Count… counts what the view shows", async (tab) => {
   assert.deepEqual(await counted("Count Selection…"), ["In the selected text", "2"]);
 });
 
+pageTest("a menu opens as the button goes down, and letting go on a command chooses it", async (tab) => {
+  const { page } = tab;
+  const { mouse } = page;
+  const title = (name) => page.locator("#menus .menu > button").filter({ hasText: new RegExp(`^${name}$`) });
+  const item = (name) => page.locator("#menus .open .items button").filter({ hasText: new RegExp(`^${name}`) });
+  const open = () => page.locator("#menus .open > button").allTextContents();
+  const marked = () => page.locator("#menus .under > span").allTextContents();
+  const to = async (there) => {
+    const { x, y, width, height } = await there.boundingBox();
+    await mouse.move(x + width / 2, y + height / 2, { steps: 4 });
+  };
+  const style = () => tab.told("format_json");
+  await tab.type("one two");
+  for (const look of ["Modern", "Classic"]) {
+    await tab.look(look);
+    await tab.press("⌘a");
+    const before = await style();
+    // As far as a command, by way of another menu.
+    await to(title("Edit"));
+    await mouse.down();
+    assert.deepEqual(await open(), ["Edit"], `${look}: before it is let go`);
+    await to(title("Style"));
+    assert.deepEqual(await open(), ["Style"]);
+    await to(item("Bold"));
+    assert.deepEqual(await marked(), ["Bold"]);
+    const colour = await item("Bold").evaluate((b) => getComputedStyle(b).backgroundColor);
+    assert.notEqual(colour, "rgba(0, 0, 0, 0)", "the command under the pointer is seen");
+    assert.equal((await style()).style, before.style, "not before it is let go");
+    await mouse.up();
+    assert.deepEqual([(await style()).style, await open(), await marked()], [before.style ^ 1, [], []]);
+    // What stands under a heading, where WriteNow has a submenu.
+    await to(title("Style"));
+    await mouse.down();
+    await to(item("Double"));
+    await mouse.up();
+    assert.equal((await style()).underline, 2);
+    // Dimmed, on a line, and beside the menu: nothing but that it closes.
+    const now = JSON.stringify(await style());
+    for (const there of [item("Table to Text"), page.locator("#menus .open hr").first(), page.locator("#desk")]) {
+      await to(title("Format"));
+      await mouse.down();
+      assert.deepEqual(await open(), ["Format"]);
+      await to(there);
+      assert.deepEqual(await marked(), []);
+      await mouse.up();
+      assert.deepEqual([await open(), JSON.stringify(await style())], [[], now], `${look}: ${there}`);
+    }
+    // On its title it stays, for a click on a command; and a click on the title closes it.
+    await title("Style").click();
+    assert.deepEqual(await open(), ["Style"]);
+    await item("Plain Text").click();
+    assert.deepEqual([(await style()).style, await open()], [0, []]);
+    await title("Style").click();
+    await title("Style").click();
+    assert.deepEqual(await open(), []);
+    // Without the mouse, as a program that helps with reading does it.
+    await title("Style").evaluate((b) => b.click());
+    assert.deepEqual(await open(), ["Style"]);
+    await title("Style").evaluate((b) => b.click());
+    assert.deepEqual(await open(), []);
+    // The text has kept the keyboard.
+    await tab.press("ArrowRight");
+    await tab.type("!");
+  }
+  assert.equal(await tab.text(), "one two!!");
+});
+
+pageTest("held at the end of a menu that is higher than the window, it goes on", async (tab) => {
+  const { page } = tab;
+  const { mouse } = page;
+  const { x, y, height } = await page.locator("#menus .menu > button").filter({ hasText: /^Size$/ }).boundingBox();
+  await mouse.move(x + 5, y + height / 2);
+  await mouse.down();
+  await mouse.move(x + 20, 193, { steps: 5 });
+  const last = page.locator("#menus .open .items button").last();
+  await becomes("the last one", () => last.evaluate((b) => Math.round(b.getBoundingClientRect().bottom) <= innerHeight), true);
+  const scrolled = () => page.locator("#menus .open .items").evaluate((list) => list.scrollTop);
+  assert.ok((await scrolled()) > 0);
+  await mouse.move(x + 20, y + height + 6, { steps: 5 });
+  await becomes("back at the first", scrolled, 0);
+  await mouse.up();
+}, { height: 200 });
+
 pageTest("on a narrow window the document's name gives way before the menus take a second line", async (tab) => {
   const bar = () => tab.page.evaluate(() => {
     const [menus, one] = [document.getElementById("menus"), document.querySelector("#menus .menu")];

@@ -205,6 +205,8 @@ const contextItems = (s, { on, edit, picture }) => {
   ];
 };
 
+/** How near to its end a menu goes on, and how far each time, in pixels. */
+const ROLLS = 16;
 /** So many names of fonts stand together, for the browser to pass over as long as they are out of sight (style.css). */
 const BLOCK = 50;
 
@@ -361,6 +363,54 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   bar.addEventListener("focusin", ({ target }) => titles.includes(target) && titles.forEach((t) => (t.tabIndex = t === target ? 0 : -1)));
   bar.addEventListener("focusout", (e) => e.relatedTarget && !bar.contains(e.relatedTarget) && close());
 
+  // With the mouse a menu opens as the button goes down. Who lets go on the title finds it open, and who holds the button
+  // down until the pointer is on a command chooses that by letting go, as in the menus of a system.
+  let press = null; // from then on: where the pointer is, and the title whose menu was open already, if any
+  let pointer; // what a menu was pressed with last
+  const under = () => document.elementFromPoint(press.x, press.y);
+  const commandAt = (at) => (isOpen()?.contains(at) ? at.closest(".items button:enabled") : null);
+  // While the button is down a browser leaves `:hover` where it was.
+  const mark = (command) => {
+    bar.querySelector(".under")?.classList.remove("under");
+    command?.classList.add("under");
+  };
+  const goOn = () => {
+    const title = titles.find((title) => title.contains(under()));
+    if (title && title !== isOpen().firstChild) title.show();
+    mark(commandAt(under()));
+  };
+  /** Held at the upper or lower end of a menu that is higher than the window, it goes on there. */
+  const roll = () => {
+    const list = isOpen()?.querySelector(".items.long");
+    if (!list?.contains(under())) return;
+    const { top, bottom } = list.getBoundingClientRect();
+    list.scrollTop += press.y > bottom - ROLLS ? ROLLS : press.y < top + ROLLS ? -ROLLS : 0;
+    goOn();
+  };
+  const letGo = () => {
+    clearInterval(press.rolling);
+    mark(null);
+    press = null;
+  };
+  window.addEventListener("pointermove", ({ clientX: x, clientY: y, buttons }) => {
+    if (!press) return;
+    // Let go where the page did not hear of it.
+    if (!buttons) return letGo();
+    Object.assign(press, { x, y });
+    // Escape may have closed it.
+    if (isOpen()) goOn();
+  });
+  window.addEventListener("pointerup", (e) => {
+    if (!press) return;
+    Object.assign(press, { x: e.clientX, y: e.clientY });
+    const [at, { wasOpen }] = [under(), press];
+    const command = commandAt(at);
+    letGo();
+    if (command) command.dispatchEvent(new MouseEvent("click", e));
+    else if (wasOpen?.contains(at) || !titles.some((title) => title.contains(at))) close();
+  });
+  window.addEventListener("pointercancel", () => press && (letGo(), close()));
+
   const add = (place, name, items) => {
     const title = element("button", {
       textContent: name, role: "menuitem", ariaHasPopup: "menu", ariaExpanded: "false", tabIndex: titles.length ? -1 : 0,
@@ -369,8 +419,22 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     titles.push(title);
     const menu = element("div", { className: "menu", role: "none" }, title, element("div", { className: "items", role: "menu", ariaLabel: name }));
     // The text keeps the keyboard while a menu is used with the mouse.
-    menu.addEventListener("pointerdown", (e) => e.preventDefault());
-    title.addEventListener("click", () => (menu.classList.contains("open") ? close() : open(menu, items)));
+    menu.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      pointer = e.pointerType;
+    });
+    title.addEventListener("pointerdown", ({ pointerType, button, clientX: x, clientY: y }) => {
+      if (pointerType !== "mouse" || button) return;
+      const wasOpen = menu.classList.contains("open") ? title : null;
+      if (!wasOpen) title.show();
+      press = { x, y, wasOpen, rolling: setInterval(roll, 50) };
+    });
+    // By a finger, or by a program that helps with reading. The mouse has done it by then.
+    title.addEventListener("click", (e) => {
+      if (e.detail && pointer === "mouse") return;
+      if (menu.classList.contains("open")) close();
+      else title.show();
+    });
     title.addEventListener("pointerenter", () => isOpen() && open(menu, items));
     place.append(menu);
     return title;

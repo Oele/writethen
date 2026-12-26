@@ -40,7 +40,7 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .menu:not(.open) > .items { display: none; }
 .items.long { overflow-y: scroll; } /* So the menu is wider by the scroll bar, which "auto" does not count. */
 .items button { display: flex; width: 100%; white-space: nowrap; gap: 1.5rem; padding: .25rem .9rem .25rem 1.8rem; text-align: left; position: relative; }
-.items button:hover:enabled, .items button:focus-visible { background: var(--choice); color: #fff; outline: 0; }
+.items button:is(:hover:enabled, .under, :focus-visible) { background: var(--choice); color: #fff; outline: 0; }
 .items button:disabled { color: #a3a39d; }
 /* The name of a font, which gets its own letters when it is in sight, in the room that it has (fonts.js). There may be a
    thousand: after the first ones they stand in blocks, and the browser lays out those in sight only. */
@@ -55,7 +55,7 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items .italic { font-style: italic; }
 .items .outline, .items .shadow { -webkit-text-stroke: .7px currentColor; -webkit-text-fill-color: #fff; letter-spacing: 1px; }
 .items .shadow { text-shadow: 1px 1px 0 currentColor, 1.5px 1.5px 0 currentColor; }
-.items button:enabled:is(:hover, :focus-visible) :is(.outline, .shadow) { -webkit-text-fill-color: var(--choice); }
+.items button:enabled:is(:hover, .under, :focus-visible) :is(.outline, .shadow) { -webkit-text-fill-color: var(--choice); }
 .items .condense { letter-spacing: -1px; }
 .items .extend { letter-spacing: 1px; }
 .items .strike-thru { text-decoration: line-through; }
@@ -67,7 +67,7 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items .dashed { text-decoration-style: dashed; }
 .items .dotted { text-decoration-style: dotted; }
 .items button kbd { margin-left: auto; font: inherit; opacity: .65; }
-.items button:enabled:is(:hover, :focus-visible) kbd { opacity: 1; }
+.items button:enabled:is(:hover, .under, :focus-visible) kbd { opacity: 1; }
 .items button.checked::before { content: "✓"; content: "✓" / ""; position: absolute; left: .7rem; }
 .items hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
 .items h2 { font-size: .8rem; font-weight: 600; color: #6b6b66; margin: .4rem .9rem .1rem; }
@@ -284,7 +284,7 @@ html:not([data-appearance=classic]) #find .wrap { display: none; }
 #print { display: none; }
 /* High contrast: the system takes away the backgrounds that tell what is chosen. */
 @media (forced-colors: active) {
-  [aria-pressed=true], [aria-current], .items button:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+  [aria-pressed=true], [aria-current], .items button:is(.under, :focus-visible) { outline: 2px solid Highlight; outline-offset: -2px; }
   #ruler .handle path, #ruler .ghost { fill: CanvasText; }
   #ruler .handle:is(:hover, :focus-visible) path { fill: Highlight; }
 }
