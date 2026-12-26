@@ -10,7 +10,17 @@ var targets: [Target] = [
     .testTarget(name: "CoreTests", dependencies: ["Core"]),
 ]
 #if os(macOS)
-targets.append(.executableTarget(name: "WriteThen", dependencies: ["Core"]))
+// Sparkle gets new versions of the application (Updates.swift). It is the whole of the release, by its checksum;
+// build.sh puts it into the application, where the program looks for it.
+targets += [
+    .binaryTarget(
+        name: "Sparkle",
+        url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
+        checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"),
+    .executableTarget(
+        name: "WriteThen", dependencies: ["Core", "Sparkle"],
+        linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
+]
 #endif
 
 let package = Package(

@@ -15,6 +15,15 @@
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<!-- New versions, which Sparkle gets (Updates.swift): it looks by itself, once a day, and tells nobody anything about
+	     this Mac. What it gets has to be signed with the key that belongs to this one, and is checked before it is
+	     opened. -->
+	<key>SUFeedURL</key><string>https://oele.github.io/writethen/updates/appcast.xml</string>
+	<key>SUPublicEDKey</key><string>Tz6BNZElfP+ATMCVEYpfPy58VdfsV6aov+S6M4ryRzM=</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAllowsAutomaticUpdates</key><false/>
+	<key>SUVerifyUpdateBeforeExtraction</key><true/>
+	<key>SUAllowsPackageUpdates</key><false/>
 	<!-- macOS asks for the network when the printer's panel opens, and says this below its question. -->
 	<key>NSLocalNetworkUsageDescription</key><string>This is for finding printers, so that you can print.</string>
 	<key>NSHumanReadableCopyright</key><string>Apache License 2.0. Not affiliated with the makers of WriteNow.</string>

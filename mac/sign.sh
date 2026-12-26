@@ -31,8 +31,8 @@ sign() {
   # codesign looks for the certificates between this one and Apple's in the keychains of the list.
   # shellcheck disable=SC2046
   security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-  codesign --force --options runtime --timestamp --keychain "$KEYCHAIN" --sign "Developer ID Application" "$APP"
-  codesign --verify --strict --verbose=2 "$APP"
+  bash mac/codesign.sh "$APP" --timestamp --keychain "$KEYCHAIN" --sign "Developer ID Application"
+  codesign --verify --strict --deep --verbose=2 "$APP"
   codesign --display --verbose=2 "$APP" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|flags|CodeDirectory)' || true
 }
 
