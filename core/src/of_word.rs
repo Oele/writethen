@@ -184,4 +184,6 @@ pub(crate) struct Properties {
     pub(crate) company: Vec<(&'static str, String)>,
     /// Those that somebody gave names: name, kind and what they say.
     pub(crate) own: Vec<(String, String, String)>,
+    /// How confidential it is, in the words of the office it comes from: what each of its labels says.
+    pub(crate) labels: Vec<Vec<(&'static str, String)>>,
 }

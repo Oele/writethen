@@ -113,7 +113,21 @@ fn properties(package: &Package) -> Properties {
         core: said(&package.properties[0], &CORE),
         company: said(&package.properties[1], &COMPANY),
         own: Vec::new(),
+        labels: Vec::new(),
     };
+    let mut xml = Xml::new(&package.properties[3]);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        if e.name == "label" && properties.labels.len() < MOST {
+            let of = |name| Some((name, e.get(name).or(e.get_in(Ns::None, name))?.to_owned()));
+            properties.labels.push(
+                ["id", "enabled", "method", "siteId", "contentBits", "removed"]
+                    .into_iter()
+                    .filter_map(of)
+                    .collect(),
+            );
+        }
+    }
     let mut name = None;
     let mut xml = Xml::new(&package.properties[2]);
     while let Some(event) = xml.next() {

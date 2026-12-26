@@ -88,8 +88,9 @@ pub(super) struct Package<'d> {
     pub(super) bands: HashMap<String, Text>,
     theme: String,
     fonts: String,
-    /// What is said of the document as a whole: by all programs alike, by Word, and by names that somebody chose.
-    pub(super) properties: [String; 3],
+    /// What is said of the document as a whole: by all programs alike, by Word, by names that somebody chose, and by the
+    /// office that says how confidential it is.
+    pub(super) properties: [String; 4],
     /// WriteThen wrote it, and nothing else since.
     pub(super) ours: bool,
     /// Something was not there, or not whole.
@@ -104,7 +105,7 @@ impl<'d> Package<'d> {
 
     /// Whether there is a part whose name begins so.
     pub(super) fn has_part_in(&self, folder: &str) -> bool {
-        self.zip.names().any(|name| name.starts_with(folder))
+        self.zip.names().any(|name| name.starts_with(folder) && name != "docmetadata/labelinfo.xml")
     }
 
     pub(super) fn text(&self, name: &str) -> Option<String> {
@@ -148,8 +149,9 @@ impl<'d> Package<'d> {
         let bands = document.relations.iter().filter(|r| matches!(r.kind.as_str(), "header" | "footer"));
         damaged.set(damaged.get() || bands.clone().count() > MOST_BANDS);
         let bands = bands.take(MOST_BANDS).map(|r| (r.id.clone(), with_names(&r.target))).collect();
-        let properties = ["core-properties", "extended-properties", "custom-properties"]
-            .map(|kind| find(kind).and_then(|name| read(&name)).unwrap_or_default());
+        let properties =
+            ["core-properties", "extended-properties", "custom-properties", "classificationlabels"]
+                .map(|kind| find(kind).and_then(|name| read(&name)).unwrap_or_default());
         Ok(Package {
             styles: whole("styles"),
             numbering: whole("numbering"),

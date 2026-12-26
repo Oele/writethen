@@ -703,12 +703,20 @@ fn what_nobody_sees_comes_back() {
     let settings = "<w:trackRevisions/><w:defaultTabStop w:val=\"709\"/><w:autoHyphenation/>";
     let rels = "<Relationships><Relationship Id=\"a\" Type=\"/officeDocument\" Target=\"word/document.xml\"/>\
         <Relationship Id=\"b\" Type=\"/metadata/core-properties\" Target=\"docProps/core.xml\"/>\
-        <Relationship Id=\"c\" Type=\"/custom-properties\" Target=\"docProps/custom.xml\"/></Relationships>";
+        <Relationship Id=\"c\" Type=\"/custom-properties\" Target=\"docProps/custom.xml\"/>\
+        <Relationship Id=\"d\" Type=\"/classificationlabels\" Target=\"docMetadata/LabelInfo.xml\"/></Relationships>";
+    let label =
+        "<l:labelList xmlns:l=\"l\"><l:label id=\"{0-1}\" enabled=\"1\" siteId=\"{2}\"/></l:labelList>";
     let core = "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:title>Plan &amp; more</dc:title>\
         <dc:creator>Jo</dc:creator><cp:lastModifiedBy>Ann</cp:lastModifiedBy></cp:coreProperties>";
     let custom = "<Properties xmlns:vt=\"v\"><property fmtid=\"x\" pid=\"2\" name=\"Number\"><vt:lpwstr>A 12</vt:lpwstr>\
         </property></Properties>";
-    let parts = [("_rels/.rels", rels), ("docProps/core.xml", core), ("docProps/custom.xml", custom)];
+    let parts = [
+        ("_rels/.rels", rels),
+        ("docProps/core.xml", core),
+        ("docProps/custom.xml", custom),
+        ("docMetadata/LabelInfo.xml", label),
+    ];
     let opened = opened(&body, &[&[("settings", settings)], &parts[..]].concat());
     assert_eq!(opened.lost.said(Language::ENGLISH), None);
     let doc = opened.document;
@@ -725,6 +733,8 @@ fn what_nobody_sees_comes_back() {
     assert!(!parts.part("docprops/core.xml").contains("Ann"));
     assert!(!parts.part("word/styles.xml").contains("widowControl"));
     assert!(parts.part("docprops/custom.xml").contains("name=\"Number\"><vt:lpwstr>A 12<"));
+    let label = "<clbl:label id=\"{0-1}\" enabled=\"1\" siteId=\"{2}\"/>";
+    assert!(parts.part("docmetadata/labelinfo.xml").contains(label));
     // A size that somebody chose is that.
     let doc = edited(doc, |s| {
         choose(s, (0, 0), (0, 5));
@@ -831,6 +841,7 @@ fn what_is_lost_is_known() {
         ("word/fonts/font1.odttf", "the fonts within the file"),
         ("_xmlsignatures/sig1.xml", "the digital signature"),
         ("word/vbaProject.bin", "something that WriteThen does not know"),
+        ("docMetadata/other.xml", "something that WriteThen does not know"),
     ] {
         assert_eq!(said(&p("a"), &[(part, "x")]), expected);
     }

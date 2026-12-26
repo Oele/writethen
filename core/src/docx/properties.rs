@@ -20,7 +20,7 @@ const PACKAGE: &str = "http://schemas.openxmlformats.org/package/2006/metadata/c
 /// The parts for what is said of a document, of which there may be nothing.
 pub(super) fn parts(of: Option<&Properties>) -> Vec<Said> {
     let nothing = Properties::default();
-    let Properties { core, company, own } = of.unwrap_or(&nothing);
+    let Properties { core, company, own, labels } = of.unwrap_or(&nothing);
     let mut text = format!("{HEAD}<Properties xmlns=\"{OFFICE}/extended-properties\">");
     element("Application", PROGRAM, &mut text);
     company.iter().for_each(|(name, says)| element(name, says, &mut text));
@@ -63,6 +63,27 @@ pub(super) fn parts(of: Option<&Properties>) -> Vec<Said> {
             name: "docProps/custom.xml",
             kind: "custom-properties",
             content: "application/vnd.openxmlformats-officedocument.custom-properties+xml",
+            text,
+        });
+    }
+    if !labels.is_empty() {
+        let mut text = format!(
+            "{HEAD}<clbl:labelList xmlns:clbl=\"http://schemas.microsoft.com/office/2020/mipLabelMetadata\">"
+        );
+        for label in labels {
+            text.push_str("<clbl:label");
+            for (name, says) in label {
+                write!(text, " {name}=\"").unwrap();
+                escape(says, &mut text);
+                text.push('"');
+            }
+            text.push_str("/>");
+        }
+        text.push_str("</clbl:labelList>");
+        parts.push(Said {
+            name: "docMetadata/LabelInfo.xml",
+            kind: "http://schemas.microsoft.com/office/2020/02/relationships/classificationlabels",
+            content: "application/vnd.ms-office.classificationlabels+xml",
             text,
         });
     }
