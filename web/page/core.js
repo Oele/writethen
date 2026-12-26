@@ -207,9 +207,15 @@ export async function loadCore(url, stopped) {
     constructor(at) {
       this.at = at;
     }
-    /** A new document with it. */
-    open() {
-      return new Session(wasm.web_rich_open(this.at));
+    /** A new document with it, or with `own` the one whose file this .docx is. */
+    open(own) {
+      const session = new Session(wasm.web_rich_open(this.at));
+      if (own) session.call("own_docx");
+      return session;
+    }
+    /** `Session.broughtBack` with the .docx that the document was in. */
+    broughtBack(session) {
+      wasm.wt_rich_brought_back(this.at, session.at);
     }
     /** File ▸ Insert Document/Graphic… with it. */
     insert(session) {
@@ -460,6 +466,11 @@ export async function loadCore(url, stopped) {
         user, if there is anything: why there is none, or what it lacks. */
     copy(format) {
       return { copy: this.bytes(`save_${format}`), said: this.text("copy_said") };
+    }
+    /** What would be lost with the .docx that `copy` made as the document's own file, in words; null for nothing that
+        the user does not know of. With `replaces` it takes the place of the one that the document was opened from. */
+    docxLost(replaces) {
+      return this.text("docx_lost", replaces ? 1 : 0);
     }
     /** Calls one that gives bytes; null if it has none. */
     bytes(name) {

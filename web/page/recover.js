@@ -9,8 +9,12 @@ import { host } from "./host.js";
 const QUIET = 3_000;
 /** While someone goes on typing there is one this often. */
 const LONGEST = 30_000;
-/** What a copy looks like. Whoever changes that takes the next number, and still reads the older ones. */
-export const FORMAT = 1;
+/** What a copy looks like. Whoever changes that takes the next number, and still reads the older ones: that of a Word
+    document is another, as those that know the first one only would save WriteNow's file in its place. */
+export const [FORMAT, OF_WORD] = [1, 2];
+export const isKnown = (format) => format === FORMAT || format === OF_WORD;
+
+const formatOf = ({ word }) => (word ? OF_WORD : FORMAT);
 
 const STORE = "copies";
 /** Marks the copy of a tab that was closed on purpose: a page that goes has no time for the database. */
@@ -60,7 +64,7 @@ const browser = {
       const id = crypto.randomUUID();
       if (await this.hold(id)) this.id = id;
     }
-    await this.ask("readwrite", (copies) => copies.put({ ...about, id: this.id, format: FORMAT, when: Date.now(), bytes }));
+    await this.ask("readwrite", (copies) => copies.put({ ...about, id: this.id, format: formatOf(about), when: Date.now(), bytes }));
   },
   drop() {
     this.trying(false);
@@ -96,7 +100,7 @@ const browser = {
   async list() {
     const all = (await this.ask("readonly", (copies) => copies.getAll())).filter(({ id }) => !this.passed.has(id));
     const tried = ({ id }) => localStorage.getItem(TRIED + id) !== null;
-    const strange = (copy) => (copy.format !== FORMAT ? 2 : tried(copy) ? 1 : 0);
+    const strange = (copy) => (!isKnown(copy.format) ? 2 : tried(copy) ? 1 : 0);
     return all.sort((a, b) => strange(a) - strange(b) || b.when - a.when);
   },
   /** One whose tab is gone, for this tab from now on; null if there is none. */
@@ -124,12 +128,12 @@ const browser = {
   /** Whether there is another one to bring back. */
   async more() {
     const held = new Set((await navigator.locks.query()).held.map(({ name }) => name));
-    return (await this.list()).some(({ id, format }) => format === FORMAT && !held.has(`writethen-copy-${id}`));
+    return (await this.list()).some(({ id, format }) => isKnown(format) && !held.has(`writethen-copy-${id}`));
   },
 };
 
 const program = {
-  put: (bytes, about) => host.keepCopy(bytes, { ...about, format: FORMAT }),
+  put: (bytes, about) => host.keepCopy(bytes, { ...about, format: formatOf(about) }),
   drop: () => host.dropCopy(),
   trying: (now) => host.tryCopy(now),
   leave: () => host.leaveCopy(),

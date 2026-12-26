@@ -427,8 +427,10 @@ export async function pageDialog(next) {
     places are the numbers that `saveDialog` gives. */
 const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"], ["Word (.docx)", ".docx"]]
   .map(([label, extension], number) => ({ label, extension, number, older: false }));
+/** The place in it of Word's. */
+export const WORD = 6;
 /** The same in Modern: the older kinds stand last, below a line. */
-const MODERN = [0, 5, 6, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
+const MODERN = [0, 5, WORD, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
 MODERN[0].label = "WriteThen (.wn, opens in WriteNow 4 too)";
 
 // The names of files, by the same rule as the applications have (desktop/src/ask.rs).
@@ -440,15 +442,18 @@ function withExtension(name, type) {
 /** The name of a file of that type: one that has some extension stays as it is. */
 export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
 
-/** Save As…: the name to save under and as what, a number in TYPES. */
-export async function saveDialog(name, classic) {
+/** Save As…: the name to save under and as what, a number in TYPES, of which `type` is proposed. `own` is what the
+    document's own file is of, if it could be saved there. */
+export async function saveDialog(name, classic, type, own) {
   const kinds = classic ? TYPES : MODERN;
+  const proposed = kinds.findIndex(({ number }) => number === type);
   if (host) {
-    const place = await host.saveAs(name, kinds.map(({ label, extension, older }) => ({ label: say(label), extension, older })));
+    const types = kinds.map(({ label, extension, older, number }) => ({ label: say(label), extension, older, own: number === own }));
+    const place = await host.saveAs(name, types, proposed);
     return place && { ...place, type: kinds[place.type].number };
   }
-  const input = element("input", { value: withExtension(name, 0), required: true });
-  const types = kinds.map(({ label }, n) => option("type", label, n === 0));
+  const input = element("input", { value: withExtension(name, type), required: true });
+  const types = kinds.map(({ label }, n) => option("type", label, n === proposed));
   types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, kinds[n].number))));
   const named = Object.assign(field("Save this document as", input), { className: "above" });
   const [old, below] = [kinds.findIndex(({ older }) => older), [...types]];
@@ -457,8 +462,8 @@ export async function saveDialog(name, classic) {
   const shown = show("Save As", content, ["Cancel", "Save"]);
   input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
   if ((await shown) !== "Save") return null;
-  const [given, type] = [input.value.trim(), kinds[types.findIndex((t) => t.firstChild.checked)].number];
-  return given ? { name: fileName(given, type), type } : null;
+  const [given, chosen] = [input.value.trim(), kinds[types.findIndex((t) => t.firstChild.checked)].number];
+  return given ? { name: fileName(given, chosen), type: chosen } : null;
 }
 
 /** Insert Date/Time… in Modern: one of the forms of dates.js, those as text or those of a marker. */

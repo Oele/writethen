@@ -299,7 +299,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
     const asked = indexedDB.open("writethen", 1);
     asked.onsuccess = () => {
       const work = asked.result.transaction("copies", "readwrite");
-      work.objectStore("copies").put({ id: "later", format: 2, name: "Plan", when: Date.now(), pages: [] });
+      work.objectStore("copies").put({ id: "later", format: 9, name: "Plan", when: Date.now(), pages: [] });
       work.oncomplete = () => (asked.result.close(), resolve());
     };
   }));
@@ -323,7 +323,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await next.type("Another");
   await kept(next, "Plan", "Untitled");
   await next.press("⌘z");
-  await becomes("the copies", () => copies(next), [["Plan", 2]]);
+  await becomes("the copies", () => copies(next), [["Plan", 9]]);
   await next.page.reload();
   await next.ready();
   await next.asked(strange);

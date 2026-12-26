@@ -107,8 +107,9 @@ export const host = start ? {
       next time. */
   tryCopy: (now) => ask({ ask: "try-copy", now }),
   leaveCopy: () => ask({ ask: "leave-copy" }),
-  /** Asks where: {file, name, type}, a number in `types`, or null. */
-  saveAs: (name, types) => told({ ask: "save-as", name, types }),
+  /** Asks where, with the type of this number in `types` chosen: {file, name, type, own}, or null; `own` is whether
+      that is the document's present file. */
+  saveAs: (name, types, chosen) => told({ ask: "save-as", name, types, chosen }),
   /** Puts bytes there; with `own` it is the document's file from then on. */
   write: ({ file }, bytes, own) => put({ ask: "write", file, own }, bytes),
   /** The region that the system was set to, as in "NL", or "". */

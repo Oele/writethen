@@ -4,7 +4,7 @@ import { base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
-  aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
+  WORD, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
   fileName, focusText, focusTextAgain, lineDialog, linesDialog, lookDialog, pageDialog, pageSetupDialog,
   paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
 } from "./dialogs.js";
@@ -21,7 +21,7 @@ import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences, usualUnit } from "./preferences.js";
 import { preview, printDocument } from "./print.js";
 import { buildReader, buildVoice } from "./reader.js";
-import { FORMAT, buildRecovery } from "./recover.js";
+import { OF_WORD, buildRecovery, isKnown } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
 import { buildStyleBar, buildStyles, isStyleKey } from "./styles.js";
@@ -46,6 +46,7 @@ applyPreferences(session);
 let untitled = say(host?.untitled ?? "Untitled");
 let name = untitled;
 let named = false; // whether Save knows what to call it
+let word = false; // whether its own file is a .docx (docs/docx.md)
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
 let fresh = true; // whether it is still the one that the page began with
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
@@ -600,20 +601,20 @@ keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 
 // Documents.
-/** Another document in the place of this one, whose file is `own`; without one Save asks for a name.
-    Whether it came to that. */
-async function use(next, title, own) {
+/** Another document in the place of this one, whose file is `own`, a .docx if `isWord`; without one Save asks for a
+    name. Whether it came to that. */
+async function use(next, title, own, isWord) {
   if (!(await leave())) {
     next.close();
     return false;
   }
   recovery.forget();
-  put(next, title, own);
+  put(next, title, own, isWord);
   return true;
 }
-function put(next, title, own) {
+function put(next, title, own, isWord = false) {
   session.close();
-  [session, name, named, unsaved, fresh, copied] = [next, title, !!own, false, false, {}];
+  [session, name, named, word, unsaved, fresh, copied] = [next, title, !!own, isWord, false, false, {}];
   host?.adopt(own);
   spelling.ready(session);
   merging.ready();
@@ -654,9 +655,11 @@ async function openFile() {
   $("file").click();
 }
 $("file").addEventListener("change", (e) => e.target.files[0] && open(e.target.files[0]));
-/** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF, Word. The file stays
-    as it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
-const nameMade = (file) => file.name.replace(/\.(wn|mw|rtf|docx?)$/i, "") + (preferences().classic ? " (WN4)" : "");
+/** Whether a file is what Save writes for a Word document: with another name it is a template, or one with macros. */
+const isDocx = (file, bytes) => /\.docx$/i.test(file.name ?? "") && bytes[0] === 0x50 && bytes[1] === 0x4b;
+/** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF, in Classic Word. The
+    file stays as it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
+const nameMade = (file) => file.name.replace(/\.(wn|mw|rtf|do[ct][xm]?)$/i, "") + (preferences().classic ? " (WN4)" : "");
 /** Shows a file's document in the place of this one: whether it does. */
 async function open(file) {
   const bytes = await contents(file);
@@ -670,8 +673,9 @@ async function open(file) {
     return done;
   }
   let [shown, said] = [false, null];
+  const own = !preferences().classic && isDocx(file, bytes);
   const isRich = await Session.richText(bytes, pixels, async (rich) => {
-    shown = await use(rich.open(), nameMade(file), null);
+    shown = await use(rich.open(own), own ? file.name : nameMade(file), own ? file : null, own);
     said = shown && rich.said();
   });
   if (said) await alertBox(said, ["OK"]);
@@ -719,14 +723,16 @@ async function bringBack(copy, trying) {
     if (answer !== "Try Again") return answer === "Discard" ? false : null;
   }
   await trying(true);
-  const next = copy.format === FORMAT ? Session.open(copy.bytes) : null;
+  const next = isKnown(copy.format) ? Session.open(copy.bytes) : null;
   if (!next) {
     await trying(false);
     const message = `A copy of “${copy.name}” was kept by another version of WriteThen, and this one cannot read it.`;
     return (await alertBox(message, ["OK", "Discard"])) === "Discard" ? false : null;
   }
-  next.broughtBack(copy.saved);
-  put(next, copy.name, copy.own);
+  const isWord = copy.format === OF_WORD;
+  if (!isWord || !copy.saved) next.broughtBack(copy.saved);
+  else await Session.richText(copy.saved, pixels, (rich) => rich.broughtBack(next));
+  put(next, copy.name, copy.own, isWord);
   named = copy.named;
   await trying(false);
   const [day, time] = moment(copy.when);
@@ -873,7 +879,7 @@ function download(content, title, type) {
 }
 /** Now what the document has is in its file. */
 function markSaved() {
-  session.call("saved");
+  session.call(word ? "saved_docx" : "saved");
   unsaved = false;
   tellChanges();
   recovery.touched();
@@ -882,39 +888,79 @@ function markSaved() {
 /** What the program says when it could not save: the document stays as changed as it was. */
 const failed = ({ message }) => alertBox(message, ["OK"]).then(() => false);
 
-/** Returns whether the document has been saved, as saveAs does. `replace` puts it in the place of
-    what another program has made of the file. */
-async function save(replace = false) {
+/** Returns whether the document has been saved, as saveAs does. */
+async function save() {
   if (!named) return saveAs();
+  if (!host && !word) name = fileName(name);
+  const { bytes, copy } = word ? await forWord(name, true) : { bytes: session.save() };
+  if (copy) return saveAs(true);
+  if (!bytes) return false;
   if (!host) {
-    name = fileName(name);
-    download(session.save(), name, "application/octet-stream");
+    download(bytes, name, word ? DOCX : "application/octet-stream");
     refresh();
     return markSaved();
   }
-  const wrong = host.save(session.save(), replace);
-  if (!wrong) return markSaved();
-  if (!wrong.changed) return failed(wrong);
-  const question = `Another program has changed “${name}” since it was opened or saved here. Replace it all the same?`;
-  return (await alertBox(question, ["Cancel", "Replace"])) === "Replace" && save(true);
+  let wrong = host.save(bytes, false);
+  if (wrong?.changed) {
+    const question = `Another program has changed “${name}” since it was opened or saved here. Replace it all the same?`;
+    if ((await alertBox(question, ["Cancel", "Replace"])) !== "Replace") return false;
+    wrong = host.save(bytes, true);
+  }
+  return wrong ? failed(wrong) : markSaved();
 }
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-/** In another format it saves a copy: the document keeps its name and its changes (spec/export.md). In Modern a copy
-    that has all of a document without a file will do for its file. */
-async function saveAs() {
-  const chosen = await saveDialog(name, preferences().classic);
+/** The bytes of the .docx that is to be the document's file. Where something would be lost that the user does not know
+    of it asks first: `copy` is whether the document is to stay as it is, and its file too, and without either it was
+    Cancel. `replaces` is whether it comes in the place of the file that the document was opened from. */
+async function forWord(name, replaces) {
+  givePngs(session, true);
+  const { copy: bytes } = session.copy("docx");
+  const lost = session.docxLost(replaces);
+  if (!lost) return { bytes };
+  const [question, more] = replaces
+    ? [`WriteThen cannot save everything that is in “${name}”.`, `This would be lost or changed: ${lost}. Save a copy to keep the file as it is.`]
+    : [`“${name}” cannot hold everything that is in this document.`, `This would be lost or changed: ${lost}. Save a copy to go on in the document as it is.`];
+  const yes = replaces && host ? "Replace" : "Save Anyway";
+  const answer = await alertBox(question, ["Save a Copy", yes, "Cancel"], more);
+  if (answer !== yes) return { copy: answer === "Save a Copy" && bytes };
+  session.call("docx_agreed", replaces ? 1 : 0);
+  return { bytes };
+}
+
+/** Puts a copy where Save As… was told to: whether that worked. */
+async function putCopy(chosen, copy, type) {
+  const wrong = host?.write(chosen, copy, false);
+  if (wrong) return failed(wrong);
+  if (!host) download(copy, chosen.name, type);
+  return true;
+}
+/** In a format that a document cannot go on in it saves a copy: the document keeps its name and its changes
+    (spec/export.md). In Modern an RTF copy that has all of a document without a file will do for its file, and a
+    document goes on in a .docx. `another` is to be made of its own .docx, for it to go on in, also in Classic. */
+async function saveAs(another = false) {
+  const { classic } = preferences();
+  const inWord = another || !classic;
+  const proposed = another ? say(`${name.replace(/\.docx$/i, "")} copy`) : name;
+  const chosen = await saveDialog(proposed, classic, word && inWord ? WORD : 0, !word ? 0 : inWord ? WORD : null);
   if (!chosen) return false;
-  if (chosen.type === 0) {
-    const wrong = host?.write(chosen, session.save(), true);
+  const isWord = chosen.type === WORD;
+  if (chosen.type === 0 || (isWord && inWord)) {
+    // What was asked about just now is not asked about again.
+    if (another) session.call("docx_agreed", 0);
+    const made = isWord ? await forWord(chosen.name, !!chosen.own) : { bytes: session.save() };
+    if (made.copy && chosen.own) return saveAs(true);
+    if (made.copy) await putCopy(chosen, made.copy, DOCX);
+    if (!made.bytes) return false;
+    const wrong = host?.write(chosen, made.bytes, true);
     if (wrong) return failed(wrong);
-    [name, named] = [chosen.name, true];
-    if (!host) return save();
+    [name, named, word] = [chosen.name, true, isWord];
+    if (!host) download(made.bytes, name, isWord ? DOCX : "application/octet-stream");
     refresh();
     return markSaved();
   }
   const text = (kind) => ({ copy: session.text("export", kind) });
-  if (chosen.type === 5 || chosen.type === 6) givePngs(session, true);
+  if (chosen.type === 5 || isWord) givePngs(session, true);
   const [type, made] = [
     ["text/plain;charset=utf-8", () => text(0)],
     ["text/plain;charset=utf-8", () => text(1)],
@@ -925,11 +971,9 @@ async function saveAs() {
   ][chosen.type - 1];
   const { copy, said } = made();
   if (copy === null) return failed({ message: said });
-  const wrong = host?.write(chosen, copy, false);
-  if (wrong) return failed(wrong);
-  if (!host) download(copy, chosen.name, type);
+  if (!(await putCopy(chosen, copy, type))) return false;
   if (said) await alertBox(said, ["OK"]);
-  if (said || named || preferences().classic || (chosen.type !== 5 && chosen.type !== 6)) return false;
+  if (said || named || classic || chosen.type !== 5) return false;
   // Nothing to save, and still no empty window for the next file.
   fresh = false;
   return markSaved();
@@ -1301,7 +1345,7 @@ if (host) {
   window.addEventListener("beforeunload", (e) => !over && changed() && e.preventDefault());
 }
 recovery = buildRecovery({
-  changed, copy: () => session.unsavedCopy(), about: () => ({ name, named }), show: bringBack,
+  changed, copy: () => session.unsavedCopy(), about: () => ({ name, named, word }), show: bringBack,
   untouched: () => !launched && untouched(),
 });
 resized.observe(desk);
