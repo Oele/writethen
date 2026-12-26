@@ -12,8 +12,10 @@ runs=$(ask "workflows/check.yml/runs?head_sha=$GITHUB_SHA&event=push&status=comp
   '.workflow_runs[] | select(.head_branch | startswith("try/")) | .id') || exit 0
 for run in $runs; do
   # The run itself succeeds also when a job of it did not. Of a job that ran more than once, the last time counts.
+  # When GitHub had no Mac to try the signature on, that job is cancelled: main signs for itself, and sees then.
   good=$(ask "runs/$run/jobs?filter=all&per_page=100" '.total_count <= 100 and ([.jobs | group_by(.name)[]
-    | max_by(.run_attempt).conclusion | select(. != "skipped")] | length > 0 and all(. == "success"))') || continue
+    | max_by(.run_attempt) | select(.conclusion != "skipped" and [.name, .conclusion] != ["publish-mac", "cancelled"])
+    | .conclusion] | length > 0 and all(. == "success"))') || continue
   # Twice the same name is from such a job as well, and who knows which is the good one.
   there=$(ask "runs/$run/artifacts?per_page=100" '["app", "flatpak", "package", "web", "windows-package"] as $all
     | [.artifacts[] | select(.expired | not).name | select(IN($all[]))] | sort == $all') || continue
