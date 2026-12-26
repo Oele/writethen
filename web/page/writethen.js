@@ -4,13 +4,14 @@ import { base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
-  WORD, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
+  DOCX, WORD, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
   fileName, focusText, focusTextAgain, lineDialog, linesDialog, lookDialog, pageDialog, pageSetupDialog,
-  paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, windowsDialog,
+  paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, typeFor, windowsDialog, withExtension,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { dateForms, insertDate, setClock } from "./dates.js";
 import { newDocument, saveAsDefault, textDocument } from "./default.js";
+import { fileOf, ownFile, pickOpen, pickPlace, writeFile, writes } from "./disk.js";
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { Unreadable, contents, host } from "./host.js";
@@ -47,6 +48,7 @@ let untitled = say(host?.untitled ?? "Untitled");
 let name = untitled;
 let named = false; // whether Save knows what to call it
 let word = false; // whether its own file is a .docx (docs/docx.md)
+let onDisk = null; // that file, in a browser that lets the page write in it (disk.js)
 let unsaved = false; // whether it is one that was made elsewhere and has never been saved
 let fresh = true; // whether it is still the one that the page began with
 let toldChanged = false; // whether the program round the page knows of changes that are not saved
@@ -602,9 +604,9 @@ keys.addEventListener("blur", draw);
 
 // Documents.
 /** Another document in the place of this one, whose file is `own`, a .docx if `isWord`; without one Save asks for a
-    name. Whether it came to that. */
-async function use(next, title, own, isWord) {
-  if (!(await leave())) {
+    name. `given` is whether the user let go of this one's changes already. Whether it came to that. */
+async function use(next, title, own, isWord, given = false) {
+  if (!given && !(await leave())) {
     next.close();
     return false;
   }
@@ -615,6 +617,7 @@ async function use(next, title, own, isWord) {
 function put(next, title, own, isWord = false) {
   session.close();
   [session, name, named, word, unsaved, fresh, copied] = [next, title, !!own, isWord, false, false, {}];
+  onDisk = own?.handle ? own : null;
   host?.adopt(own);
   spelling.ready(session);
   merging.ready();
@@ -638,6 +641,7 @@ function tellChanges() {
 const untouched = () => fresh && !named && !changed();
 /** WriteNow's question before a changed document goes; false for Cancel. */
 async function leave() {
+  if (saving) await saving;
   if (!changed()) return true;
   const ask = preferences().classic ? [`Save changes to the WriteNow document “${name}” before closing?`]
     : [`Do you want to save the changes to “${name}”?`, named ? "If you do not, what you changed since you last saved it is lost." : "If you do not, all that you wrote in it is lost."];
@@ -651,6 +655,11 @@ async function openFile() {
     const file = await host.open();
     return file && inWindow(file);
   }
+  if (writes()) {
+    const picked = await pickOpen();
+    if (picked) return open(await fileOf(picked), picked);
+    if (picked === null) return;
+  }
   $("file").value = "";
   $("file").click();
 }
@@ -660,22 +669,30 @@ const isDocx = (file, bytes) => /\.docx$/i.test(file.name ?? "") && bytes[0] ===
 /** What a document is called that is made of a file of another kind: an older one, MacWrite, RTF, in Classic Word. The
     file stays as it is, so Save asks for a name. WriteNow puts its version behind it (spec/file-format-2.md, spec/import.md). */
 const nameMade = (file) => file.name.replace(/\.(wn|mw|rtf|do[ct][xm]?)$/i, "") + (preferences().classic ? " (WN4)" : "");
-/** Shows a file's document in the place of this one: whether it does. */
-async function open(file) {
+/** Shows a file's document in the place of this one: whether it does. With its `handle` Save can write in it (disk.js). */
+async function open(file, handle) {
+  // It may be the file of this document: then it is read once that has been saved.
+  let given = false;
+  if (handle && onDisk && (await handle.isSameEntry(onDisk.handle))) {
+    if (!(await leave())) return false;
+    given = changed();
+    file = await fileOf(handle);
+  }
   const bytes = await contents(file);
+  const own = handle ? await ownFile(handle, bytes) : file;
   const next = Session.open(bytes);
-  if (next && Session.older(bytes)) return use(next, nameMade(file), null);
+  if (next && Session.older(bytes)) return use(next, nameMade(file), null, false, given);
   if (next) {
-    const done = await use(next, file.name ?? untitled, file.name === null ? null : file);
+    const done = await use(next, file.name ?? untitled, file.name === null ? null : own, false, given);
     unsaved = done && file.name === null;
     tellChanges();
     recovery.touched();
     return done;
   }
   let [shown, said] = [false, null];
-  const own = !preferences().classic && isDocx(file, bytes);
+  const isOwn = !preferences().classic && isDocx(file, bytes);
   const isRich = await Session.richText(bytes, pixels, async (rich) => {
-    shown = await use(rich.open(own), own ? file.name : nameMade(file), own ? file : null, own);
+    shown = await use(rich.open(isOwn), isOwn ? file.name : nameMade(file), isOwn ? own : null, isOwn, given);
     said = shown && rich.said();
   });
   if (said) await alertBox(said, ["OK"]);
@@ -683,7 +700,7 @@ async function open(file) {
   const text = await textIn(file, bytes, 0);
   if (text === null) return false;
   const breaks = await askLineBreaks(file.name, text);
-  return breaks !== null && use(textDocument(Session, text, breaks), file.name.replace(/\.te?xt$/i, ""), null);
+  return breaks !== null && use(textDocument(Session, text, breaks), file.name.replace(/\.te?xt$/i, ""), null, false, given);
 }
 /** The day, if it is not today, and the time of a moment. */
 function moment(time) {
@@ -772,9 +789,12 @@ window.addEventListener("drop", async (e) => {
   e.preventDefault();
   if ($("dialog").open) return;
   let at = isOnDesk(e) && place(e);
+  // The first one's, for Save: the browser gives it at once or not at all.
+  const item = writes() && [...e.dataTransfer.items].find(({ kind }) => kind === "file");
+  const handle = item && item.getAsFileSystemHandle?.().catch(() => null);
   for (const dropped of host ? await host.dropped(e.dataTransfer.files) : [...e.dataTransfer.files].slice(0, 1)) {
     if (!isPicture(dropped)) {
-      await (host ? inWindow(dropped) : open(dropped));
+      await (host ? inWindow(dropped) : open(dropped, await handle));
       continue;
     }
     // The next one goes behind it.
@@ -790,7 +810,7 @@ window.launchQueue?.setConsumer(async ({ files }) => {
   if (!files.length) return;
   launched = true;
   await looking;
-  open(await files[0].getFile());
+  open(await fileOf(files[0]), files[0]);
 });
 
 /** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
@@ -877,8 +897,9 @@ function download(content, title, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
-/** Now what the document has is in its file. */
-function markSaved() {
+/** Now what the document has is in its file, with what `agree` of `forWord` is about. */
+function markSaved(agree) {
+  agree?.();
   session.call(word ? "saved_docx" : "saved");
   unsaved = false;
   tellChanges();
@@ -888,48 +909,176 @@ function markSaved() {
 /** What the program says when it could not save: the document stays as changed as it was. */
 const failed = ({ message }) => alertBox(message, ["OK"]).then(() => false);
 
+/** What asks something while the user went on waits until no other dialog is open. */
+async function noDialog() {
+  const dialog = $("dialog");
+  while (dialog.open) await new Promise((closed) => dialog.addEventListener("close", () => setTimeout(closed), { once: true }));
+}
+
+let saving = null; // a Save that has not ended: whether it saved
+/** In a browser one Save goes after the other. One that waited for another has nothing more to do if that went wrong, or
+    if nothing was changed since. */
+async function inTurn(job, isSave) {
+  if (host) return job();
+  while (saving) {
+    const done = await saving;
+    if (isSave && !(done && changed())) return done;
+  }
+  const work = job();
+  saving = work.catch(() => false).then((done) => {
+    saving = null;
+    if (!over) session.call("saving", 0);
+    return done;
+  });
+  await saving;
+  return work;
+}
 /** Returns whether the document has been saved, as saveAs does. */
-async function save() {
-  if (!named) return saveAs();
-  if (!host && !word) name = fileName(name);
-  const { bytes, copy } = word ? await forWord(name, true) : { bytes: session.save() };
-  if (copy) return saveAs(true);
+const save = () => inTurn(saveNow, true);
+const saveAs = () => inTurn(saveAsNow, false);
+
+/** What is to be in the document's file, as `forWord` gives it. Where somebody may type on while that is written, it is
+    the document as it is now that will have been saved. */
+async function make(isWord, name, replaces, sure) {
+  const made = isWord ? await forWord(name, replaces, sure) : { bytes: session.save() };
+  if (!host) session.call("saving", 1);
+  return made;
+}
+
+async function saveNow() {
+  // A document without a file: the browser asks for that, or WriteThen for a name.
+  const asks = !onDisk && writes();
+  if (!named && !asks) return saveAsNow();
+  const proposed = word ? name : named ? fileName(name) : withExtension(name, 0);
+  const { bytes, copy, agree } = await make(word, name, true);
+  if (copy) return saveAsNow(true);
   if (!bytes) return false;
+  if (asks) return (await goOn(bytes, proposed, word, agree)) ?? saveNow();
+  if (onDisk) return saveOnDisk(bytes, agree);
   if (!host) {
+    name = proposed;
     download(bytes, name, word ? DOCX : "application/octet-stream");
     refresh();
-    return markSaved();
+    return markSaved(agree);
   }
   let wrong = host.save(bytes, false);
   if (wrong?.changed) {
-    const question = `Another program has changed “${name}” since it was opened or saved here. Replace it all the same?`;
-    if ((await alertBox(question, ["Cancel", "Replace"])) !== "Replace") return false;
+    if (!(await replacesOthers())) return false;
     wrong = host.save(bytes, true);
   }
   return wrong ? failed(wrong) : markSaved();
 }
+/** Whether the file is to be replaced though another program has changed it. */
+const replacesOthers = async () => (await alertBox(
+  `Another program has changed “${name}” since it was opened or saved here. Replace it all the same?`, ["Cancel", "Replace"])) === "Replace";
 
-const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** Why the browser did not write a file (disk.js). */
+const WHY = {
+  refused: "The browser lets WriteThen change the file only if you agree to that. Try again, or save the document in another file.",
+  gone: "The file is no longer where it was. It may have been moved or deleted, or its disk is not connected.",
+  failed: "The disk may be full, or the file may be protected or in use by another program.",
+};
+/** Says that a file was not written, and asks what now: "Try Again", "Save As…" or "Cancel". */
+async function notSaved(name, why) {
+  await noDialog();
+  const [again, elsewhere] = ["Try Again", "Save As…"];
+  return alertBox(`“${name}” is not saved.`, [...(why === "refused" ? [again, elsewhere] : [elsewhere, again]), "Cancel"], WHY[why]);
+}
+/** Save in the document's own file, by the browser. */
+async function saveOnDisk(bytes, agree) {
+  for (let anyhow = false; ;) {
+    const wrong = await writeFile(onDisk, bytes, anyhow);
+    if (!wrong) break;
+    if (wrong === "changed") {
+      await noDialog();
+      if (!(await replacesOthers())) return false;
+      anyhow = true;
+      continue;
+    }
+    const answer = await notSaved(name, wrong);
+    if (answer === "Save As…") return (await goOn(bytes, name, word, agree)) ?? saveAsNow();
+    if (answer !== "Try Again") return false;
+  }
+  refresh();
+  return markSaved(agree);
+}
+/** The document goes on in a file that the browser's dialog asks for: whether it does, or undefined if the browser has
+    no such dialog after all. */
+async function goOn(bytes, proposed, isWord, agree) {
+  const chosen = await putWhere(bytes, proposed, isWord ? WORD : 0, true);
+  if (!chosen) return chosen === null ? false : undefined;
+  if (chosen === onDisk) return saveNow();
+  [name, named, word, onDisk] = [chosen.handle.name, true, isWord, chosen];
+  refresh();
+  return markSaved(agree);
+}
+/** Asks with the browser's dialog where a file goes, of a type of `saveDialog`, and puts it there: the file (disk.js),
+    null if it did not come to that, or undefined if the browser refuses the dialog. All other questions come before, as
+    that dialog empties a file that is there. `goesOn` is whether the document goes on in it: then the answer can be
+    its present file too, `onDisk`, in which nothing was written. */
+async function putWhere(content, proposed, type, goesOn) {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+  if (!goesOn && proposed === onDisk?.handle.name) {
+    const [, stem, extension] = /^(.*?)(\.\w+)?$/s.exec(proposed);
+    proposed = say(`${stem} copy`) + (extension ?? "");
+  }
+  const before = onDisk && (await fileOf(onDisk.handle).then(contents).catch(() => null));
+  for (;;) {
+    // The browser shows it only if something was clicked or typed in the last seconds.
+    if (navigator.userActivation?.isActive === false
+      && (await alertBox(`Do you want to save the changes to “${name}”?`, ["Save", "Cancel"])) !== "Save") return null;
+    const handle = await pickPlace(proposed, typeFor(type, preferences().classic), onDisk?.handle);
+    if (!handle) return handle;
+    const file = { handle };
+    if (onDisk && (await handle.isSameEntry(onDisk.handle))) {
+      if (before && !(await writeFile(file, before, true))) {
+        if (goesOn && (type === WORD) === word) return onDisk;
+        await alertBox("That document is currently in use. Save with a different name.", ["OK"]);
+        continue;
+      }
+      // It is empty now, and nobody can put back what was in it.
+      unsaved = true;
+      tellChanges();
+      recovery.touched();
+    }
+    let answer;
+    do {
+      const wrong = await writeFile(file, bytes, true);
+      if (!wrong) return file;
+      answer = await notSaved(handle.name, wrong);
+    } while (answer === "Try Again");
+    if (answer !== "Save As…") return null;
+  }
+}
+
 /** The bytes of the .docx that is to be the document's file. Where something would be lost that the user does not know
-    of it asks first: `copy` is whether the document is to stay as it is, and its file too, and without either it was
-    Cancel. `replaces` is whether it comes in the place of the file that the document was opened from. */
-async function forWord(name, replaces) {
+    of it asks first, unless they are `sure`: `copy` is whether the document is to stay as it is, and its file too, and
+    without either it was Cancel. `replaces` is whether it comes in the place of the file that the document was opened
+    from. `agree` is for when it is written, which the browser may still ask about: then the same is not asked again. */
+async function forWord(name, replaces, sure) {
   givePngs(session, true);
   const { copy: bytes } = session.copy("docx");
   const lost = session.docxLost(replaces);
   if (!lost) return { bytes };
+  const agree = () => session.call("docx_agreed", replaces ? 1 : 0);
+  if (sure) return { bytes, agree };
   const [question, more] = replaces
     ? [`WriteThen cannot save everything that is in “${name}”.`, `This would be lost or changed: ${lost}. Save a copy to keep the file as it is.`]
     : [`“${name}” cannot hold everything that is in this document.`, `This would be lost or changed: ${lost}. Save a copy to go on in the document as it is.`];
-  const yes = replaces && host ? "Replace" : "Save Anyway";
+  const yes = replaces && (host || onDisk) ? "Replace" : "Save Anyway";
   const answer = await alertBox(question, ["Save a Copy", yes, "Cancel"], more);
   if (answer !== yes) return { copy: answer === "Save a Copy" && bytes };
-  session.call("docx_agreed", replaces ? 1 : 0);
+  if (!host) return { bytes, agree };
+  agree();
   return { bytes };
 }
 
-/** Puts a copy where Save As… was told to: whether that worked. */
+/** Puts a copy where Save As… was told to: whether that worked, or undefined as `goOn`. */
 async function putCopy(chosen, copy, type) {
+  if (writes()) {
+    const put = await putWhere(copy, chosen.name, chosen.type, false);
+    return put && true;
+  }
   const wrong = host?.write(chosen, copy, false);
   if (wrong) return failed(wrong);
   if (!host) download(copy, chosen.name, type);
@@ -938,26 +1087,30 @@ async function putCopy(chosen, copy, type) {
 /** In a format that a document cannot go on in it saves a copy: the document keeps its name and its changes
     (spec/export.md). In Modern an RTF copy that has all of a document without a file will do for its file, and a
     document goes on in a .docx. `another` is to be made of its own .docx, for it to go on in, also in Classic. */
-async function saveAs(another = false) {
+async function saveAsNow(another = false) {
   const { classic } = preferences();
   const inWord = another || !classic;
   const proposed = another ? say(`${name.replace(/\.docx$/i, "")} copy`) : name;
-  const chosen = await saveDialog(proposed, classic, word && inWord ? WORD : 0, !word ? 0 : inWord ? WORD : null);
+  // The browser's dialog asks for the name, and does not tell which of two types with the same extension was chosen.
+  const asks = writes();
+  const chosen = asks && another ? { name: withExtension(proposed, WORD), type: WORD }
+    : await saveDialog(proposed, classic, word && inWord ? WORD : 0, !word ? 0 : inWord ? WORD : null, !asks);
   if (!chosen) return false;
   const isWord = chosen.type === WORD;
   if (chosen.type === 0 || (isWord && inWord)) {
     // What was asked about just now is not asked about again.
-    if (another) session.call("docx_agreed", 0);
-    const made = isWord ? await forWord(chosen.name, !!chosen.own) : { bytes: session.save() };
-    if (made.copy && chosen.own) return saveAs(true);
-    if (made.copy) await putCopy(chosen, made.copy, DOCX);
+    if (another && host) session.call("docx_agreed", 0);
+    const made = await make(isWord, chosen.name, !!chosen.own, another && !host);
+    if (made.copy && chosen.own) return saveAsNow(true);
+    if (made.copy && (await putCopy(chosen, made.copy, DOCX)) === undefined) return saveAsNow(another);
     if (!made.bytes) return false;
+    if (asks) return (await goOn(made.bytes, chosen.name, isWord, made.agree)) ?? saveAsNow(another);
     const wrong = host?.write(chosen, made.bytes, true);
     if (wrong) return failed(wrong);
-    [name, named, word] = [chosen.name, true, isWord];
+    [name, named, word, onDisk] = [chosen.name, true, isWord, null];
     if (!host) download(made.bytes, name, isWord ? DOCX : "application/octet-stream");
     refresh();
-    return markSaved();
+    return markSaved(made.agree);
   }
   const text = (kind) => ({ copy: session.text("export", kind) });
   if (chosen.type === 5 || isWord) givePngs(session, true);
@@ -971,7 +1124,10 @@ async function saveAs(another = false) {
   ][chosen.type - 1];
   const { copy, said } = made();
   if (copy === null) return failed({ message: said });
-  if (!(await putCopy(chosen, copy, type))) return false;
+  if (!host) session.call("saving", 1);
+  const put = await putCopy(chosen, copy, type);
+  if (put === undefined) return saveAsNow();
+  if (!put) return false;
   if (said) await alertBox(said, ["OK"]);
   if (said || named || classic || chosen.type !== 5) return false;
   // Nothing to save, and still no empty window for the next file.
@@ -1067,7 +1223,7 @@ async function chooseLook() {
 /** Once for everyone, after the document is there and all that was asked about it, and in one window. */
 async function firstLook() {
   if (isLookChosen()) return;
-  while ($("dialog").open) await new Promise((closed) => $("dialog").addEventListener("close", () => setTimeout(closed), { once: true }));
+  await noDialog();
   if (host) return (await host.asksLook()) && chooseLook();
   if (!navigator.locks) return chooseLook();
   return navigator.locks.request("writethen-look", { ifAvailable: true }, (lock) => lock && !isLookChosen() && chooseLook());
@@ -1123,10 +1279,10 @@ const commands = {
   new: () => (host ? host.show() : use(newDocument(Session), untitled, null)),
   saveAsDefault: () => saveAsDefault(session, name, preferences().classic),
   open: openFile,
-  save: () => save(),
+  save,
   saveAs,
   "alt+o": openFile,
-  "alt+s": () => save(),
+  "alt+s": save,
   undo,
   "alt+z": undo,
   redo: () => act((s) => s.call("redo")),
@@ -1342,10 +1498,10 @@ if (host) {
   });
   // Without it the page works as well, only not without a network.
   navigator.serviceWorker?.register("worker.js").catch(() => {});
-  window.addEventListener("beforeunload", (e) => !over && changed() && e.preventDefault());
+  window.addEventListener("beforeunload", (e) => !over && (changed() || (saving && writes())) && e.preventDefault());
 }
 recovery = buildRecovery({
-  changed, copy: () => session.unsavedCopy(), about: () => ({ name, named, word }), show: bringBack,
+  changed, copy: () => session.unsavedCopy(), about: () => ({ name, named, word, own: onDisk }), show: bringBack,
   untouched: () => !launched && untouched(),
 });
 resized.observe(desk);

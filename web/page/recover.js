@@ -64,7 +64,9 @@ const browser = {
       const id = crypto.randomUUID();
       if (await this.hold(id)) this.id = id;
     }
-    await this.ask("readwrite", (copies) => copies.put({ ...about, id: this.id, format: formatOf(about), when: Date.now(), bytes }));
+    const put = (own) => this.ask("readwrite", (copies) => copies.put({ ...about, own, id: this.id, format: formatOf(about), when: Date.now(), bytes }));
+    // Without its file (disk.js) where the browser does not keep that.
+    await put(about.own).catch((error) => (about.own ? put(null) : Promise.reject(error)));
   },
   drop() {
     this.trying(false);

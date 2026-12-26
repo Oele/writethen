@@ -65,7 +65,13 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
       e.preventDefault();
       answer(e.submitter.value);
     });
-    // Escape. The last dialog's close event may come when this one is already open.
+    // Escape, which answers at once: what is typed next comes after it. A field for a file has such an event too.
+    box.oncancel = (e) => {
+      if (e.target !== box) return;
+      e.preventDefault();
+      answer("Cancel");
+    };
+    // The last dialog's close event may come when this one is already open.
     box.onclose = () => box.open || answer("Cancel");
     dismiss = () => answer("Cancel");
     box.showModal();
@@ -423,19 +429,26 @@ export async function pageDialog(next) {
   return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? page.number : null;
 }
 
-/** What Save As… offers, in WriteNow's order with Word behind them, and what the names of such files end with. Their
-    places are the numbers that `saveDialog` gives. */
-const TYPES = [["WriteNow", ".wn"], ["Text", ".txt"], ["Text with line breaks", ".txt"], ["MacWrite", ".mw"], ["WriteNow 2.2", ".wn"], ["RTF", ".rtf"], ["Word (.docx)", ".docx"]]
-  .map(([label, extension], number) => ({ label, extension, number, older: false }));
+/** The media type of a .docx. */
+export const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/** What Save As… offers, in WriteNow's order with Word behind them, what the names of such files end with, and their
+    media types as in app.webmanifest. Their places are the numbers that `saveDialog` gives. */
+const TYPES = [["WriteNow", ".wn", "application/x-writenow"], ["Text", ".txt", "text/plain"], ["Text with line breaks", ".txt", "text/plain"], ["MacWrite", ".mw", "application/x-macwrite"], ["WriteNow 2.2", ".wn", "application/x-writenow"], ["RTF", ".rtf", "application/rtf"], ["Word (.docx)", ".docx", DOCX]]
+  .map(([label, extension, mime], number) => ({ label, extension, mime, number, older: false }));
 /** The place in it of Word's. */
 export const WORD = 6;
 /** The same in Modern: the older kinds stand last, below a line. */
 const MODERN = [0, 5, WORD, 1, 2, 3, 4].map((n) => ({ ...TYPES[n], older: n === 3 || n === 4 }));
 MODERN[0].label = "WriteThen (.wn, opens in WriteNow 4 too)";
+/** One of them for a dialog of the browser, which says itself what the names end with. */
+export function typeFor(type, classic) {
+  const { label, ...others } = (classic ? TYPES : MODERN).find(({ number }) => number === type);
+  return { ...others, label: say(label).replace(/ \(.*/, "") };
+}
 
 // The names of files, by the same rule as the applications have (desktop/src/ask.rs).
 /** A name with the extension of its type in the place of another type's. */
-function withExtension(name, type) {
+export function withExtension(name, type) {
   const has = TYPES.find(({ extension }) => name.length > extension.length && name.toLowerCase().endsWith(extension));
   return (has ? name.slice(0, -has.extension.length) : name) + TYPES[type].extension;
 }
@@ -443,8 +456,8 @@ function withExtension(name, type) {
 export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
 
 /** Save As…: the name to save under and as what, a number in TYPES, of which `type` is proposed. `own` is what the
-    document's own file is of, if it could be saved there. */
-export async function saveDialog(name, classic, type, own) {
+    document's own file is of, if it could be saved there. Without `asksName` a dialog of the browser asks for that. */
+export async function saveDialog(name, classic, type, own, asksName = true) {
   const kinds = classic ? TYPES : MODERN;
   const proposed = kinds.findIndex(({ number }) => number === type);
   if (host) {
@@ -455,10 +468,11 @@ export async function saveDialog(name, classic, type, own) {
   const input = element("input", { value: withExtension(name, type), required: true });
   const types = kinds.map(({ label }, n) => option("type", label, n === proposed));
   types.forEach((t, n) => (t.firstChild.onchange = () => (input.value = withExtension(input.value, kinds[n].number))));
+  if (!asksName) types[proposed].firstChild.autofocus = true;
   const named = Object.assign(field("Save this document as", input), { className: "above" });
   const [old, below] = [kinds.findIndex(({ older }) => older), [...types]];
   if (old > 0) below.splice(old, 0, element("hr"));
-  const content = [title("Save As"), named, element("p", { textContent: "Save as type" }), choice("Save as type", ...below)];
+  const content = [title("Save As"), ...(asksName ? [named] : []), element("p", { textContent: "Save as type" }), choice("Save as type", ...below)];
   const shown = show("Save As", content, ["Cancel", "Save"]);
   input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
   if ((await shown) !== "Save") return null;

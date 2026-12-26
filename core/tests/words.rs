@@ -97,6 +97,9 @@ const NOT_SHOWN: &[&str] = &[
     "Ctrl+V",
     "Unidentified",
     "Up",
+    // The browser's errors.
+    "AbortError",
+    "NotFoundError",
     // Names that are the same everywhere.
     "English",
     "Nederlands",

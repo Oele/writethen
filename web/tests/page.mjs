@@ -235,6 +235,8 @@ export function png(width, height) {
 
 /** In the page, before it begins: the user has chosen a look at another time. */
 const chooseLook = () => location.protocol === "http:" && localStorage.setItem("writethen.look-chosen", "1");
+/** The same: the page cannot write in the user's files, as in Safari and Firefox. */
+const noFiles = () => ["showOpenFilePicker", "showSaveFilePicker"].forEach((name) => delete window[name]);
 
 /** A test with the page in a new browser profile. A fault in the page fails it. With `worker` "block" the browser
     keeps no files of the page. A test that answers `host/` with `page.route` needs that: in WebKit the worker takes the
@@ -243,10 +245,11 @@ const chooseLook = () => location.protocol === "http:" && localStorage.setItem("
     computer. Without `chosen` nobody has chosen a look yet, and the page asks for it; with `classic` it was Classic, for
     WriteNow's keys and Undo. `locale` is the computer's language, with its region, and `timezoneId` where its clock is:
     without them it is in New York, with US Letter and inches. `speaks` is the language of the browser itself, which
-    writes the numbers in fields as is usual there. */
+    writes the numbers in fields as is usual there. `files` is what runs in the page before it begins to give it files
+    that it can write in (disk.test.mjs): without it there are none, in Chromium too. */
 export function pageTest(name, body, {
   width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false, dots = 0, chosen = true, classic = false,
-  locale = "en-US", timezoneId = "America/New_York", speaks = null,
+  locale = "en-US", timezoneId = "America/New_York", speaks = null, files = noFiles,
 } = {}) {
   test(name, { skip }, async () => {
     const others = {
@@ -258,6 +261,7 @@ export function pageTest(name, body, {
       ...(dots ? { viewport: null } : { viewport: { width, height }, deviceScaleFactor: scale }), serviceWorkers: worker, locale, timezoneId,
       permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"],
     });
+    await context.addInitScript(files);
     if (chosen) await context.addInitScript(chooseLook);
     if (classic) await context.addInitScript(() => {
       if (location.protocol === "http:") localStorage["writethen.preferences"] ??= JSON.stringify({ classic: true });
@@ -309,7 +313,7 @@ export function browserTest(name, body) {
     let context;
     const start = async () => {
       context = await engine.launchPersistentContext(profile, started);
-      await context.addInitScript(chooseLook);
+      for (const script of [noFiles, chooseLook]) await context.addInitScript(script);
       const tab = new Tab(context.pages()[0] ?? (await context.newPage()));
       await tab.open();
       return tab;
