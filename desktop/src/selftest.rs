@@ -529,6 +529,8 @@ impl Test {
         self.front(&second).await;
         self.press(&["ctrl+w"]).await;
         self.windows(1).await;
+        // Until the window that is left has the keyboard, a key goes to nobody.
+        self.front(window).await;
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
         self.write("one").await;
@@ -540,6 +542,7 @@ impl Test {
         self.press(&["ctrl+w"]).await;
         self.answer(&second, UNTITLED, "Don’t Save").await;
         self.windows(1).await;
+        self.front(window).await;
         // Quit closes a window that has a dialog open, and the dialog goes with it.
         self.press(&["ctrl+n"]).await;
         let second = self.newest(2).await;
