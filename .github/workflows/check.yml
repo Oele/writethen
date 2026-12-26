@@ -195,12 +195,18 @@ jobs:
           sleep 2
           bash mac/crash-test.sh
         timeout-minutes: 10
+      # An older version becomes a newer one, from a list on that Mac.
+      - if: ${{ !cancelled() && hashFiles('target/mac/selftest/letter.wn') != '' }}
+        run: bash mac/update-test.sh
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: mac-crash
-          path: target/mac/crash
+          path: |
+            target/mac/crash
+            target/mac/update
           if-no-files-found: ignore
           retention-days: 5
       # The page in Safari itself, by its own driver, before a change goes to main.
@@ -438,8 +444,8 @@ jobs:
           NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
-      # Signed it starts too: ten seconds later it is still there to be ended.
-      - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen & sleep 10; kill $!
+      # Signed it starts too: ten seconds later it is still there to be ended. It looks for no new version.
+      - run: target/mac/WriteThen.app/Contents/MacOS/WriteThen -SUEnableAutomaticChecks NO & sleep 10; kill $!
       - if: github.ref == 'refs/heads/main'
         working-directory: target/mac
         run: |
