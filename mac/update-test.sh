@@ -224,7 +224,8 @@ end
 
 begin asking
 expect "it shows the new version" within 30 says "$FOUND"
-expect "and what is new" says "• WriteThen"
+news=$(sed -n '/^## Nederlands$/,$ { /^- / { s///p; q; }; }' docs/new.md)
+expect "and what is new" says "• ${news:?nothing is in docs/new.md}"
 picture 1-found
 keys "Een brief"
 sleep 1
