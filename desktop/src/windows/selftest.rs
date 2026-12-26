@@ -742,6 +742,35 @@ impl Test {
         self.ends(&mut first).await;
     }
 
+    /// Starts the program itself behind this window, as when one goes on elsewhere until it is there: whoever
+    /// turns to it can type at once.
+    async fn started_behind(&self, window: &Window) {
+        self.front(window).await;
+        // SAFETY: a question or a wish, and nothing more; so below.
+        let _ = unsafe { LockSetForegroundWindow(LSFW_LOCK) };
+        let home = self.folder.join("behind");
+        let mut child = self.start(&home, Some(Path::new("letter.wn")));
+        let its = || windows_of(child.id()).first().copied();
+        self.becomes("a program that is started has its page", true, async || {
+            its().is_some_and(|its| title(its) == "letter.wn – WriteThen")
+        })
+        .await;
+        self.expect(window.is_active(), "behind the window that one is in");
+        let _ = unsafe { LockSetForegroundWindow(LSFW_UNLOCK) };
+        if let Some(its) = its() {
+            click(its, |place| (place.left + 200, place.top + 15));
+            self.becomes("a click on its title brings it to the front", true, async || unsafe {
+                GetForegroundWindow() == its
+            })
+            .await;
+        }
+        pause(500).await;
+        self.type_line("x").await;
+        self.becomes("what is typed then is in its document", 1, async || copies(&home).len()).await;
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
     /// Starts the program itself, types in its window until it has a copy, and kills it.
     pub async fn kill(&self, home: &Path, file: &Path) {
         let mut child = self.start(home, Some(file));
@@ -799,6 +828,7 @@ impl Test {
         self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;
         self.finer_screen(&window).await;
+        self.started_behind(&window).await;
         self.closing(window).await;
         self.recovering().await;
         self.one_program().await;

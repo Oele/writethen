@@ -19,6 +19,7 @@ use webview2_com::{
 };
 use windows::Win32::Foundation::{E_ABORT, E_POINTER, ERROR_FILE_NOT_FOUND, ERROR_PRODUCT_UNINSTALLED};
 use windows::Win32::System::Com::IStream;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetWindowTextW};
 use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
@@ -392,9 +393,12 @@ impl Frame {
         }
     }
 
-    /// Gives the page the keyboard, if the window has it.
+    /// Gives the page the keyboard, if the window has it. That may be before the window is in front: Windows does
+    /// not tell it again then.
     pub fn focus(&self) {
-        if let Some(view) = self.view.borrow().as_ref().filter(|_| self.is_active()) {
+        // SAFETY: it only asks.
+        let has_it = unsafe { GetFocus() } == self.hwnd;
+        if let Some(view) = self.view.borrow().as_ref().filter(|_| has_it) {
             let _ = unsafe { view.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
         }
     }
