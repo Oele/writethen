@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CrashTest.shared?.run()
         // When the first window is there.
         if !CommandLine.arguments.contains("--selftest") { FontNames.shared.look(after: 1) }
+        // No test goes near the network.
+        if CrashTest.shared == nil, !CommandLine.arguments.contains("--selftest") { Updates.shared.start() }
         // `WriteThen --selftest FOLDER` tries the application out and leaves pictures there.
         let arguments = CommandLine.arguments
         if let n = arguments.firstIndex(of: "--selftest"), n + 1 < arguments.count {
@@ -32,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool {
         !CommandLine.arguments.contains("--selftest") && !Recovery.isWaiting && NSDocumentController.shared.documents.isEmpty
     }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply { Updates.shared.shouldTerminate() }
 
     func applicationWillTerminate(_ notification: Notification) {
         // One that was saved for the first time and not moved since.

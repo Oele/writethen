@@ -3,24 +3,28 @@ import Core
 
 /// A dialog on a document's window: some rows of controls over Cancel and OK.
 final class Sheet {
-    private let panel = Look.isClassic
+    let panel = Look.isClassic
         ? ClassicDialog(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
         : NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
     private let window: NSWindow?
     private let hasCancel: Bool
+    /// Of one that stands by itself.
+    private var answered: ((Int) -> Void)?
 
     init(_ title: String, on window: NSWindow?, _ rows: [NSView], buttons: [String] = ["Cancel", "OK"]) {
         self.window = window
-        hasCancel = buttons[0] == "Cancel"
+        hasCancel = buttons.first == "Cancel"
         Dialogs.alignLabels(in: rows)
         let heading = Look.heading(title)
+        // As wide as it is, also where the rest needs less.
+        heading.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         let row = NSStackView()
         if Look.isClassic { row.spacing = 16 }
         row.addView(NSView(), in: .leading)
         for (n, name) in buttons.enumerated() {
             let button = Look.button(name, self, #selector(press))
             button.tag = n
-            if n == buttons.count - 1 { button.keyEquivalent = "\r" } else if name == "Cancel" { button.keyEquivalent = "\u{1b}" }
+            if n == buttons.count - 1 { button.keyEquivalent = "\r" } else if ["Cancel", "Later"].contains(name) { button.keyEquivalent = "\u{1b}" }
             row.addView(button, in: .trailing)
         }
         let stack = NSStackView(views: [heading] + rows + [row])
@@ -60,11 +64,42 @@ final class Sheet {
         return NSApp.runModal(for: panel).rawValue
     }
 
+    /// Shows it by itself while everything else goes on, until it is answered or has to `leave`: in the middle and with
+    /// the keyboard, or, when nobody has asked for it, at the top right of the screen and without. `then` is as in `run`.
+    func stand(asked: Bool, _ then: @escaping (Int) -> Void) {
+        answered = then
+        panel.isMovableByWindowBackground = true
+        // It stands above the text, where a window without a document says whose it is.
+        let title = panel.title
+        panel.title = "WriteThen"
+        if asked {
+            panel.center()
+            return panel.makeKeyAndOrderFront(nil)
+        }
+        let room = (NSApp.mainWindow?.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        panel.setFrameTopLeftPoint(NSPoint(x: room.maxX - panel.frame.width - 20, y: room.maxY - 20))
+        panel.orderFront(nil)
+        // Who cannot see it hears that it is there.
+        let words: [NSAccessibility.NotificationUserInfoKey: Any] = [.announcement: title]
+        NSAccessibility.post(element: NSApp.mainWindow ?? panel, notification: .announcementRequested, userInfo: words)
+    }
+
+    func leave() {
+        answered = nil
+        panel.orderOut(nil)
+    }
+
+    var isKey: Bool { panel.isKeyWindow }
+
     @objc private func press(_ sender: NSButton) { close(with: sender.tag) }
 
     func close(with answer: Int) {
         // Cancel leaves it whatever is in the fields.
         guard answer == 0 && hasCancel || panel.makeFirstResponder(nil) else { return NSSound.beep() }
+        if let answered {
+            leave()
+            return answered(answer)
+        }
         let answer = NSApplication.ModalResponse(answer)
         if let window { window.endSheet(panel, returnCode: answer) } else { NSApp.stopModal(withCode: answer) }
     }
@@ -411,14 +446,16 @@ enum Dialogs {
         language.selectItem(at: spoken)
         let keeps = check("Keep changes by hand when a style is edited", !now.dropsChanges)
         let fonts = check("Actual fonts in the Font menu", Kept.actualFonts)
+        let updates = check("Look for a new version once a day", Updates.shared.isOn)
         let rows: [NSView] = [
             labelled("Language:", language), labelled("Quotation marks:", marks), labelled("Ruler increments:", increments),
-            labelled("Look & Feel:", looks), labelled("Text pointer:", pointer), keeps, fonts,
+            labelled("Look & Feel:", looks), labelled("Text pointer:", pointer), keeps, fonts, updates,
         ]
         Sheet("WriteThen Preferences", on: window, rows).run {
             guard $0 == 1 else { return }
             Kept.thickPointer = pointer.indexOfSelectedItem == 1
             Kept.actualFonts = fonts.state == .on
+            Updates.shared.isOn = updates.state == .on
             Kept.preferences = Preferences(
                 straightQuotes: marks.indexOfSelectedItem == 1, centimetres: increments.indexOfSelectedItem == 1,
                 dropsChanges: keeps.state == .off)

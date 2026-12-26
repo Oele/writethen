@@ -56,6 +56,7 @@ extension SelfTest {
             picture(window.contentView?.superview, "\(look)-dutch-1-window")
             controller.act { $0.key("alt+z") }
             sheets(controller, look)
+            sayingNewVersions("\(look)-dutch")
             if modern { ofToday(controller) }
             panels(controller, look)
             controller.act { $0.key("BackSpace") }

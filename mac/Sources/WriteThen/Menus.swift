@@ -229,8 +229,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
     private var application: NSMenu {
         let services = NSMenu(name: "Services")
         NSApp.servicesMenu = services
+        let updates = usual("Check for Updates…", #selector(Updates.look))
+        updates.target = Updates.shared
         return menu("WriteThen", [
-            usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), line,
+            usual("About WriteThen", #selector(NSApplication.orderFrontStandardAboutPanel(_:))), updates, line,
             CommandItem("Settings…", ",") { Dialogs.preferences($0) }, line,
             holding(services), line,
             usual("Hide WriteThen", #selector(NSApplication.hide), modern: .init(sign: "h")),

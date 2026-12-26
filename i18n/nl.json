@@ -40,11 +40,33 @@
   "The application's menu": {
     "Services": "Voorzieningen",
     "About WriteThen": "Over WriteThen",
+    "Check for Updates…": ["Zoeken naar nieuwe versie…", "Zoek naar nieuwe versie…"],
     "Settings…": "Instellingen…",
     "Hide WriteThen": "Verberg WriteThen",
     "Hide Others": "Verberg andere",
     "Show All": "Toon alles",
     "Quit WriteThen": ["WriteThen afsluiten", "Stop WriteThen"]
+  },
+  "New versions": {
+    "Look for a new version once a day": ["Eén keer per dag naar een nieuwe versie zoeken", "Zoek één keer per dag naar een nieuwe versie"],
+    "Looking for a new version…": "Bezig met zoeken naar een nieuwe versie…",
+    "This is the newest version of WriteThen.": "Dit is de nieuwste versie van WriteThen.",
+    "The newest version of WriteThen needs a newer macOS.": "Voor de nieuwste versie van WriteThen is een nieuwere macOS nodig.",
+    "There is a new version of WriteThen.": "Er is een nieuwe versie van WriteThen.",
+    "What is new:": "Wat er nieuw is:",
+    "Later": "Later",
+    "Install and Restart": ["Installeren en opnieuw starten", "Installeer en start opnieuw"],
+    "Getting the new version…": "De nieuwe versie wordt opgehaald…",
+    "Almost ready…": "Bijna klaar…",
+    "The new version of WriteThen is ready.": "De nieuwe versie van WriteThen staat klaar.",
+    "You get it when you quit WriteThen, or right now.": "Je krijgt hem als je WriteThen stopt, of nu meteen.",
+    "Restart Now": ["Nu opnieuw starten", "Start nu opnieuw"],
+    "WriteThen is not in the Applications folder yet.": "WriteThen staat nog niet in de map Apps.",
+    "WriteThen can only renew itself in the Applications folder. Quit it, drag it to Applications in the Finder, and open it there.": "WriteThen kan zich alleen vernieuwen als het in de map Apps staat. Stop WriteThen, sleep het in de Finder naar Apps en open het daar.",
+    "WriteThen cannot look for a new version now.": "WriteThen kan nu niet naar een nieuwe versie zoeken.",
+    "Perhaps there is no network. Try again later.": "Misschien is er geen netwerk. Probeer het later nog eens.",
+    "The new version could not be installed.": "De nieuwe versie kon niet worden geïnstalleerd.",
+    "WriteThen stays as it is. Try again later.": "WriteThen blijft zoals het is. Probeer het later nog eens."
   },
   "File": {
     "File": ["Bestand", "Archief"],

@@ -122,6 +122,7 @@ const NOT_SHOWN: &[&str] = &[
      text files.\n\n  --selftest FOLDER   tries the program out, with pictures and files in the folder\n  --version           \
      tells the version",
     // Names that systems know.
+    "Accept-Language",
     "Cache-Control",
     "Content-Security-Policy",
     "Content-Type",
@@ -129,10 +130,12 @@ const NOT_SHOWN: &[&str] = &[
     "MS Shell Dlg",
     "Rich Text Format",
     "Runtime.evaluate",
+    "User-Agent",
     "WriteThen.First",
     "WriteThen.Turns",
     // Under what the Mac keeps something, and files.
     "AppleLanguages",
+    "CFBundleVersion",
     "Centimetres",
     "ClassicAppearance",
     "DateForm",
@@ -140,6 +143,7 @@ const NOT_SHOWN: &[&str] = &[
     "EEEEdMMMMy",
     "LearnedWords",
     "LookChosen",
+    "OpenNextTime",
     "Own Words.txt",
     "Picture {1}.png",
     "PlainFontMenu",
@@ -149,6 +153,8 @@ const NOT_SHOWN: &[&str] = &[
     "SpellingLanguage",
     "Table Tools",
     "ThickTextPointer",
+    "UpdateLater",
+    "UpdateToldToMove",
     "WindowPlaces",
     "WriteThen/Unsaved",
     "WriteThenDidLookForCopies",

@@ -262,6 +262,7 @@ final class SelfTest {
         opened.close()
 
         dialogs(controller)
+        newVersions(controller)
         try guide(controller)
         classic(controller)
         looks(controller)
