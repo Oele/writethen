@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::env;
+use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -51,6 +52,32 @@ pub const MUTE: bool = true;
 pub const TITLE: i32 = 40;
 /// An option of WebKitGTK's JavaScript engine.
 const ENGINE: (&str, &str) = ("JSC_useConcurrentJIT", "0");
+
+/// Whether the system has put another WebKitGTK in the place of the one that this program runs on, as its updates do.
+/// The windows that are open go on, but the page of a new one would be shown by a program of the new WebKitGTK,
+/// which does not understand the old one: it stays empty.
+pub fn is_outdated() -> bool {
+    fs::read_to_string("/proc/self/maps").is_ok_and(|parts| lacks_engine(&parts))
+}
+
+/// Linux says of a file that is in use when its place is no longer its own.
+fn lacks_engine(parts: &str) -> bool {
+    let engine = ["/libwebkit2gtk-", "/libjavascriptcoregtk-"];
+    let gone = parts.lines().filter_map(|part| part.strip_suffix(" (deleted)"));
+    gone.into_iter().any(|part| engine.iter().any(|name| part.contains(name)))
+}
+
+#[cfg(test)]
+#[test]
+fn another_engine() {
+    let part = |file: &str| format!("7f0a4e600000-7f0a4e7f2000 r-xp 00000000 08:02 1835 {file}\n");
+    let (web, script) =
+        ("/usr/lib/libwebkit2gtk-4.1.so.0.19.3", "/usr/lib/libjavascriptcoregtk-4.1.so.0.9.8");
+    let other = part("/usr/lib/libgtk-3.so.0.2409.32 (deleted)");
+    assert!(!lacks_engine(&[part(web), part(script), other].concat()));
+    assert!(lacks_engine(&[part(web), part(&format!("{script} (deleted)"))].concat()));
+    assert!(lacks_engine(&[part(&format!("{web} (deleted)")), part(script)].concat()));
+}
 
 /// The region that the system has its paper and measures of, by two letters, or nothing.
 pub fn region() -> String {
@@ -102,21 +129,25 @@ pub fn run(_: Vec<PathBuf>) -> ExitCode {
     gtk.connect_activate(move |_| {
         activated.get().expect("the program has started").start([]);
     });
-    gtk.connect_open(move |gtk, files, _| {
+    gtk.connect_open(move |_, files, _| {
         let app = app.get().expect("the program has started");
         let files = files
             .iter()
             .map(|file| file.path().ok_or_else(|| format!("“{}” is not on this computer.", file.uri())));
         for message in app.start(files) {
-            // Without a window the program would end before it is read.
-            let hold = gtk.hold();
+            let stay = stay();
             spawn(async move {
                 dialogs::tell(None, &message, "").await;
-                drop(hold);
+                drop(stay);
             });
         }
     });
     ExitCode::from(gtk.run().get())
+}
+
+/// Until this is dropped the program goes on without a window, which would end it.
+pub fn stay() -> impl Sized {
+    gio::Application::default().map(|gtk| gtk.hold())
 }
 
 pub fn spawn(future: impl Future<Output = ()> + 'static) {

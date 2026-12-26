@@ -64,6 +64,12 @@ pub use turns::{aside, pause, spawn, within};
 
 /// Whether the page is to tell a screen reader itself what its view does not. WebView2 leaves nothing out.
 pub const MUTE: bool = false;
+/// Whether new windows no longer work, as another WebView2 has come. It goes on as it was until the program ends.
+pub fn is_outdated() -> bool {
+    false
+}
+/// Until this is dropped the program goes on without a window. Nothing asks for that here.
+pub fn stay() -> impl Sized {}
 /// What a window's title adds to its size: here that is all of it.
 pub const TITLE: i32 = 0;
 /// What is round the paper on the page (web/page/style.css), red, green and blue: a window has it until its page is

@@ -45,6 +45,8 @@ pub struct App {
     guide_in: Cell<&'static str>,
     /// The window that Quit is asking about its changes.
     quits: RefCell<Option<Rc<Window>>>,
+    /// What was asked for and gets no window, by its name if it has one, until the user has been told.
+    unopened: RefCell<Vec<Option<String>>>,
 }
 
 /// The document's file, and how it was when it was read or written here.
@@ -96,6 +98,8 @@ impl Deref for Window {
 const PATIENCE: Duration = Duration::from_secs(5);
 /// The same while the page is still coming: what is asked then can be lost, and is asked again.
 const SOON: Duration = Duration::from_secs(1);
+/// How long a page may take to come up, also on a computer that is slow or busy.
+const COMES: Duration = Duration::from_secs(15);
 const GUIDE: (i32, i32) = (960, 800);
 /// Notes what goes wrong in the page, for the self-test. That a size changes twice before it is drawn is no fault: the
 /// page hears of the second time in the next frame.
@@ -121,6 +125,7 @@ impl App {
             visited: RefCell::default(),
             guide_in: Cell::default(),
             quits: RefCell::default(),
+            unopened: RefCell::default(),
         });
         Program::connect(&app);
         app
@@ -165,6 +170,7 @@ impl App {
                     system::spawn(async move { drop(window.run(&script).await) });
                 }
             }
+            None if system::is_outdated() => self.cannot_open(None),
             None => {
                 let place = Place::of_size(GUIDE, false, self.system.room());
                 Window::make(self, &say("WriteThen Guide"), place, true, None, None);
@@ -182,6 +188,46 @@ impl App {
     fn show_copy(self: &Rc<Self>, copy: Arc<Copy>) {
         let file = self.files.borrow_mut().add(copy.path());
         Window::open(self, Some(file), Some(copy));
+    }
+
+    /// What a window is to be opened for, as the user calls it; nothing for a new document.
+    fn name_of(&self, opened: Option<usize>, copy: Option<&Copy>) -> Option<String> {
+        match copy {
+            Some(copy) => copy.about().map(|about| about.name),
+            None => self.files.borrow().path(opened?).map(name),
+        }
+    }
+
+    /// Says that there can be no other window until the program has been started again, in place of one that
+    /// stays empty, where all that is typed is lost.
+    fn cannot_open(self: &Rc<Self>, name: Option<String>) {
+        self.unopened.borrow_mut().push(name);
+        if self.unopened.borrow().len() > 1 {
+            return;
+        }
+        // It may have been for the last window that there was.
+        let (app, stay) = (self.clone(), system::stay());
+        // Files that are asked for together are named together.
+        system::spawn(async move {
+            let names: Vec<_> = app.unopened.take().into_iter().flatten().collect();
+            let what = if names.is_empty() {
+                "WriteThen cannot open another window now.".into()
+            } else {
+                format!("Not opened: “{}”.", names.join("”, “"))
+            };
+            let windows = app.windows();
+            let front = windows.iter().find(|window| window.is_active()).or(windows.last());
+            if let Some(window) = front {
+                window.present();
+            }
+            dialogs::tell(
+                front.map(|window| &***window),
+                &what,
+                "Your computer has updated a part that WriteThen needs. The windows that are open still work: save your documents there. Then close all windows, and start WriteThen again.",
+            )
+            .await;
+            drop(stay);
+        });
     }
 
     /// Shows a file from the desktop or the command line; an answer to say that it cannot be read.
@@ -277,15 +323,13 @@ impl App {
 impl Window {
     fn open(app: &Rc<App>, opened: Option<usize>, copy: Option<Arc<Copy>>) {
         // The title is there before the page. The file of a copy has a name that says nothing.
-        let (title, file) = match &copy {
-            Some(copy) => copy.about().map_or((None, None), |about| {
-                let file = about.file.and_then(|file| file.path());
-                (Some(about.name), file)
-            }),
-            None => {
-                let file = opened.and_then(|file| app.files.borrow().path(file).map(Path::to_owned));
-                (file.as_deref().map(name), file)
-            }
+        let title = app.name_of(opened, copy.as_deref());
+        if system::is_outdated() {
+            return app.cannot_open(title);
+        }
+        let file = match &copy {
+            Some(copy) => copy.about().and_then(|about| about.file?.path()),
+            None => opened.and_then(|file| app.files.borrow().path(file).map(Path::to_owned)),
         };
         let title = title.unwrap_or_else(|| format!("{} – WriteThen", say(&app.untitled())));
         let place = file.and_then(|file| app.place_of(&file)).unwrap_or_else(|| app.usual_place());
@@ -336,6 +380,49 @@ impl Window {
         window.find_original();
         app.windows.borrow_mut().push(window.clone());
         Frame::start(&window);
+        let this = Rc::downgrade(&window);
+        system::spawn(async move {
+            loop {
+                system::pause(COMES).await;
+                let Some(window) = this.upgrade() else { break };
+                if !window.stays_empty().await {
+                    break;
+                }
+            }
+        });
+    }
+
+    /// Says so if the page has not come up by now, so that nobody types into nothing: whether to look again later.
+    async fn stays_empty(self: Rc<Self>) -> bool {
+        // A document's page has asked something by now. The guide's does not.
+        let is_guide = async || {
+            let there = system::within(SOON, self.run("location.href")).await;
+            matches!(there, Some(Ok(Value::String(address))) if address.starts_with(page::GUIDE))
+        };
+        if self.gone.get() || self.asked.get() || self.guide && is_guide().await {
+            return false;
+        }
+        // An update came just as it opened.
+        if system::is_outdated() {
+            let name = self.app.name_of(self.opened.get(), self.copy.borrow().as_deref());
+            self.close();
+            self.app.cannot_open(name);
+            return false;
+        }
+        let close = dialogs::ask(
+            &self,
+            "This window stays empty. Close it?",
+            "There is no document in it yet. If the next one stays empty too, close all windows and start WriteThen again.",
+            "_Close",
+        )
+        .await;
+        match close {
+            // It came up after all, behind the question.
+            true if self.asked.get() => self.ask_to_close(),
+            true => self.close(),
+            false => {}
+        }
+        !close
     }
 
     /// The address it starts at.
@@ -417,9 +504,11 @@ impl Window {
             return self.close();
         }
         let made = self.copy.borrow().as_ref().and_then(|copy| copy.made());
+        // No other window can take its place.
+        let is_last = system::is_outdated();
         let more = match made.and_then(system::clock) {
             // It may be the document itself that the page cannot show.
-            Some(made) if self.back.get() => {
+            Some(made) if self.back.get() || is_last => {
                 format!("The document as it was at {made} opens again when WriteThen is started again.")
             }
             Some(made) => format!("The document then opens again as it was at {made}."),
@@ -433,7 +522,7 @@ impl Window {
         )
         .await
         {
-            let copy = self.copy.take().filter(|_| !self.back.get());
+            let copy = self.copy.take().filter(|_| !self.back.get() && !is_last);
             self.close();
             if let Some(copy) = copy {
                 self.app.show_copy(copy);

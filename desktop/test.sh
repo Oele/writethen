@@ -53,8 +53,14 @@ cat > "$home/config/xfce4/xfconf/xfce-perchannel-xml/xfce4-keyboard-shortcuts.xm
   <property name="custom" type="empty"><property name="override" type="bool" value="true"/></property>
 </property></channel>
 END
+# The program runs on a copy of WebKitGTK, which it can replace while it runs, as an update of the computer does.
+# A Flatpak brings its own.
+mkdir "$home/engine"
+engine=$(ldd "$PROGRAM" 2> /dev/null | awk '/libwebkit2gtk-/ { print $3 }') || true
+[ -z "$engine" ] || cp -L "$engine" "$home/engine"
 status=0
-env -u WAYLAND_DISPLAY WRITETHEN_DEBUGGER="${WRITETHEN_DEBUGGER:-}" DISPLAY="$WRITETHEN_DISPLAY" GDK_BACKEND=x11 GDK_SCALE="${GDK_SCALE:-1}" GSETTINGS_BACKEND=memory \
+env -u WAYLAND_DISPLAY WRITETHEN_DEBUGGER="${WRITETHEN_DEBUGGER:-}" LD_LIBRARY_PATH="$home/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+  DISPLAY="$WRITETHEN_DISPLAY" GDK_BACKEND=x11 GDK_SCALE="${GDK_SCALE:-1}" GSETTINGS_BACKEND=memory \
   GIO_USE_VFS=local GTK_USE_PORTAL=0 NO_AT_BRIDGE=1 LC_ALL=C.UTF-8 HOME="$home" XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" \
   XDG_CACHE_HOME="$home/cache" XDG_STATE_HOME="$home/state" XDG_RUNTIME_DIR="$RUN" \
   WLR_BACKENDS=x11 WLR_RENDERER=pixman XKB_DEFAULT_LAYOUT=us XKB_DEFAULT_VARIANT=altgr-intl \

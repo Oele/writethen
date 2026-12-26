@@ -64,17 +64,42 @@ async fn command(words: &[&OsStr]) -> Result<String, String> {
     }
 }
 
-/// How many threads the busiest of the program's pages has to compile WebAssembly: many, unless the
-/// engine waits for them (`ENGINE` in main.rs), and none once they had nothing to do for a while. In a
-/// Flatpak the pages belong to another program.
-fn compilers() -> usize {
-    let own = format!("PPid:\t{}\n", std::process::id());
+/// Where /proc has the program's helpers of a name, of which it keeps 15 letters. In a Flatpak they belong to
+/// another program.
+fn helpers(name: &str) -> impl Iterator<Item = PathBuf> {
+    let (name, own) = (format!("Name:\t{name}\n"), format!("PPid:\t{}\n", std::process::id()));
     let processes = fs::read_dir("/proc").into_iter().flatten().flatten().map(|entry| entry.path());
-    let pages = processes.filter(|process| {
+    processes.filter(move |process| {
         fs::read_to_string(process.join("status")).is_ok_and(|status| {
-            status.contains(&own) || Path::new("/.flatpak-info").exists() && status.contains("WebKitWebPro")
+            status.starts_with(&name) && (status.contains(&own) || Path::new("/.flatpak-info").exists())
         })
-    });
+    })
+}
+
+/// A process that stands still until this is dropped, whatever happens.
+struct Still<'a>(&'a OsStr);
+
+impl<'a> Still<'a> {
+    fn new(process: &'a Path) -> Self {
+        let still = Self(process.file_name().expect("its number"));
+        still.signal("-STOP");
+        still
+    }
+
+    fn signal(&self, name: &str) {
+        let _ = std::process::Command::new("kill").arg(name).arg(self.0).status();
+    }
+}
+
+impl Drop for Still<'_> {
+    fn drop(&mut self) {
+        self.signal("-CONT");
+    }
+}
+
+/// How many threads the busiest of the program's pages has to compile WebAssembly: many, unless the
+/// engine waits for them (`ENGINE` in main.rs), and none once they had nothing to do for a while.
+fn compilers() -> usize {
     let threads = |process: PathBuf| {
         let threads = fs::read_dir(process.join("task")).into_iter().flatten().flatten();
         threads
@@ -84,7 +109,7 @@ fn compilers() -> usize {
             })
             .count()
     };
-    pages.map(threads).max().unwrap_or(0)
+    helpers("WebKitWebProces").map(threads).max().unwrap_or(0)
 }
 
 /// Where a point of a widget is on the screen, as xdotool wants it.
@@ -382,6 +407,87 @@ impl Test {
         self.outside(&window, "No such file or directory").await;
         self.closing(window).await;
         self.recovering().await;
+        self.held_up().await;
+        self.updated().await;
+    }
+
+    /// A page that does not come up, as the program that shows it stands still.
+    async fn held_up(&self) {
+        let letter = self.folder.join("letter.wn");
+        self.expect(self.app.show_path(letter).is_ok(), "the letter once more");
+        let first = self.newest(1).await;
+        // In a Flatpak they are not the program's own.
+        if !Path::new("/.flatpak-info").exists() {
+            let before: Vec<_> = helpers("WebKitWebProces").collect();
+            self.app.show(None);
+            let start = Instant::now();
+            let new = loop {
+                if let Some(new) = helpers("WebKitWebProces").find(|helper| !before.contains(helper)) {
+                    break new;
+                }
+                assert!(start.elapsed() < PATIENCE, "WRONG something shows the page");
+                pause(1).await;
+            };
+            let _still = Still::new(&new);
+            self.decide(false, "There is no document in it yet.").await;
+            // Who waits is asked once more.
+            self.decide(true, "There is no document in it yet.").await;
+        }
+        self.windows(1).await;
+        self.front(&first).await;
+    }
+
+    /// The computer has put another WebKitGTK in the place of the one that runs. No window opens after this.
+    async fn updated(&self) {
+        let parts = fs::read_to_string("/proc/self/maps").unwrap_or_default();
+        let engine = parts
+            .lines()
+            .find_map(|part| Some(&part[part.find('/')?..]).filter(|file| file.contains("/libwebkit2gtk-")));
+        let engine = PathBuf::from(engine.expect("WebKitGTK"));
+        self.expect(!super::is_outdated(), &format!("WebKitGTK is what it was: {}", engine.display()));
+        // Where desktop/test.sh has made a copy of it.
+        let another = engine.with_extension("new");
+        if fs::copy(&engine, &another).is_err() {
+            return;
+        }
+        fs::rename(&another, &engine).unwrap();
+        let first = self.windows(1).await.remove(0);
+        self.press(&["ctrl+n"]).await;
+        self.message("WriteThen cannot open another window now.").await;
+        self.windows(1).await;
+        let files = ["one", "two"].map(|name| self.folder.join(name).with_extension("wn"));
+        for file in &files {
+            fs::copy(self.folder.join("letter.wn"), file).unwrap();
+        }
+        let [one, two] = files;
+        self.app.start([Ok(one), Ok(self.folder.join("letter.wn")), Ok(two)]);
+        self.message("Not opened: “one.wn”, “two.wn”.").await;
+        self.windows(1).await;
+        // The window that is open goes on.
+        self.front(&first).await;
+        self.write("Still here. ").await;
+        self.press(&["ctrl+s"]).await;
+        self.page(&first, "saved", "writethen.session.call('changed')", json!(0)).await;
+        self.write("Not saved. ").await;
+        let home = self.folder.join("kept");
+        self.becomes("a copy", 1, async || copies(&home).len()).await;
+        self.end_page(&first);
+        let question: gtk::MessageDialog = self.dialog("GtkMessageDialog").await;
+        let text = question.secondary_text().unwrap_or_default();
+        self.expect(text.ends_with(" opens again when WriteThen is started again."), &text);
+        question.response(ResponseType::Accept);
+        self.windows(0).await;
+        self.expect(copies(&home).len() == 1, "the copy is there for the next start");
+    }
+
+    /// The program tells something without its page. OK takes that away.
+    async fn message(&self, what: &str) {
+        let message: gtk::MessageDialog = self.dialog("GtkMessageDialog").await;
+        let text = message.text().unwrap_or_default();
+        self.expect(text == what, &text);
+        self.picture("told").await;
+        self.press(&["Return"]).await;
+        self.becomes("the message is gone", true, async || open_dialog("GtkMessageDialog").is_none()).await;
     }
 
     /// Permissions stay, and are respected.
