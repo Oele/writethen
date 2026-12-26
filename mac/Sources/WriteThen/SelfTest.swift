@@ -286,6 +286,7 @@ final class SelfTest {
         try fractionalWidths()
         try zoom()
         try opening()
+        try typingDown()
         try toolsByThePage()
         try heldDrag()
         try paragraphSpace()
