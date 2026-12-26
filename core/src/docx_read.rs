@@ -659,6 +659,7 @@ impl<'p> Walker<'p> {
         let mut xml = Xml::new(&self.package.document.text);
         self.walk(&mut xml);
         self.left_out.damaged |= xml.broken;
+        self.names.r.forget_last_break();
     }
 
     fn begin_section(&mut self) {

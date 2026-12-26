@@ -251,6 +251,19 @@ fn breaks() {
         of(&(p("a") + "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>b</w:t></w:r></w:p>")),
         [is("a", Break::None), is("b", Break::Page)]
     );
+    // Word has one page for these, and two where there is as much as an empty paragraph behind it.
+    let last = |end: &str| of(&format!("<w:p><w:r><w:t>a</w:t></w:r>{end}</w:p>"));
+    assert_eq!(last(&br("page")), [is("a", Break::None)]);
+    assert_eq!(last(&format!("</w:p><w:p>{}", br("page"))), [is("a", Break::None)]);
+    assert_eq!(
+        last(&format!("</w:p><w:p>{}</w:p><w:p>", br("page"))),
+        [is("a", Break::None), is("", Break::Page)]
+    );
+    assert_eq!(
+        last("</w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr>"),
+        [is("a", Break::None), is("", Break::Page)]
+    );
+    assert_eq!(of(&format!("<w:p>{}</w:p>", br("page"))), [is("", Break::None)]);
     // A line that ends within a paragraph, as RTF's.
     assert_eq!(text("<w:p><w:r><w:t>a</w:t><w:br/><w:t>b\u{2028}c</w:t></w:r></w:p>"), "a\nb\nc");
 }

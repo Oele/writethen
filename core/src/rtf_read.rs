@@ -1195,6 +1195,14 @@ impl<'a> Reader<'a> {
         self.builder().break_before = kind;
     }
 
+    /// The text ends here. Word has no page behind a break after which nothing comes, not even a paragraph.
+    pub(crate) fn forget_last_break(&mut self) {
+        let builder = self.builder();
+        if builder.pieces.is_empty() && builder.rows.is_empty() {
+            builder.break_before = Break::None;
+        }
+    }
+
     /// The table that begins here starts a page.
     pub(crate) fn table_on_new_page(&mut self) {
         let in_body = self.in_body();
