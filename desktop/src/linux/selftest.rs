@@ -33,7 +33,7 @@ pub fn run(folder: PathBuf) -> ExitCode {
         fs::create_dir_all(&folder).expect("a folder for the self-test");
         let folder = folder.canonicalize().expect("that folder");
         let test = Test {
-            app: App::new(Program::new(gtk), Kept::within(folder.join("kept")), true),
+            app: App::new(Program::new(gtk), Kept::within(&folder.join("kept")), true),
             folder,
             wrong: Cell::default(),
             pictures: Cell::default(),
@@ -708,7 +708,7 @@ impl Test {
         for kind in ["config", "data", "state"] {
             launcher.setenv(format!("XDG_{}_HOME", kind.to_uppercase()), home.join(kind), true);
         }
-        Kept::within(home.to_owned());
+        Kept::within(home);
         let program = std::env::current_exe().expect("this program");
         let child = launcher.spawn(&[program.as_os_str(), file.as_os_str()]).expect("the program again");
         let start = Instant::now();

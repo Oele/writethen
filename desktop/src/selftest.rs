@@ -1897,7 +1897,7 @@ impl Test {
     /// The program after one that was killed, with what that one left behind.
     pub async fn after(&self, killed: &Path) -> Test {
         let test = Test {
-            app: App::new(self.app.system.again(), Kept::within(killed.to_owned()), true),
+            app: App::new(self.app.system.again(), Kept::within(killed), true),
             folder: self.folder.clone(),
             wrong: Cell::default(),
             pictures: self.pictures.clone(),
@@ -1997,17 +1997,23 @@ impl Test {
         test.page(&window, "faults in the page", "globalThis.faults", json!([])).await;
         test.press(&["ctrl+w"]).await;
         test.windows(0).await;
-        let runs = fs::read_dir(home.join("state/writethen/unsaved")).into_iter().flatten().flatten();
+        let runs = fs::read_dir(unsaved(&home)).into_iter().flatten().flatten();
         test.expect(!runs.into_iter().any(|entry| entry.path().is_dir()), "nothing is left behind");
         self.wrong.set(self.wrong.get() + test.wrong.get());
     }
+}
+
+/// Where a program has the copies of what is not saved, if this is all that its user has.
+fn unsaved(home: &Path) -> PathBuf {
+    let [.., unsaved] = system::folders_of(home);
+    unsaved
 }
 
 /// The copies of documents that a program has kept.
 pub fn copies(home: &Path) -> Vec<PathBuf> {
     let within =
         |folder: PathBuf| fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
-    let runs = within(home.join("state/writethen/unsaved"));
+    let runs = within(unsaved(home));
     runs.flat_map(within).filter(|path| path.extension().is_some_and(|end| end == "wn")).collect()
 }
 

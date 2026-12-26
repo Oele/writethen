@@ -3,7 +3,7 @@
 //! that spelling is checked in, where Classic's window and the panels are and how large the pages show, by the names
 //! the page has for them, and the places of the windows.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::files::replace;
@@ -14,6 +14,7 @@ pub struct Kept {
     config: PathBuf,
     data: PathBuf,
     state: PathBuf,
+    unsaved: PathBuf,
 }
 
 /// What a window gets as it opens; the page asks for the others when it needs them.
@@ -37,21 +38,23 @@ pub const PLACES: &str = "places";
 
 impl Kept {
     pub fn new() -> Self {
-        let [config, data, state] = system::folders();
-        Self { config, data, state }
+        Self::arranged(system::folders())
     }
 
     /// The same in a folder of its own, for a self-test, which is not asked to choose a look.
-    pub fn within(folder: PathBuf) -> Self {
-        let own = |kind| folder.join(kind).join("writethen");
-        let kept = Self { config: own("config"), data: own("data"), state: own("state") };
+    pub fn within(folder: &Path) -> Self {
+        let kept = Self::arranged(system::folders_of(folder));
         kept.set(LOOK, Some("1")).expect("a folder for the self-test");
         kept
     }
 
+    fn arranged([config, data, state, unsaved]: [PathBuf; 4]) -> Self {
+        Self { config, data, state, unsaved }
+    }
+
     /// The folder with the copies of what is not saved.
     pub fn unsaved(&self) -> PathBuf {
-        self.state.join("unsaved")
+        self.unsaved.clone()
     }
 
     fn place(&self, name: &str) -> Option<PathBuf> {
@@ -60,6 +63,7 @@ impl Kept {
             CHOSEN => self.config.join("language"),
             LOOK => self.config.join("look-chosen"),
             "writethen.spelling-language" => self.config.join("spelling-language"),
+            // What the user wrote: windows/mod.rs has these three names as well.
             "writethen.default-document" => self.data.join("default-document"),
             "writethen.learned" => self.data.join("learned-words"),
             "writethen.own-words" => self.data.join("own-words.json"),

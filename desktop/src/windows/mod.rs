@@ -7,11 +7,14 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::{Rc, Weak};
+use std::sync::LazyLock;
 use std::time::Duration;
+use std::{fs, io};
 
 use serde_json::Value;
 use windows::Win32::Foundation::{
-    COLORREF, FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
+    APPMODEL_ERROR_NO_PACKAGE, COLORREF, FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME,
+    WPARAM,
 };
 use windows::Win32::Globalization::{
     GetTimeFormatEx, GetUserDefaultGeoName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME,
@@ -28,6 +31,7 @@ use windows::Win32::Graphics::Gdi::{
     HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
     MonitorFromWindow, WHITE_BRUSH,
 };
+use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
@@ -98,8 +102,12 @@ pub fn prepare() {
 /// windows.
 pub fn run(files: Vec<PathBuf>) -> ExitCode {
     let files: Vec<_> = files.into_iter().map(|file| std::path::absolute(&file).unwrap_or(file)).collect();
-    let [_, _, state] = folders();
-    let Some(first) = First::new(&state, &files) else { return ExitCode::SUCCESS };
+    let folders = folders();
+    let [_, _, state, _] = &folders;
+    let Some(first) = First::new(state, &files) else { return ExitCode::SUCCESS };
+    if let Err(error) = move_in(&folders) {
+        eprintln!("writethen: what was kept before: {error}");
+    }
     let kept = Kept::new();
     speak_with(kept.get(CHOSEN));
     let app = App::new(Program::new(state.join("web")), kept, false);
@@ -156,14 +164,67 @@ fn speak_with(chosen: Option<String>) {
     }
 }
 
-/// The folders for preferences, for data and for what the program notes for itself.
-pub fn folders() -> [PathBuf; 3] {
+/// The program is in a package, as Microsoft's Store has it.
+static PACKAGED: LazyLock<bool> = LazyLock::new(|| {
+    // SAFETY: without room for the name it only says how long that is, or that there is none.
+    unsafe { GetCurrentPackageFullName(&mut 0, None) != APPMODEL_ERROR_NO_PACKAGE }
+});
+
+/// The folders for preferences, for data, for what the program notes for itself, and for the copies of what is
+/// not saved.
+pub fn folders() -> [PathBuf; 4] {
     let own = |name: &str, usual: &str| {
         let folder = env::var_os(name).map(PathBuf::from).filter(|folder| folder.is_absolute());
-        folder.unwrap_or_else(|| home().join(usual)).join("WriteThen")
+        folder.unwrap_or_else(|| home().join(usual))
     };
-    let roaming = own("APPDATA", r"AppData\Roaming");
-    [roaming.clone(), roaming, own("LOCALAPPDATA", r"AppData\Local")]
+    arranged(*PACKAGED, own("APPDATA", r"AppData\Roaming"), own("LOCALAPPDATA", r"AppData\Local"), &home())
+}
+
+/// The same where a folder stands for all that the user has, as in a self-test.
+pub fn folders_of(home: &Path) -> [PathBuf; 4] {
+    arranged(*PACKAGED, home.join("config"), home.join("state"), home)
+}
+
+/// What a program in a package puts in AppData, Windows keeps apart for it, and throws away with the package, or
+/// when its user chooses Reset. That is no place for what the user wrote: copies of what is not saved, the
+/// default document, words. They have a folder beside AppData, and once that is there it serves a program that
+/// came in another way too, so that nobody has to look in two places.
+fn arranged(packaged: bool, roaming: PathBuf, local: PathBuf, home: &Path) -> [PathBuf; 4] {
+    let [roaming, local, apart] =
+        [roaming.join("WriteThen"), local.join("WriteThen"), home.join(".writethen")];
+    if packaged || apart.is_dir() {
+        let unsaved = apart.join("unsaved");
+        return [roaming, apart, local, unsaved];
+    }
+    let unsaved = local.join("unsaved");
+    [roaming.clone(), roaming, local, unsaved]
+}
+
+/// Brings what the user wrote along from AppData, where a program that is in no package has kept it.
+fn move_in([roaming, data, local, unsaved]: &[PathBuf; 4]) -> io::Result<()> {
+    if data == roaming {
+        return Ok(());
+    }
+    if !data.is_dir() {
+        // All of it comes or nothing does: it is looked for only once.
+        let begun = data.with_extension("new");
+        fs::create_dir_all(&begun)?;
+        for name in ["default-document", "learned-words", "own-words.json"] {
+            match fs::copy(roaming.join(name), begun.join(name)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        fs::rename(begun, data)?;
+    }
+    // One whose program still runs stays where it is.
+    for run in
+        fs::read_dir(local.join("unsaved")).into_iter().flatten().flatten().filter(|run| run.path().is_dir())
+    {
+        fs::create_dir_all(unsaved)?;
+        let _ = fs::rename(run.path(), unsaved.join(run.file_name()));
+    }
+    Ok(())
 }
 
 pub fn documents() -> Option<PathBuf> {
@@ -769,6 +830,46 @@ mod tests {
         let colour = format!("background: #{red:02x}{green:02x}{blue:02x};");
         let mut lines = include_str!("../../../web/page/style.css").lines();
         assert!(lines.any(|line| line.starts_with("#desk {") && line.contains(&colour)), "no {colour}");
+    }
+
+    #[test]
+    fn what_was_written_outlives_a_package() {
+        let folder = crate::files::tests::Folder::new("package");
+        let there =
+            |packaged| arranged(packaged, folder.0.join("roaming"), folder.0.join("local"), &folder.0);
+        let write = |path: PathBuf, text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        };
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap_or_default();
+        let before @ [_, data, _, unsaved] = &there(false);
+        write(data.join("preferences.json"), "preferences");
+        write(data.join("learned-words"), "words");
+        write(unsaved.join("lock"), "");
+        write(unsaved.join("7-0/1.wn"), "a letter");
+        move_in(before).unwrap();
+        assert_eq!(read(unsaved.join("7-0/1.wn")), "a letter", "without a package all stays");
+
+        let packaged @ [config, data, state, unsaved] = &there(true);
+        assert_eq!([config, state], [&before[0], &before[2]]);
+        assert!([data, unsaved].iter().all(|kept| kept.starts_with(folder.0.join(".writethen"))));
+        move_in(packaged).unwrap();
+        assert_eq!(read(data.join("learned-words")), "words");
+        assert!(before[1].join("learned-words").is_file() && !data.join("preferences.json").exists());
+        assert_eq!(read(unsaved.join("7-0/1.wn")), "a letter");
+        assert!(!before[3].join("7-0").exists(), "it is brought back once");
+
+        // The other program goes on with the same words, and its copies are found too.
+        assert_eq!(there(false), there(true));
+        write(data.join("learned-words"), "more words");
+        write(before[3].join("8-0/1.wn"), "another");
+        let busy = fs::File::create(before[3].join("8-0/lock")).unwrap();
+        move_in(packaged).unwrap();
+        assert_eq!(read(before[3].join("8-0/1.wn")), "another", "its program still runs");
+        drop(busy);
+        move_in(packaged).unwrap();
+        assert_eq!(read(unsaved.join("8-0/1.wn")), "another");
+        assert_eq!(read(data.join("learned-words")), "more words");
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub fn run(folder: PathBuf) -> ExitCode {
     fs::create_dir_all(&folder).expect("a folder for the self-test");
     let folder = std::path::absolute(folder).expect("that folder");
     let test = Test {
-        app: App::new(Program::new(folder.join("web")), Kept::within(folder.join("kept")), true),
+        app: App::new(Program::new(folder.join("web")), Kept::within(&folder.join("kept")), true),
         folder,
         wrong: Cell::default(),
         pictures: Cell::default(),
@@ -663,8 +663,9 @@ impl Test {
     fn again(&self, home: &Path) -> Command {
         let mut program = Command::new(std::env::current_exe().expect("this program"));
         program.current_dir(&self.folder);
-        Kept::within(home.to_owned());
+        Kept::within(home);
         program.env("APPDATA", home.join("config")).env("LOCALAPPDATA", home.join("state"));
+        program.env("USERPROFILE", home);
         program
     }
 

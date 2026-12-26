@@ -184,12 +184,23 @@ fn speak_with(chosen: Option<String>) {
     }
 }
 
-/// The folders for preferences, for data and for what the program notes for itself, as the XDG Base
-/// Directory Specification has them.
-pub fn folders() -> [PathBuf; 3] {
+/// The folders for preferences, for data, for what the program notes for itself, as the XDG Base Directory
+/// Specification has them, and for the copies of what is not saved.
+pub fn folders() -> [PathBuf; 4] {
     let state = env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute());
     let state = state.unwrap_or_else(|| home().join(".local/state"));
-    [glib::user_config_dir(), glib::user_data_dir(), state].map(|folder| folder.join("writethen"))
+    arranged([glib::user_config_dir(), glib::user_data_dir(), state])
+}
+
+/// The same where a folder stands for all that the user has, as in a self-test.
+pub fn folders_of(home: &Path) -> [PathBuf; 4] {
+    arranged(["config", "data", "state"].map(|kind| home.join(kind)))
+}
+
+fn arranged(folders: [PathBuf; 3]) -> [PathBuf; 4] {
+    let [config, data, state] = folders.map(|folder| folder.join("writethen"));
+    let unsaved = state.join("unsaved");
+    [config, data, state, unsaved]
 }
 
 pub fn documents() -> Option<PathBuf> {
