@@ -80,6 +80,23 @@ pageTest("on a narrow window the document's name gives way before the menus take
   }
 });
 
+// At 150 % a window is seldom a whole number of pixels wide.
+pageTest("a pop-up at the window's edge brings no scroll bars for the whole page", async (tab) => {
+  const { page } = tab;
+  const session = await page.context().newCDPSession(page);
+  const { windowId } = await session.send("Browser.getWindowForTarget");
+  const bars = () => page.evaluate(() => [innerWidth - document.documentElement.clientWidth, innerHeight - document.documentElement.clientHeight]);
+  for (const width of [900, 903, 906, 909]) {
+    await session.send("Browser.setWindowBounds", { windowId, bounds: { width, height: 700 } });
+    // Chrome may round it to its own steps.
+    await becomes("the width", async () => Math.abs((await page.evaluate(() => innerWidth)) - width) < 2, true);
+    const button = page.locator("#pop-ups .menu:last-child > button");
+    await button.click();
+    assert.deepEqual(await bars(), [0, 0], `in a window of ${width}`);
+    await button.click();
+  }
+}, { bars: true, dots: 1.5, skip: WEBKIT });
+
 pageTest("in a program the View menu ends with the documents' windows", async (tab) => {
   const { page } = tab;
   const asked = await asProgram(tab);

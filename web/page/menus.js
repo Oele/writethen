@@ -295,8 +295,10 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     list.classList.toggle("long", list.scrollHeight > list.clientHeight);
     // The last ones would go over the edge of a narrow window.
     list.style.left = "";
-    const over = list.getBoundingClientRect().right - document.documentElement.clientWidth;
-    if (over > 0) list.style.left = `${-over}px`;
+    // The window need not be a whole number of pixels wide, and clientWidth is one: past the edge by less than one, the
+    // whole page would get scroll bars.
+    const over = list.getBoundingClientRect().right - document.documentElement.getBoundingClientRect().right;
+    if (over > 0) list.style.left = `${-Math.ceil(over)}px`;
     menu.firstChild.ariaExpanded = "true";
   };
 

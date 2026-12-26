@@ -238,20 +238,24 @@ const chooseLook = () => location.protocol === "http:" && localStorage.setItem("
 
 /** A test with the page in a new browser profile. A fault in the page fails it. With `worker` "block" the browser
     keeps no files of the page. A test that answers `host/` with `page.route` needs that: in WebKit the worker takes the
-    request past the route. With `bars` there are scroll bars, which Playwright takes away in Chromium. Without `chosen`
-    nobody has chosen a look yet, and the page asks for it; with `classic` it was Classic, for WriteNow's keys and Undo.
-    `locale` is the computer's language, with its region, and `timezoneId` where its clock is: without them it is in New
-    York, with US Letter and inches. `speaks` is the language of the browser itself, which writes the numbers in fields
-    as is usual there. */
+    request past the route. With `bars` there are scroll bars, which Playwright takes away in Chromium. With `dots` the
+    screen has so many to a pixel, as with `scale`, but the window need not be a whole number of pixels wide, as on a
+    computer. Without `chosen` nobody has chosen a look yet, and the page asks for it; with `classic` it was Classic, for
+    WriteNow's keys and Undo. `locale` is the computer's language, with its region, and `timezoneId` where its clock is:
+    without them it is in New York, with US Letter and inches. `speaks` is the language of the browser itself, which
+    writes the numbers in fields as is usual there. */
 export function pageTest(name, body, {
-  width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false, chosen = true, classic = false,
+  width = 1000, height = 640, scale = 1, skip = false, worker = "allow", bars = false, dots = 0, chosen = true, classic = false,
   locale = "en-US", timezoneId = "America/New_York", speaks = null,
 } = {}) {
   test(name, { skip }, async () => {
-    const others = { ...(bars && { ignoreDefaultArgs: ["--hide-scrollbars"] }), ...(speaks && { env: { ...process.env, LANGUAGE: speaks } }) };
+    const others = {
+      ...(bars && { ignoreDefaultArgs: ["--hide-scrollbars"] }), ...(dots && { args: [`--force-device-scale-factor=${dots}`] }),
+      ...(speaks && { env: { ...process.env, LANGUAGE: speaks } }),
+    };
     const own = Object.keys(others).length && !WEBKIT ? await engine.launch({ ...started, ...others }) : null;
     const context = await (own ?? browser).newContext({
-      viewport: { width, height }, deviceScaleFactor: scale, serviceWorkers: worker, locale, timezoneId,
+      ...(dots ? { viewport: null } : { viewport: { width, height }, deviceScaleFactor: scale }), serviceWorkers: worker, locale, timezoneId,
       permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"],
     });
     if (chosen) await context.addInitScript(chooseLook);
