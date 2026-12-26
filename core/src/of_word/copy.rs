@@ -80,8 +80,12 @@ pub fn take(copy: &[u8], doc: &mut Document) -> Option<Told> {
         };
         Arc::make_mut(doc.word.as_mut()?).lines = beside.next()?.split(';').filter_map(of_line).collect();
         paragraphs(doc, &mut |p| {
-            for cell in p.table_before.iter_mut().flat_map(|table| &mut table.cells) {
+            let Some(table) = &mut p.table_before else { return };
+            for cell in &mut table.cells {
                 cell.of_word = beside.next().and_then(OfCell::read).map(Arc::new);
+            }
+            if let Some(of_word) = table.cells.first().and_then(|cell| cell.of_word.as_ref()) {
+                of_word.place.right(&mut table.ruler);
             }
         });
     }

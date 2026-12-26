@@ -7,7 +7,7 @@ use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::of_word::OfCell;
-use crate::of_word::table::{OfLine, OfRow, OfTable};
+use crate::of_word::table::{OfLine, OfPlace, OfRow, OfTable};
 use crate::table::{INSET, line, needs, refit};
 
 pub(crate) const MOST_COLUMNS: usize = 200;
@@ -49,6 +49,8 @@ pub(crate) struct RowDef {
     pub(crate) cells: Vec<CellDef>,
     /// What a document of Word says of the table and of the row.
     pub(crate) of_word: Option<(Arc<OfTable>, OfRow)>,
+    /// How wide the table is, and where it stands, are as Word has them, though WriteThen wrote the file.
+    pub(crate) like_word: [bool; 2],
 }
 
 pub(super) struct Row {
@@ -82,14 +84,14 @@ struct Line {
 
 /// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. A table
 /// stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
-/// white on dark cells, as other programs show it. Also returns whether they had to be made narrower.
+/// white on dark cells, as other programs show it.
 pub(super) fn build(
     rows: Vec<Row>,
     width: i32,
     window: i32,
     lighten: bool,
     metrics: &dyn Metrics,
-) -> (Vec<Part>, bool) {
+) -> Vec<Part> {
     let origin = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
     let last = rows.len().saturating_sub(1);
     let mut lines: Vec<Line> =
@@ -97,7 +99,7 @@ pub(super) fn build(
     if lighten {
         lines.iter_mut().flat_map(|l| &mut l.pieces).for_each(Piece::lighten);
     }
-    let is_narrowed = narrow(&mut lines, width);
+    narrow(&mut lines, width);
 
     // What a cell over several rows needs is shared among them later.
     for i in 1..lines.len() {
@@ -128,7 +130,7 @@ pub(super) fn build(
             Arc::make_mut(of_word).part = part;
         }
     }
-    (parts, is_narrowed)
+    parts
 }
 
 fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
@@ -154,15 +156,18 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
     let height = points(def.height);
     let mut pieces: Vec<Piece> = Vec::with_capacity(count);
     let mut left = points(def.left - origin);
+    let mut start = def.left - origin;
     let mut stories = cells.into_iter();
     for cell in def.cells {
         let story = stories.next();
         let right = points(cell.right - origin);
+        let sides = [std::mem::replace(&mut start, cell.right - origin), cell.right - origin];
         let borders = cell.borders.map(|b| [b.unwrap_or(line::NONE), 0]);
         if let Some(before) = pieces.last_mut().filter(|_| cell.goes_across && !cell.first_across) {
             before.right = before.right.max(right);
             before.format.borders[1] = borders[1];
             before.paragraphs.extend(story.into_iter().flat_map(worthy));
+            before.of_word.iter_mut().for_each(|of_word| of_word.place.sides[1] = sides[1]);
             left = before.right;
             continue;
         }
@@ -177,6 +182,7 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             part: 0,
             goes_on: false,
             row,
+            place: OfPlace { sides, ..OfPlace::default() },
             lines,
             lines_here: [[0; 2]; 4],
             height_here: 0,
@@ -247,11 +253,11 @@ fn dark(fill: Rgb) -> bool {
     0.3 * red + 0.6 * green + 0.1 * blue < f64::from(u16::MAX) * 0.2
 }
 
-/// Makes a table that is much wider than its column as wide as that; whether it was.
-fn narrow(lines: &mut [Line], width: i32) -> bool {
+/// Makes a table that is much wider than its column as wide as that.
+fn narrow(lines: &mut [Line], width: i32) {
     let right = lines.iter().flat_map(|l| &l.pieces).map(|p| p.right).max().unwrap_or(0);
     if right < width + BEYOND {
-        return false;
+        return;
     }
     let most = (width - 1).max(1);
     for line in lines {
@@ -263,7 +269,6 @@ fn narrow(lines: &mut [Line], width: i32) -> bool {
             left = p.right;
         }
     }
-    true
 }
 
 fn same_place(a: &Piece, b: &Piece) -> bool {
@@ -367,6 +372,7 @@ fn table(lines: &[Line], window: i32, metrics: &dyn Metrics) -> Option<Table> {
     for cell in &mut table.cells {
         let Some(of_word) = cell.of_word.as_mut().map(Arc::make_mut) else { continue };
         of_word.lines_here = cell.format.borders;
+        of_word.place.sides_here = [cell.rect.left, cell.rect.right];
         let next = ends.range(cell.rect.top + 1..).next();
         of_word.height_here = next.map_or(0, |next| i32::from(next - cell.rect.top));
     }

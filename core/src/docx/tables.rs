@@ -1,13 +1,13 @@
 //! Tables as Word has them: rows of cells on a grid of columns.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::Arc;
 
 use super::{Edges, Writer};
 use crate::document::{Cell, Table};
 use crate::format::{Alignment, Rgb};
-use crate::of_word::table::OfLine;
+use crate::of_word::table::{OfCell, OfLine, OfPlace};
 use crate::style;
 use crate::table::{INSET, line};
 use crate::units::Twips;
@@ -63,7 +63,6 @@ impl Writer<'_> {
     pub(super) fn table(&mut self, parts: &[&Table], mut new_page: bool) {
         let Some(&table) = parts.first() else { return };
         let of_word = table.cells.iter().find_map(|c| Some(Arc::clone(&c.of_word.as_ref()?.table)));
-        let twips = |points: i16| i32::from(points) * 20;
         let rows: Vec<Row> = parts.iter().enumerate().flat_map(|(k, table)| rows(k, table)).collect();
         let start = |row: &Row| row.cells.first().map_or(0, |c| c.rect.left);
         let edges: BTreeSet<i16> = rows
@@ -73,6 +72,22 @@ impl Writer<'_> {
         let edges: Vec<i16> = edges.into_iter().collect();
         let [Some(&first), Some(&last)] = [edges.first(), edges.last()] else { return };
         let place = |at: i16| edges.binary_search(&at).unwrap_or(0);
+        // As wide as the file had it, if nobody has moved a side of a cell.
+        let mut of_file: BTreeMap<i16, i32> = BTreeMap::new();
+        for cell in rows.iter().flat_map(|row| &row.cells) {
+            let here = [cell.rect.left, cell.rect.right];
+            if let Some(OfCell { place, .. }) =
+                cell.of_word.as_deref().filter(|of| of.place.sides_here == here)
+            {
+                of_file.insert(here[0], place.sides[0]);
+                of_file.insert(here[1] - 1, place.sides[1]);
+            }
+        }
+        let rises = |pair: &[i16]| of_file[&pair[0]] < of_file[&pair[1]];
+        let is_as_wide = edges.iter().all(|at| of_file.contains_key(at)) && edges.windows(2).all(rises);
+        let twips = |at: i16| if is_as_wide { of_file[&at] } else { i32::from(at) * 20 };
+        let stands = table.cells.iter().find_map(|cell| cell.of_word.as_deref());
+        let stands = stands.filter(|of| of.place.ruler_here == OfPlace::of(&table.ruler));
 
         // In Word a line above a cell has room of its own.
         let above = table.cells.iter().map(|c| border(c.format.borders[0][0]));
@@ -82,10 +97,14 @@ impl Writer<'_> {
         let beside_text = of_word.as_ref().map_or([near, FAR, FAR, NEAR], |of| of.room);
 
         let left = table.left(self.doc.paper.column_width().as_points());
-        let left = Twips((left * 20.0).round() as i32) - self.origin.left + Twips(twips(first));
+        let left = Twips((left * 20.0).round() as i32) - self.origin.left;
+        let left = stands.map_or(left.0, |of| of.place.indent) + twips(first);
         let wide = twips(last) - twips(first);
         let out = &mut self.part.text;
-        write!(out, "<w:tbl><w:tblPr><w:tblW w:w=\"{wide}\" w:type=\"dxa\"/>").unwrap();
+        let as_in_file = |is: bool| if is { " o:word=\"1\"" } else { "" };
+        let floats = stands.map_or("", |of| &of.table.floats);
+        let mark = as_in_file(is_as_wide);
+        write!(out, "<w:tbl><w:tblPr>{floats}<w:tblW w:w=\"{wide}\" w:type=\"dxa\"{mark}/>").unwrap();
         // Word puts one between the margins of the page. A ruler can have others.
         let room = self.doc.paper.column_width().0 - self.origin.left.0 - self.origin.right.0 - wide;
         let aligned = match table.ruler.alignment {
@@ -93,10 +112,11 @@ impl Writer<'_> {
             Alignment::Right => Some(("right", room)),
             _ => None,
         };
-        if let Some((word, _)) = aligned.filter(|(_, at)| (at - left.0).abs() <= 20) {
+        if let Some((word, _)) = aligned.filter(|(_, at)| stands.is_some() || (at - left).abs() <= 20) {
             write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
         }
-        write!(out, "<w:tblInd w:w=\"{}\" w:type=\"dxa\"/>", left.0).unwrap();
+        let mark = as_in_file(stands.is_some());
+        write!(out, "<w:tblInd w:w=\"{left}\" w:type=\"dxa\"{mark}/>").unwrap();
         if !of_word.as_ref().is_some_and(|of| of.grows) {
             out.push_str("<w:tblLayout w:type=\"fixed\"/>");
         }
@@ -105,7 +125,8 @@ impl Writer<'_> {
             out,
             "<w:tblCellMar><w:top w:w=\"{top}\" w:type=\"dxa\"/><w:left w:w=\"{left}\" w:type=\"dxa\"/>\
              <w:bottom w:w=\"{bottom}\" w:type=\"dxa\"/><w:right w:w=\"{right}\" w:type=\"dxa\"/></w:tblCellMar>\
-             </w:tblPr><w:tblGrid>"
+             {}</w:tblPr><w:tblGrid>",
+            of_word.as_ref().map_or("", |of| &of.about)
         )
         .unwrap();
         for pair in edges.windows(2) {

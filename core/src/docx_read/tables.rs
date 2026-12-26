@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use super::{Names, Words, on, para_words, twips};
-use crate::docx::xml::{Element, Event, Node, Ns, Xml};
+use crate::docx::xml::{Element, Event, Node, Ns, Xml, escape};
 use crate::docx::{BESIDE_TEXT, OWN_ROOM};
 use crate::format::{Alignment, Rgb};
 use crate::of_word::table::{OfLine, OfRow, OfTable};
@@ -339,6 +339,8 @@ pub(super) fn plan(
     let mut grid: Vec<i32> = Vec::new();
     let mut rows: Vec<RawRow> = Vec::new();
     let mut new_page = false;
+    let [mut about, mut floats] = [const { String::new() }; 2];
+    let mut like_word = [false; 2];
     let mut style = styles.whole(None);
     let mut own = Style::default();
     let (mut wanted, mut look) = (None, [false, false, false, false, true, true]);
@@ -354,6 +356,20 @@ pub(super) fn plan(
             own.is_fixed = is_fixed(&node);
             own.indent = node.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
             own.alignment = alignment(&node);
+            for name in ["tblCaption", "tblDescription"] {
+                if let Some(text) = node.child(name).and_then(|n| n.val()).filter(|v| !v.trim().is_empty()) {
+                    write!(about, "<w:{name} w:val=\"").unwrap();
+                    escape(text, &mut about);
+                    about.push_str("\"/>");
+                }
+            }
+            for name in ["tblpPr", "tblOverlap"] {
+                if let Some(node) = node.child(name) {
+                    super::lists::element(node, &[], &mut floats);
+                }
+            }
+            like_word = ["tblW", "tblInd"]
+                .map(|name| node.child(name).is_some_and(|n| n.get_in(Ns::Own, "word").is_some()));
             wanted = node.child("tblW").and_then(|n| width(n, column));
             look = node.child("tblLook").map_or(look, |n| which(n));
         }
@@ -378,10 +394,10 @@ pub(super) fn plan(
         .map(|(side, usual)| own.room[side].or(style.room[side]).unwrap_or(usual));
     let margin = room[3];
     // One that WriteThen made, with the room that all of its cells have.
-    let is_own = ours && room[1..] == OWN_ROOM;
+    let is_own = ours && room[1..] == OWN_ROOM && about.is_empty() && like_word == [false; 2];
     let of_word = (!is_own).then(|| {
         let grows = !own.is_fixed.or(style.is_fixed).unwrap_or(false);
-        Arc::new(OfTable { number, room, grows })
+        Arc::new(OfTable { number, room, grows, about, floats })
     });
     // The least height of a row is that of the text in it.
     let more = if is_own { BESIDE_TEXT } else { room[0] + room[2] };
@@ -402,6 +418,7 @@ pub(super) fn plan(
                 let height = (row.height > 0).then_some((row.height, !row.at_least));
                 (table, OfRow { height, whole: row.whole, heads: row.heads })
             }),
+            like_word,
             ..RowDef::default()
         };
         let mut looks = Vec::with_capacity(row.cells.len());

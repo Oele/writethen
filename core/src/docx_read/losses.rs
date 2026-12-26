@@ -218,7 +218,6 @@ impl Losses {
         lost.add(Loss::Boxes, left_out.diagrams);
         lost.add(Loss::Bands, left_out.bands);
         lost.add(Loss::TallRows, left_out.tall_rows);
-        lost.add(Loss::Tables, left_out.narrowed_tables);
         lost.add(Loss::Documents, left_out.documents);
         lost.add(Loss::Formulas, left_out.formulas);
         lost.add(Loss::Damaged, usize::from(left_out.damaged));
@@ -645,13 +644,12 @@ impl Scan {
     /// A table, a row or a cell.
     fn of_table(&mut self, node: &Node) {
         for n in &node.children {
-            let val = n.val().unwrap_or_default();
             let lost = match (n.ns, n.name) {
                 (Ns::W, name) if name.ends_with("Change") || matches!(name, "ins" | "del" | "cellMerge") => {
                     Loss::Changes
                 }
                 (Ns::W, "cellIns" | "cellDel") => Loss::Changes,
-                (Ns::W, "tblpPr" | "tblCellSpacing") => Loss::Tables,
+                (Ns::W, "tblCellSpacing") if n.get("w").is_some_and(|w| w != "0") => Loss::Tables,
                 // From corner to corner.
                 (Ns::W, "tcBorders")
                     if n.children.iter().any(|n| matches!(n.name, "tl2br" | "tr2bl") && is_line(n)) =>
@@ -659,10 +657,10 @@ impl Scan {
                     Loss::Tables
                 }
                 (Ns::W, "bidiVisual") if super::on(n) => Loss::Direction,
-                (Ns::W, "tblCaption" | "tblDescription") if !val.trim().is_empty() => Loss::Tables,
                 (
                     Ns::W,
                     "tblStyle"
+                    | "tblpPr"
                     | "tblOverlap"
                     | "bidiVisual"
                     | "tblStyleRowBandSize"
@@ -675,6 +673,7 @@ impl Scan {
                     | "tblLayout"
                     | "tblCellMar"
                     | "tblLook"
+                    | "tblCellSpacing"
                     | "tblCaption"
                     | "tblDescription"
                     | "cnfStyle"

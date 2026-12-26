@@ -26,6 +26,7 @@ use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
 use crate::of_word::OfWord;
+use crate::of_word::table::OfPlace;
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
@@ -442,9 +443,8 @@ pub(crate) struct Reader<'a> {
     flowing: Vec<(bool, usize)>,
     /// How many of those with text there was no page for.
     pub(crate) lost_bands: usize,
-    /// Rows of tables that are longer than a page, and so are text here; and tables that are narrower.
+    /// Rows of tables that are longer than a page, and so are text here.
     pub(crate) tall_rows: usize,
-    pub(crate) narrowed_tables: usize,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
     pub(crate) fields: Vec<Option<char>>,
@@ -525,7 +525,6 @@ impl<'a> Reader<'a> {
             later: Vec::new(),
             lost_bands: 0,
             tall_rows: 0,
-            narrowed_tables: 0,
             reference: None,
             fields: Vec::new(),
             instruction: String::new(),
@@ -1051,32 +1050,51 @@ impl<'a> Reader<'a> {
         let paper = self.paper();
         // Its own are as the document had them.
         let is_own = self.ours && rows.iter().all(|r| r.def.of_word.is_none());
-        let width = if self.ours { 30_000 } else { (paper.column_width().0 - 2 * self.origin().0) / 20 };
+        let like_word = rows.first().map_or([false; 2], |r| r.def.like_word);
+        let [has_own_width, has_own_place] = like_word.map(|like_word| self.ours && !like_word);
+        let width = if has_own_width { 30_000 } else { (paper.column_width().0 - 2 * self.origin().0) / 20 };
         let window = if is_own { 30_000 } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
-        let (parts, is_narrowed) = tables::build(rows, width, window, !self.ours, self.metrics);
-        self.narrowed_tables += usize::from(is_narrowed);
+        let parts = tables::build(rows, width, window, !self.ours, self.metrics);
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
                 tables::Part::Table(mut table) if parts.peek().is_none() => {
-                    table.ruler = self.table_ruler(left, alignment, &table);
+                    self.place(&mut table, left, alignment, has_own_place);
                     paragraph.table_before = Some(Box::new(table));
                 }
                 tables::Part::Table(mut table) => {
-                    table.ruler = self.table_ruler(left, alignment, &table);
+                    self.place(&mut table, left, alignment, has_own_place);
                     let mut between = self.between();
                     between.table_before = Some(Box::new(table));
                     self.done(between);
                 }
                 tables::Part::Text(paragraphs) => {
                     self.tall_rows += 1;
-                    let origin = Twips(self.origin().0);
+                    let origin = quarter(self.origin().0);
+                    let has_more = self.default_tab < NO_TABS && !self.ours;
+                    let (room, every) = (self.width(true).0.0, self.default_tab.max(100));
+                    let is_filled = |tab: &Tab| {
+                        let nth = (tab.position.0 - room + 2).div_euclid(every);
+                        tab.kind == TabKind::Left && tab.position == quarter(room + nth * every)
+                    };
                     // The page break before the table is that of its first line now.
                     for mut p in paragraphs {
-                        p.format.left_margin += origin;
-                        p.format.first_line += origin;
-                        p.format.right_margin += origin;
-                        p.format.style = 0;
+                        let format = &mut p.format;
+                        format.left_margin += origin;
+                        format.first_line += origin;
+                        format.right_margin += origin;
+                        format.style = 0;
+                        // Its line is longer now, and what the other program has by itself is counted from there.
+                        if has_more {
+                            let own = format.tabs.iter().rposition(|tab| !is_filled(tab));
+                            format.tabs.truncate(own.map_or(0, |last| last + 1));
+                        }
+                        format.tabs.iter_mut().for_each(|tab| tab.position += origin);
+                        if has_more {
+                            let end = self.paper().column_width() - format.right_margin;
+                            self.fill_with_tabs(&mut format.tabs, format.left_margin, origin.0, end);
+                            format.tabs.truncate(MOST_TABS);
+                        }
                         self.done(p);
                     }
                 }
@@ -1090,11 +1108,42 @@ impl<'a> Reader<'a> {
         self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
     }
 
+    /// Puts a table where its rows start, `left` twips from the text's margin.
+    fn place(&self, table: &mut Table, left: i32, alignment: Option<Alignment>, is_own: bool) {
+        table.ruler = self.table_ruler(left, alignment, table, is_own);
+        // All pages are as wide here as the first section's, and so is what is saved.
+        let of = |page: &Section| (page.size[0], page.left, page.right);
+        let is_on_its_page = of(&self.first_section.unwrap_or(self.section)) == of(&self.section);
+        for of_word in table.cells.iter_mut().filter_map(|cell| cell.of_word.as_mut()) {
+            let place = &mut Arc::make_mut(of_word).place;
+            *place = match is_on_its_page {
+                true => OfPlace { indent: left, ruler_here: OfPlace::of(&table.ruler), ..*place },
+                false => OfPlace::default(),
+            };
+        }
+    }
+
+    /// Puts the tab stops that another program has by itself, counted from `origin`, behind those that there are.
+    fn fill_with_tabs(&self, tabs: &mut Vec<Tab>, left_margin: Twips, origin: i32, end: Twips) {
+        let after = tabs.last().map_or(left_margin, |t| t.position.max(left_margin));
+        let every = self.default_tab.max(100);
+        // It is rounded.
+        let first = (after.0 - origin + 2).div_euclid(every) + 1;
+        let more = (first..).map(|k| origin + k * every).take_while(|&x| x <= end.0);
+        tabs.extend(more.map(|x| Tab { position: quarter(x), kind: TabKind::Left }));
+    }
+
     /// The ruler of a table whose rows start `left` twips from the text's margin. In a file of another
     /// program it is never left of that, where Word puts a table by the room in its cells, and not so
     /// far right that the table leaves the text; a row in the middle or at the right stands between the
-    /// text's margins. In WriteThen's own the table stands where it was.
-    fn table_ruler(&self, left: i32, alignment: Option<Alignment>, table: &Table) -> ParaFormat {
+    /// text's margins. In WriteThen's own (`is_own`) the table stands where it was.
+    fn table_ruler(
+        &self,
+        left: i32,
+        alignment: Option<Alignment>,
+        table: &Table,
+        is_own: bool,
+    ) -> ParaFormat {
         let mut ruler = self.ruler(&Para::default(), false);
         let (column, wide) = (self.paper().column_width(), Twips::points(i32::from(table.rect.right)));
         let text = self.origin().0;
@@ -1102,10 +1151,10 @@ impl<'a> Reader<'a> {
         let within = |n: i32| Twips(n.clamp(0, FAR));
         // There is no indent to the left of the column, but a table can stand out from one at its right.
         let sticks_out = if column.0 - at - wide.0 >= 0 { Alignment::Right } else { Alignment::Center };
-        let alignment = alignment.or((self.ours && at < 0).then_some(sticks_out));
+        let alignment = alignment.or((is_own && at < 0).then_some(sticks_out));
         ruler.alignment = alignment.unwrap_or_default();
         match alignment {
-            Some(_) if !self.ours => {}
+            Some(_) if !is_own => {}
             Some(Alignment::Right) => ruler.right_margin = within(column.0 - at - wide.0),
             Some(_) => {
                 // It stands whole points from its margin.
@@ -1114,7 +1163,7 @@ impl<'a> Reader<'a> {
                 ruler.left_margin = within(left + (at - left).rem_euclid(20));
                 ruler.right_margin = within(ruler.left_margin.0 - shift);
             }
-            None if self.ours => ruler.left_margin = within(at),
+            None if is_own => ruler.left_margin = within(at),
             None => ruler.left_margin = within(at.min(column.0 - text - wide.0).max(text)),
         }
         ruler.first_line = ruler.left_margin;
@@ -1434,13 +1483,7 @@ impl<'a> Reader<'a> {
         if let Some(end) = end.filter(|_| self.default_tab < NO_TABS) {
             // WriteNow has tab stops where the ruler shows them and nowhere else, so those that other
             // programs have at equal distances after a paragraph's own become some (RT2 tabs).
-            let after = tabs.last().map_or(format.left_margin, |t| t.position.max(format.left_margin));
-            let every = self.default_tab.max(100);
-            // It is rounded.
-            let first = (after.0 - left + 2).div_euclid(every) + 1;
-            let end = end - format.right_margin;
-            let more = (first..).map(|k| left + k * every).take_while(|&x| x <= end.0);
-            tabs.extend(more.map(|x| Tab { position: quarter(x), kind: TabKind::Left }));
+            self.fill_with_tabs(&mut tabs, format.left_margin, left, end - format.right_margin);
         }
         tabs.truncate(MOST_TABS);
         format.tabs = tabs;

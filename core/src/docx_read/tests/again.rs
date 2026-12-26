@@ -395,9 +395,11 @@ fn rows(parts: &Parts) -> Vec<&str> {
 /// WriteNow's tables have black lines of a few widths and the same room in every cell. The file's own come back.
 #[test]
 fn a_table_as_it_was() {
-    let doc = opened(&(table("", 0..3) + &p("after")), &[]).document;
+    let about = "<w:tblCaption w:val=\"Prices &amp; sizes\"/><w:tblDescription w:val=\"In three rows\"/>";
+    let doc = opened(&(table(about, 0..3) + &p("after")), &[]).document;
     let parts = saved(&doc);
     let body = parts.part("word/document.xml");
+    assert!(body.contains(&format!("</w:tblCellMar>{about}</w:tblPr>")), "{body}");
     assert!(body.contains(
         "<w:tblCellMar><w:top w:w=\"0\" w:type=\"dxa\"/><w:left w:w=\"115\" w:type=\"dxa\"/><w:bottom w:w=\"0\" \
          w:type=\"dxa\"/><w:right w:w=\"115\" w:type=\"dxa\"/></w:tblCellMar>"
@@ -511,6 +513,53 @@ fn a_page_may_end_where_it_did() {
     check(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document);
 }
 
+/// A table that is wider than the text and stands beside it: here it is as wide as the text and between paragraphs.
+#[test]
+fn a_table_where_it_was() {
+    let floats = "<w:tblpPr w:leftFromText=\"180\" w:vertAnchor=\"text\" w:tblpXSpec=\"right\" w:tblpY=\"47\"/>\
+                  <w:tblOverlap w:val=\"never\"/>";
+    let places = "<w:tblInd w:w=\"-113\" w:type=\"dxa\"/>";
+    let grid = |widths: [i32; 2]| widths.map(|w| format!("<w:gridCol w:w=\"{w}\"/>")).concat();
+    let usual = table(&format!("{floats}{places}"), 0..2);
+    let wide = usual
+        .replace(&grid([3000; 2]), &grid([5013, 5507]))
+        .replace("<w:tcW w:w=\"3000\" w:type=\"dxa\"/>", "");
+    let section = "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:left=\"1417\" w:right=\"1417\"/></w:sectPr>";
+    let settings = "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:val=\"15\"/></w:compat>";
+    let opened = opened(&(wide + &p("after") + section), &[("settings", settings)]);
+    assert!(opened.lost.is_empty());
+    let mut doc = opened.document;
+    fn of(doc: &mut Document) -> &mut crate::document::Table {
+        doc.body.paragraphs[0].table_before.as_mut().unwrap()
+    }
+    assert_eq!((of(&mut doc).rect.right, of(&mut doc).ruler.left_margin), (453, Twips(1417)));
+    let text = |doc: &Document| saved(doc).part("word/document.xml").to_owned();
+    let as_it_was = [floats, "<w:tblInd w:w=\"-113\"", &grid([5013, 5507])];
+    let count = |doc: &Document| as_it_was.map(|part| text(doc).matches(part).count());
+    for _ in 0..2 {
+        assert_eq!(count(&doc), [1; 3], "{}", text(&doc));
+        let mut back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(of(&mut doc), of(&mut back));
+        doc = back;
+    }
+    // Somebody moved it, or made a column wider.
+    let mut moved = doc.clone();
+    of(&mut moved).ruler.first_line = Twips::points(9);
+    assert_eq!(count(&moved), [0, 0, 1]);
+    let mut other = doc.clone();
+    let table = of(&mut other);
+    table.cells[0].rect.right += 10;
+    table.cells[1].rect.left += 10;
+    table.cells[2].rect.right += 10;
+    table.cells[3].rect.left += 10;
+    assert_eq!(count(&other), [1, 1, 0]);
+    let here = text(&other);
+    let mut back = read(&to_docx(&other, &Even), &[], &Even).unwrap().document;
+    let sides =
+        |doc: &mut Document| of(doc).cells.iter().map(|c| (c.rect.left, c.rect.right)).collect::<Vec<_>>();
+    assert_eq!(sides(&mut other), sides(&mut back), "{here}");
+}
+
 fn twips_of(text: &str) -> i32 {
     text.split('"').next().unwrap().parse().unwrap_or(0)
 }
@@ -559,21 +608,22 @@ fn a_table_that_is_longer_than_a_page() {
     }
 
     // A row that fits on no page is text here, and the table would not come back.
+    let tab = "<w:p><w:pPr><w:tabs><w:tab w:val=\"left\" w:pos=\"1000\"/></w:tabs></w:pPr><w:r><w:t>a</w:t><w:tab/></w:r></w:p>";
     let tall = format!(
-        "<w:tbl>{grid}<w:tr><w:tc>{}</w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>{}",
+        "<w:tbl>{grid}<w:tr><w:tc>{tab}{}</w:tc><w:tc><w:p/></w:tc></w:tr></w:tbl>{}",
         p("line").repeat(120),
         p("after")
     );
-    let lost = opened(&tall, &[]).lost.said(Language::ENGLISH);
+    let tall = opened(&tall, &[]);
+    let lost = tall.lost.said(Language::ENGLISH);
     assert_eq!(lost.as_deref(), Some("tables with a row that is longer than a page, which become text"));
+    // Its tab stops are where they were in the cell, and go on to the end of the line.
+    let format = &tall.document.body.paragraphs[0].format;
+    assert_eq!(format.tabs[0].position - format.left_margin, Twips(1000));
+    let parts = saved(&tall.document);
+    assert!(parts.part("word/settings.xml").contains("<w:defaultTabStop w:val=\"720\"/>"));
+    assert_eq!(parts.part("word/document.xml").matches("<w:tab w:val").count(), 1);
     assert_eq!(opened(&(table("", 0..150) + &p("after")), &[]).lost.said(Language::ENGLISH), None);
-    // One that is much wider than the text is narrower here.
-    let wide = "<w:tbl><w:tblGrid><w:gridCol w:w=\"9000\"/><w:gridCol w:w=\"9000\"/></w:tblGrid><w:tr><w:tc><w:p/></w:tc>\
-        <w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>";
-    assert_eq!(
-        opened(wide, &[]).lost.said(Language::ENGLISH).as_deref(),
-        Some("some of the looks of the tables")
-    );
 }
 
 fn link(id: &str, text: &str) -> String {
@@ -880,6 +930,12 @@ fn what_is_lost_is_known() {
             "fields to fill in",
         ),
         (
+            "<w:tbl><w:tblPr><w:tblCellSpacing w:w=\"15\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/>\
+             </w:tblGrid><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
+                .into(),
+            "some of the looks of the tables",
+        ),
+        (
             "<w:p/><w:sectPr><w:pgSz w:w=\"11906\"/><w:lnNumType w:countBy=\"5\"/></w:sectPr>".into(),
             "some of the page settings",
         ),
@@ -894,12 +950,6 @@ fn what_is_lost_is_known() {
              </w:tbl><w:p/></w:tc></w:tr></w:tbl><w:p/>"
                 .into(),
             "tables within tables",
-        ),
-        (
-            "<w:tbl><w:tblPr><w:tblpPr w:tblpX=\"900\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid><w:tr>\
-             <w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>"
-                .into(),
-            "some of the looks of the tables",
         ),
         ("<w:p><w:r><w:endnoteReference w:id=\"2\"/></w:r></w:p>".into(), "the endnotes, which become footnotes"),
         (
@@ -1035,7 +1085,7 @@ fn a_copy_for_a_crash() {
         "<w:p><w:pPr><w:spacing w:line=\"360\"/></w:pPr><w:r><w:rPr><w:sz w:val=\"21\"/><w:lang w:val=\"de-DE\"/></w:rPr><w:t xml:space=\"preserve\">Half </w:t>\
          </w:r>{link}<w:r><w:commentReference w:id=\"1\"/></w:r></w:p>"
     );
-    let long = table("", 0..150);
+    let long = table("<w:tblInd w:w=\"1063\" w:type=\"dxa\"/><w:tblCaption w:val=\"Prices\"/>", 0..150);
     let heading = "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>Heading</w:t></w:r></w:p>".to_owned();
     let body = [
         item(7, 0, "one"),

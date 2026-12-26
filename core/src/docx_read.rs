@@ -98,8 +98,7 @@ pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) ->
     left_out.damaged |= package.damaged.get();
     let mut document = walker.names.r.document();
     left_out.bands += walker.names.r.lost_bands;
-    (left_out.tall_rows, left_out.narrowed_tables) =
-        (walker.names.r.tall_rows, walker.names.r.narrowed_tables);
+    left_out.tall_rows = walker.names.r.tall_rows;
     document.word = Some(Arc::new(WordFile::of(&walker, lists, &document)));
     let lost = if package.ours { Losses::default() } else { Losses::of(&package, &walker.used, &left_out) };
     Ok(Opened { document, left_out, lost })

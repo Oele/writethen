@@ -23,10 +23,8 @@ pub struct LeftOut {
     pub formulas: usize,
     /// Lists and the like that Word draws, whose text came as paragraphs.
     pub diagrams: usize,
-    /// Rows of tables that are longer than a page, whose text came as paragraphs, and tables that were wider than the
-    /// text.
+    /// Rows of tables that are longer than a page, whose text came as paragraphs.
     pub tall_rows: usize,
-    pub narrowed_tables: usize,
     /// Some of the file could not be read.
     pub damaged: bool,
 }
