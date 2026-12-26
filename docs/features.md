@@ -309,3 +309,11 @@ WriteNow has none of this but the keys of its commands.
 | Grey round the pages, also above the first and below the last (Modern) | yes | yes | yes | yes | |
 | Classic's window, dragged by its title, sized at its corner and zoomed | - | yes | yes | yes | Mac: its windows are macOS's in both looks. Elsewhere it stays on the desk that is drawn round it, and on a small screen it is all of it. |
 | A thick text cursor (a preference) | yes | yes | yes | yes | |
+
+## New versions
+
+WriteNow had none of this.
+
+| Feature | Mac | Linux | Windows | Web | Note |
+|---|---|---|---|---|---|
+| A new version comes without looking for it | no | yes | no | yes | Mac: WriteThen.zip has to be downloaded again. Windows: so has the installer. Linux: with the system's updates, or Flatpak's, for whoever has the package or `WriteThen.flatpakref`; the user agrees to them as for other programs, and only GNOME Software installs a Flatpak's by itself. Ubuntu switches the source off when it goes over to its next version. Web: the page is always the newest. |
