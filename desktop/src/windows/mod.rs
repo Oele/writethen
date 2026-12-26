@@ -106,6 +106,13 @@ pub fn run(files: Vec<PathBuf>) -> ExitCode {
     };
     open(files);
     first.hears(open);
+    let this = app.clone();
+    first.quits(move |now| {
+        if now {
+            this.quit(None);
+        }
+        this.quits()
+    });
     turns::until(|| app.windows().is_empty() && Rc::strong_count(&busy) == 1);
     ExitCode::SUCCESS
 }

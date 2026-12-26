@@ -1,4 +1,5 @@
-//! One running program has all the windows: another that is started gives it the files, and ends.
+//! One running program has all the windows: another that is started gives it the files, and ends. The installer
+//! and the uninstaller find it here too, and have it quit.
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -10,7 +11,7 @@ use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Threading::{CreateMutexW, INFINITE, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowExW,
-    GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_APP,
     WM_COPYDATA, WNDCLASSW,
 };
 use windows::core::{HSTRING, PCWSTR, w};
@@ -19,10 +20,16 @@ const CLASS: PCWSTR = w!("WriteThen.First");
 /// So that nothing else is taken for files.
 const FILES: usize = 0x5754_4631;
 
+/// The program is to quit, as by its own command, if the first number is 1. It answers whether it still asks what
+/// is to be done with changes. The number and the name of the class are in writethen.iss as well.
+const QUIT: u32 = WM_APP + 1;
+
 type Given = Box<dyn Fn(Vec<PathBuf>)>;
+type Quits = Box<dyn Fn(bool) -> bool>;
 
 thread_local! {
     static GIVEN: RefCell<Option<Given>> = RefCell::default();
+    static QUITS: RefCell<Option<Quits>> = RefCell::default();
 }
 
 /// The first program: a window that nobody sees, where others find it.
@@ -58,6 +65,11 @@ impl First {
     pub fn hears(&self, given: impl Fn(Vec<PathBuf>) + 'static) {
         GIVEN.set(Some(Box::new(given)));
     }
+
+    /// `quits` is called when the program is to quit, with true, and to tell whether it still asks.
+    pub fn quits(&self, quits: impl Fn(bool) -> bool + 'static) {
+        QUITS.set(Some(Box::new(quits)));
+    }
 }
 
 impl Drop for First {
@@ -65,6 +77,7 @@ impl Drop for First {
         // SAFETY: it is this one's own.
         let _ = unsafe { DestroyWindow(self.0) };
         GIVEN.set(None);
+        QUITS.set(None);
     }
 }
 
@@ -111,6 +124,10 @@ fn pass_on(window: HWND, files: &[PathBuf]) -> bool {
 }
 
 unsafe extern "system" fn heard(window: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
+    if message == QUIT {
+        let asks = QUITS.with_borrow(|quits| quits.as_ref().is_some_and(|quits| quits(first.0 == 1)));
+        return LRESULT(asks.into());
+    }
     if message != WM_COPYDATA {
         // SAFETY: with what Windows has given.
         return unsafe { DefWindowProcW(window, message, first, second) };
@@ -130,6 +147,8 @@ unsafe extern "system" fn heard(window: HWND, message: u32, first: WPARAM, secon
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
+
     use super::*;
 
     #[test]
@@ -151,6 +170,14 @@ mod tests {
         assert!(First::new(&folder, &files).is_none());
         assert!(First::new(&folder, &[]).is_none());
         assert_eq!(*given.borrow(), [files.to_vec(), Vec::new()]);
+        // As the installer asks it.
+        let asks = |now| unsafe { SendMessageW(first.0, QUIT, Some(WPARAM(now)), None) }.0;
+        assert_eq!(asks(1), 0, "there is nothing to quit yet");
+        let quits = std::rc::Rc::new(std::cell::Cell::new(false));
+        let told = quits.clone();
+        first.quits(move |now| told.replace(now || told.get()) || now);
+        assert_eq!([asks(0), asks(1), asks(0)], [0, 1, 1]);
+        assert!(quits.get());
         drop(first);
         assert!(First::new(&folder, &files).is_some());
     }
