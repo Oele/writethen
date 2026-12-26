@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use windows::Win32::Foundation::{
-    FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
+    COLORREF, FILETIME, HWND, LPARAM, LRESULT, MAX_PATH, POINT, RECT, SYSTEMTIME, WPARAM,
 };
 use windows::Win32::Globalization::{
     GetTimeFormatEx, GetUserDefaultGeoName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME,
@@ -24,9 +24,9 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, GetStockObject, HBRUSH, HDC, HMONITOR,
-    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow,
-    WHITE_BRUSH,
+    ClientToScreen, CreateSolidBrush, EnumDisplayMonitors, FillRect, GetMonitorInfoW, GetStockObject, HBRUSH,
+    HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow, WHITE_BRUSH,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -66,6 +66,11 @@ pub use turns::{aside, pause, spawn, within};
 pub const MUTE: bool = false;
 /// What a window's title adds to its size: here that is all of it.
 pub const TITLE: i32 = 0;
+/// What is round the paper on the page (web/page/style.css), red, green and blue: a window has it until its page is
+/// there, which takes a moment the first time.
+const DESK: [u8; 3] = [0x8b, 0x8b, 0x87];
+/// How far a new window is to the right of the last one and below it, in the page's dots: as Windows has it.
+const BESIDE: f64 = 26.;
 
 /// The country or region of the system's settings, by two letters; a number stands for more than one.
 pub fn region() -> String {
@@ -384,6 +389,18 @@ fn listed(list: impl FnOnce(WNDENUMPROC, LPARAM)) -> Vec<HWND> {
     there
 }
 
+/// Where a window of this size comes after the last one, which is at `last`, on a screen with this room: beside it,
+/// and at the screen's edge again where there is no room for that. Windows itself goes by the scale that the screen
+/// had when the user signed in.
+fn beside(last: (i32, i32), size: (i32, i32), Screen { room, scale }: Screen) -> (i32, i32) {
+    let next = |last: i32, length: i32, from: f64, room: f64| {
+        let next = f64::from(last) + BESIDE * scale;
+        let fits = next + f64::from(length) * scale <= from + room;
+        (if fits { next } else { from }).round() as i32
+    };
+    (next(last.0, size.0, room.x, room.width), next(last.1, size.1, room.y, room.height))
+}
+
 /// A window with the page in it.
 pub struct Frame {
     hwnd: HWND,
@@ -400,7 +417,12 @@ thread_local! {
 
 impl Frame {
     /// One that does not show yet. `script` runs before the page's own.
-    pub fn new(_: &App, title: &str, place: Place, script: &str) -> Self {
+    pub fn new(app: &App, title: &str, mut place: Place, script: &str) -> Self {
+        place.at = place.at.or_else(|| {
+            let last = app.windows().pop()?;
+            let room = rect(last.screen()?.rcWork);
+            Some(beside(last.place().at?, place.size, Screen { room, scale: last.scale() }))
+        });
         // It has the scale of the screen where it comes to be.
         let ((left, top), size) = (place.at.unwrap_or((CW_USEDEFAULT, CW_USEDEFAULT)), CW_USEDEFAULT);
         // SAFETY: `heard` is there as long as the program.
@@ -412,7 +434,7 @@ impl Frame {
                 hInstance: program,
                 hIcon: LoadIconW(Some(program), ICON).unwrap_or_default(),
                 hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-                hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
+                hbrBackground: CreateSolidBrush(COLORREF(u32::from_le_bytes([DESK[0], DESK[1], DESK[2], 0]))),
                 lpszClassName: w!("WriteThen"),
                 ..Default::default()
             };
@@ -635,8 +657,14 @@ impl Frame {
     }
 
     /// What a message of Windows is to it; nothing if it leaves that to Windows.
-    fn hears(window: &Rc<Window>, message: u32, second: LPARAM) -> Option<LRESULT> {
+    fn hears(window: &Rc<Window>, message: u32, first: WPARAM, second: LPARAM) -> Option<LRESULT> {
         match message {
+            // The guide is all paper.
+            WM_ERASEBKGND if window.guide => unsafe {
+                let white = HBRUSH(GetStockObject(WHITE_BRUSH).0);
+                FillRect(HDC(std::ptr::with_exposed_provenance_mut(first.0)), &window.inside(), white);
+                return Some(LRESULT(1));
+            },
             WM_CLOSE => window.ask_to_close(),
             WM_SETFOCUS => window.focus(),
             WM_QUERYENDSESSION => return Some(LRESULT(window.app.system.held.get().is_none().into())),
@@ -670,7 +698,7 @@ impl Frame {
 unsafe extern "system" fn heard(hwnd: HWND, message: u32, first: WPARAM, second: LPARAM) -> LRESULT {
     let window = WINDOWS.with_borrow(|all| all.get(&(hwnd.0 as isize))?.upgrade());
     window
-        .and_then(|window| Frame::hears(&window, message, second))
+        .and_then(|window| Frame::hears(&window, message, first, second))
         // SAFETY: with what Windows has given.
         .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, message, first, second) })
 }
@@ -715,6 +743,26 @@ mod tests {
         assert_eq!(path(&there).as_deref(), Some(file));
         let shared = Path::new(r"\\server\letters\a.wn");
         assert_eq!(path(&address(shared).unwrap()).as_deref(), Some(shared));
+    }
+
+    #[test]
+    fn a_new_window_is_beside_the_last() {
+        let room = Rect { x: 0., y: 0., width: 1920., height: 1008. };
+        let beside = |last, scale| super::beside(last, (860, 600), Screen { room, scale });
+        assert_eq!(beside((38, 10), 1.), (64, 36));
+        // As far for the eye where everything is larger.
+        assert_eq!(beside((38, 10), 1.5), (77, 49));
+        // To the right there is room for another, below there is none; and then not there either.
+        assert_eq!(beside((530, 100), 1.5), (569, 0));
+        assert_eq!(beside((600, 0), 1.5), (0, 39));
+    }
+
+    #[test]
+    fn a_window_has_the_colour_of_its_page() {
+        let [red, green, blue] = DESK;
+        let colour = format!("background: #{red:02x}{green:02x}{blue:02x};");
+        let mut lines = include_str!("../../../web/page/style.css").lines();
+        assert!(lines.any(|line| line.starts_with("#desk {") && line.contains(&colour)), "no {colour}");
     }
 
     #[test]

@@ -100,6 +100,11 @@ pub async fn begin(window: &Rc<Window>, script: &str) -> Result<()> {
     }
     let controller = receiver.await.map_err(|_| gone())??;
     let page = unsafe { controller.CoreWebView2()? };
+    if !window.guide {
+        let [red, green, blue] = super::DESK;
+        let colour = COREWEBVIEW2_COLOR { A: 255, R: red, G: green, B: blue };
+        unsafe { controller.cast::<ICoreWebView2Controller2>()?.SetDefaultBackgroundColor(colour)? };
+    }
     settings(&page)?;
     listen(window, &environment, &page)?;
     let (sender, receiver) = oneshot::channel();
