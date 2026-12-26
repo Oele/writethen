@@ -254,6 +254,66 @@ extension SelfTest {
         expect(classic.top == 0, "and at the top when it becomes Modern: \(classic.top)")
     }
 
+    /// In Modern the text stands still until a line is typed that is not whole in the window, and then goes up by as
+    /// little as shows it; in Classic it goes up from a third of the window, as WriteNow's.
+    func typingDown() throws {
+        let look = Look.isClassic
+        defer {
+            Look.isClassic = look
+            Kept.zoom = .percent(100)
+        }
+        for (classic, size) in [(false, 100), (false, 200), (true, 100)] {
+            Look.isClassic = classic
+            Kept.zoom = .percent(size)
+            let document = Document()
+            NSDocumentController.shared.addDocument(document)
+            document.makeWindowControllers()
+            document.showWindows()
+            defer { document.close() }
+            guard let controller = document.windowControllers.first as? DocumentWindowController,
+                let clip = controller.page.enclosingScrollView?.contentView
+            else { return expect(false, "a window") }
+            controller.window?.setContentSize(NSSize(width: 700, height: 480))
+            wait()
+            let zoom = controller.page.zoom
+            /// The line with the insertion point, from the window's top.
+            let line = { () -> (top: Double, bottom: Double) in
+                let at = controller.page.inView(controller.shown.caret ?? Rect(x: 0, y: 0, width: 0, height: 0))
+                return (at.minY - controller.top, at.maxY - controller.top)
+            }
+            let (high, start, first) = (Double(clip.bounds.height), controller.top, line())
+            let what = classic ? "Classic" : "Modern at \(size) %"
+            guard !classic else {
+                type(String(repeating: "\r", count: 18), in: controller)
+                let far: Double = abs(line().top - high / 3)
+                expect(controller.top > start && far < 2, "\(what): the line stays at a third: \(line()) of \(high)")
+                continue
+            }
+            let fits = Int((high - first.top) / (first.bottom - first.top))
+            expect(start == 0 && fits > 2, "\(what): \(fits) lines fit")
+            type((1...max(fits, 1)).map { "Line \($0) of \(fits)" }.joined(separator: "\r"), in: controller)
+            expect(controller.top == 0, "\(what): the text stands still down to the last of them: \(controller.top)")
+            wait()
+            if size == 100 { picture(controller, "5-typed-to-the-bottom") }
+            type("\rone further", in: controller)
+            let (once, step) = (controller.top, first.bottom - first.top)
+            let most: Double = controller.page.margin + step + 9 * zoom
+            expect(once > 0 && once <= most, "\(what): one line further it goes up by \(once) of \(most)")
+            expect(line().bottom <= high && line().bottom > high - step, "\(what): that line is at the bottom: \(line()) of \(high)")
+            wait()
+            if size == 100 { picture(controller, "5-typed-one-further") }
+            type("\rA\rB\rC", in: controller)
+            let there = controller.top
+            type("\rD", in: controller)
+            expect(abs(controller.top - there - step) <= 1, "\(what): and then by a line each: \(controller.top - there) of \(step)")
+            let last = controller.top
+            controller.act { session in
+                for key in ["Up", "Up", "Down", "BackSpace", "alt+z"] { _ = session.key(key) }
+            }
+            expect(controller.top == last, "\(what): nothing moves for a line in the window: \(controller.top - last)")
+        }
+    }
+
     /// In a wide window the ruler's buttons begin over the paper's left edge, and the table's tools stand at its right.
     func toolsByThePage() throws {
         let (look, screen) = (Look.isClassic, NSScreen.main?.visibleFrame ?? .zero)
