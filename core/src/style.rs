@@ -1,7 +1,7 @@
 //! The document's style sheet: its paragraph and character styles (spec/file-format.md, "Style
 //! sheet"; spec/editing.md, "Paragraph styles").
 
-use crate::format::{Alignment, CharFormat, ParaFormat, Underline, VerticalPosition};
+use crate::format::{Alignment, CharFormat, Exact, ParaFormat, Underline, VerticalPosition};
 use crate::units::Twips;
 use crate::words::Language;
 
@@ -56,6 +56,11 @@ pub fn masked_chars(new: &CharFormat, old: &CharFormat, sets: u32) -> CharFormat
         color: pick(affects::COLOR).color,
         vertical: pick(affects::SUPER_SUB).vertical,
         style: new.style,
+        exact: Exact {
+            half_points: pick(affects::SIZE).exact.half_points,
+            spacing: styled.exact.spacing,
+            language: old.exact.language.clone(),
+        },
     }
 }
 

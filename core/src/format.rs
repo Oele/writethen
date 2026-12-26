@@ -132,6 +132,46 @@ pub struct CharFormat {
     pub vertical: VerticalPosition,
     /// The character style, by number in the document's style sheet; 0 for none (CS1).
     pub style: u8,
+    pub exact: Exact,
+}
+
+/// What a Word document said of its text more finely than WriteNow's formats do. It goes along with the text and
+/// back into such a file, and shows nowhere.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Exact {
+    /// The size in half points. It counts as long as the size in points is this one's.
+    pub half_points: u16,
+    /// The space between letters in twips, as long as they are extended or condensed as this makes them.
+    pub spacing: i16,
+    /// The language, as "de-DE", if it is another than the document's.
+    pub language: Option<FontName>,
+}
+
+impl Exact {
+    /// What is more exact of a size in half points and of the space between letters than a format is.
+    pub(crate) fn of(half_points: u16, spacing: i16) -> Exact {
+        let half_points = if half_points % 2 == 1 { half_points } else { 0 };
+        let spacing = if matches!(spacing, -20 | -4..=4 | 20) { 0 } else { spacing };
+        Exact { half_points, spacing, language: None }
+    }
+}
+
+impl CharFormat {
+    pub fn half_points(&self) -> u16 {
+        let exact = self.exact.half_points;
+        if exact / 2 == self.size { exact } else { self.size.saturating_mul(2) }
+    }
+
+    /// Space between letters, in twips.
+    pub fn spacing(&self) -> i16 {
+        let exact = self.exact.spacing;
+        match (self.condense, self.extend) {
+            of if of == (exact <= -5, exact >= 5) => exact,
+            (_, true) => 20,
+            (true, false) => -20,
+            _ => 0,
+        }
+    }
 }
 
 impl Default for CharFormat {
@@ -150,6 +190,7 @@ impl Default for CharFormat {
             color: Rgb::BLACK,
             vertical: VerticalPosition::Normal,
             style: 0,
+            exact: Exact::default(),
         }
     }
 }
@@ -165,6 +206,7 @@ impl CharFormat {
             vertical: self.vertical,
             // The text stays in its character style (US3 plain).
             style: self.style,
+            exact: Exact { spacing: 0, ..self.exact.clone() },
             ..CharFormat::default()
         }
     }

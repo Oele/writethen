@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 use std::sync::Arc;
 
-use super::Relations;
+use super::{Relations, escape};
 use crate::graphic::Graphic;
 use crate::rtf::Pngs;
 
@@ -47,7 +47,12 @@ impl<'a> Media<'a> {
     }
 
     /// The `w:drawing` of a picture, for a part with these relations.
-    pub(super) fn drawing(&mut self, graphic: &Graphic, relations: &mut Relations) -> String {
+    pub(super) fn drawing(
+        &mut self,
+        graphic: &Graphic,
+        description: Option<&str>,
+        relations: &mut Relations,
+    ) -> String {
         let pict = graphic.shared_pict();
         let known = self.known.get(&pict.as_ptr()).copied();
         let (shown, original) = known.unwrap_or_else(|| {
@@ -97,11 +102,17 @@ impl<'a> Media<'a> {
             }
             blip.push_str("/>");
         }
+        let mut about = String::new();
+        if let Some(description) = description {
+            about.push_str(" descr=\"");
+            escape(description, &mut about);
+            about.push('"');
+        }
         const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
         const PICTURE: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
         format!(
             "<w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent {size}/>\
-             <wp:docPr id=\"{n}\" name=\"Picture {n}\"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"{A}\" \
+             <wp:docPr id=\"{n}\" name=\"Picture {n}\"{about}/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"{A}\" \
              noChangeAspect=\"1\"/></wp:cNvGraphicFramePr><a:graphic xmlns:a=\"{A}\"><a:graphicData uri=\"{PICTURE}\">\
              <pic:pic xmlns:pic=\"{PICTURE}\"><pic:nvPicPr><pic:cNvPr id=\"{n}\" name=\"Picture {n}\"/>\
              <pic:cNvPicPr/></pic:nvPicPr><pic:blipFill>{blip}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>\

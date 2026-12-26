@@ -83,16 +83,16 @@ impl Ns {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Attribute<'a> {
-    ns: Ns,
-    name: &'a str,
-    value: Cow<'a, str>,
+    pub(crate) ns: Ns,
+    pub(crate) name: &'a str,
+    pub(crate) value: Cow<'a, str>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct Element<'a> {
     pub(crate) ns: Ns,
     pub(crate) name: &'a str,
-    attributes: Vec<Attribute<'a>>,
+    pub(crate) attributes: Vec<Attribute<'a>>,
 }
 
 impl Element<'_> {

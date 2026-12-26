@@ -1,7 +1,9 @@
 //! The language of text, which Word has to know to check its spelling. A document of WriteNow says nothing of it, and
 //! the word lists are the shells' (spec/spelling.md), so a paragraph's small words tell.
 
-use crate::document::{Content, Document, Paper, Story};
+use super::styles::is_language;
+use crate::document::{Document, Paper, Story};
+use crate::docx_read::primary;
 
 /// A language that text is known by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +78,18 @@ pub(super) fn of_most(doc: &Document) -> Option<Known> {
 pub(super) struct Languages {
     /// That of most of it.
     main: Option<String>,
+    of_file: Option<String>,
     american: bool,
+}
+
+impl Known {
+    fn of_name(name: &str) -> Option<Known> {
+        match primary(name).as_str() {
+            "nl" => Some(Known::Dutch),
+            "en" => Some(Known::English),
+            _ => None,
+        }
+    }
 }
 
 impl Languages {
@@ -85,8 +98,12 @@ impl Languages {
         let american =
             [(Paper::LETTER.width, Paper::LETTER.height), (Paper::LETTER.height, Paper::LETTER.width)]
                 .contains(&(doc.paper.width, doc.paper.height));
-        let mut languages = Languages { main: None, american };
-        languages.main = of_most(doc).map(|known| languages.name(known).to_owned());
+        let of_file = doc.word.as_ref().and_then(|word| word.language.clone());
+        let mut languages = Languages { main: None, of_file, american };
+        let known = of_most(doc).map(|known| languages.name(known).to_owned());
+        // What is neither Dutch nor English is what the file said.
+        let other = languages.of_file.clone().filter(|name| Known::of_name(name).is_none());
+        languages.main = other.or(known).or_else(|| languages.of_file.clone());
         languages
     }
 
@@ -94,17 +111,36 @@ impl Languages {
         self.main.as_deref()
     }
 
-    fn name(&self, known: Known) -> &'static str {
+    fn name(&self, known: Known) -> &str {
         match known {
+            // There is Dutch from Belgium.
+            _ if self.of_file.as_deref().and_then(Known::of_name) == Some(known) => {
+                self.of_file.as_deref().unwrap_or_default()
+            }
             Known::Dutch => "nl-NL",
             Known::English if self.american => "en-US",
             Known::English => "en-GB",
         }
     }
 
-    /// That of a paragraph that is in another one than most of the text.
-    pub(super) fn other(&self, p: &Content) -> Option<&'static str> {
-        let name = self.name(of(p.text())?);
+    /// That of text that is in another one than most of it. The paragraph around it is clearly in one of them, or not;
+    /// a file of Word said something of the text itself, or nothing. Word itself often has it wrong between the two
+    /// that are known here, so there the words count.
+    pub(super) fn of_run<'a>(
+        &'a self,
+        around: Option<Known>,
+        text: &str,
+        said: Option<&'a str>,
+    ) -> Option<&'a str> {
+        let said = said.filter(|name| is_language(name));
+        let name = match (around, said) {
+            (None, said) => said?,
+            (Some(known), None) => self.name(known),
+            (Some(known), Some(said)) => match Known::of_name(said) {
+                Some(other) if other != known && of(text) != Some(other) => self.name(known),
+                _ => said,
+            },
+        };
         Some(name).filter(|name| Some(*name) != self.main())
     }
 }
@@ -149,10 +185,11 @@ mod tests {
         doc.paper = Paper::LETTER;
         let languages = Languages::new(&doc);
         assert_eq!(languages.main(), Some("nl-NL"));
-        let others: Vec<_> = doc.body.paragraphs.iter().map(|p| languages.other(p)).collect();
+        let other = |p: &str| languages.of_run(of(p), p, None);
+        let others: Vec<_> = doc.body.paragraphs.iter().map(|p| other(p.text())).collect();
         assert_eq!(others, [Some("en-US"), None, None]);
         doc.paper.height = crate::units::Twips(16838);
-        assert_eq!(Languages::new(&doc).other(&doc.body.paragraphs[0]), Some("en-GB"));
+        assert_eq!(Languages::new(&doc).of_run(of(english), english, None), Some("en-GB"));
         assert_eq!(Languages::new(&Document::from_text("Hoofdstuk 1", false)).main(), None);
     }
 }

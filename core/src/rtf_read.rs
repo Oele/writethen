@@ -19,11 +19,13 @@ use crate::document::{
     Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
 use crate::format::{
-    Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline, VerticalPosition,
+    Alignment, CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
+    VerticalPosition,
 };
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
+use crate::of_word::OfWord;
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
@@ -138,6 +140,8 @@ pub(crate) struct Chars {
     /// 1 for superscript, -1 for subscript.
     pub(crate) script: i8,
     pub(crate) style: Option<i32>,
+    /// The place of its language in [`Reader::languages`], counted from 1; 0 for the document's.
+    pub(crate) language: i32,
 }
 
 /// A paragraph's ruler, in RTF's terms.
@@ -249,6 +253,7 @@ pub(crate) struct Piece {
     pub(crate) text: String,
     pub(crate) chars: Chars,
     graphic: Option<Arc<Graphic>>,
+    pub(crate) of_word: Option<Arc<OfWord>>,
 }
 
 /// A paragraph that is read, with what only counts together with its neighbours.
@@ -401,6 +406,10 @@ pub(crate) struct Reader<'a> {
     font: Option<i32>,
     name: String,
     pub(crate) colors: Vec<Option<Rgb>>,
+    /// The languages that text is in which has one of its own, by their names in Word.
+    pub(crate) languages: Vec<FontName>,
+    /// What there is at the text that is being read, in a document of Word.
+    pub(crate) of_word: Option<Arc<OfWord>>,
     color: [Option<i32>; 3],
     pub(crate) entries: Vec<Entry<'a>>,
     /// The document's numbers of the file's styles, of characters or not, and their places in
@@ -467,6 +476,8 @@ impl<'a> Reader<'a> {
             font: None,
             name: String::new(),
             colors: Vec::new(),
+            languages: Vec::new(),
+            of_word: None,
             color: [None; 3],
             entries: Vec::new(),
             numbers: HashMap::new(),
@@ -836,10 +847,13 @@ impl<'a> Reader<'a> {
         }
         let chars = Chars { capitals: false, small_capitals: false, ..chars };
         self.begin(chars);
+        let of_word = self.of_word.clone();
         let builder = self.builder();
         match builder.pieces.last_mut() {
-            Some(last) if last.chars == chars && last.graphic.is_none() => cluster::push(&mut last.text, c),
-            _ => builder.pieces.push(Piece { text: c.into(), chars, graphic: None }),
+            Some(last) if last.chars == chars && last.graphic.is_none() && last.of_word == of_word => {
+                cluster::push(&mut last.text, c)
+            }
+            _ => builder.pieces.push(Piece { text: c.into(), chars, graphic: None, of_word }),
         }
     }
 
@@ -874,7 +888,7 @@ impl<'a> Reader<'a> {
             let c = if footer { special::FOOTER } else { special::HEADER };
             // Beside raised text one that is not would make the line higher.
             let chars = if self.ours { chars } else { Chars { up: 0, script: 0, ..chars } };
-            self.builder().pieces.push(Piece { text: c.into(), chars, graphic: None });
+            self.builder().pieces.push(Piece { text: c.into(), chars, graphic: None, of_word: None });
         }
     }
 
@@ -916,9 +930,9 @@ impl<'a> Reader<'a> {
         format.style = self.paragraph_style(para.style, in_cell);
         let mut made = Vec::with_capacity(pieces.len());
         for piece in pieces {
-            made.push((piece.text, self.format(piece.chars), piece.graphic));
+            made.push((piece.text, self.format(piece.chars), piece.graphic, piece.of_word));
         }
-        let mut paragraph = Paragraph::from_pieces(made, mark, format);
+        let mut paragraph = Paragraph::from_word(made, mark, format);
         if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
             self.fill_tabs(&mut paragraph, &para, in_cell);
         }
@@ -1252,6 +1266,7 @@ impl<'a> Reader<'a> {
             color: self.color_of(c.color).unwrap_or(Rgb::BLACK),
             vertical: VerticalPosition::Normal,
             style: self.number_of(c.style, true),
+            exact: self.exact(c, size),
         };
         let raised = match c.script {
             0 => i32::from((c.up / 2) as i16),
@@ -1263,6 +1278,17 @@ impl<'a> Reader<'a> {
         };
         format.vertical = VerticalPosition::from_shift(raised.clamp(-255, 255) as i16);
         format
+    }
+
+    /// What a file says more finely than a format has it.
+    fn exact(&self, c: &Chars, size: u16) -> Exact {
+        if !self.literal {
+            return Exact::default();
+        }
+        let half = u16::try_from(c.size).ok().filter(|half| half / 2 == size);
+        let exact = Exact::of(half.unwrap_or(0), i16::try_from(c.expand).unwrap_or(0));
+        let language = usize::try_from(c.language - 1).ok().and_then(|at| self.languages.get(at));
+        Exact { language: language.cloned(), ..exact }
     }
 
     pub(crate) fn color_of(&self, n: i32) -> Option<Rgb> {
@@ -1350,7 +1376,8 @@ impl<'a> Reader<'a> {
             // programs have at equal distances after a paragraph's own become some (RT2 tabs).
             let after = tabs.last().map_or(format.left_margin, |t| t.position.max(format.left_margin));
             let every = self.default_tab.max(100);
-            let first = (after.0 - left).div_euclid(every) + 1;
+            // It is rounded.
+            let first = (after.0 - left + 2).div_euclid(every) + 1;
             let end = end - format.right_margin;
             let more = (first..).map(|k| left + k * every).take_while(|&x| x <= end.0);
             tabs.extend(more.map(|x| Tab { position: quarter(x), kind: TabKind::Left }));
@@ -1590,7 +1617,8 @@ impl<'a> Reader<'a> {
         }
         self.begin(chars);
         let text = special::GRAPHIC.to_string();
-        self.builder().pieces.push(Piece { text, chars, graphic: Some(Arc::new(graphic)) });
+        let of_word = self.of_word.clone();
+        self.builder().pieces.push(Piece { text, chars, graphic: Some(Arc::new(graphic)), of_word });
     }
 
     // The tables at the file's start.
@@ -1985,6 +2013,7 @@ impl<'a> Reader<'a> {
                 ..Numbering::default()
             },
             styles,
+            word: None,
         };
         for Band { footer, pages, story } in std::mem::take(&mut self.bands) {
             let (stories, list) = if footer {
@@ -2102,7 +2131,7 @@ fn unstyle(document: &mut Document) {
 }
 
 /// The nearest quarter of a point, in which WriteNow keeps rulers.
-fn quarter(n: i32) -> Twips {
+pub(crate) fn quarter(n: i32) -> Twips {
     Twips((n + if n < 0 { -2 } else { 2 }) / 5 * 5)
 }
 
@@ -2134,6 +2163,7 @@ pub(crate) fn plain(font: i32) -> Chars {
         up: 0,
         script: 0,
         style: None,
+        language: 0,
     }
 }
 
@@ -2230,6 +2260,8 @@ pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> 
         "expnd" => c.expand = value * 5,
         "expndtw" => c.expand = value,
         "cf" => c.color = value,
+        // A word of docx_read.rs too.
+        "langname" => c.language = value,
         "up" => c.up = value,
         "dn" => c.up = -value,
         "super" => c.script = i8::from(on),

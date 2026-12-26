@@ -48,12 +48,12 @@ impl Writer<'_> {
         let near = NEAR - 20 * above.max().unwrap_or(0);
 
         let left = table.left(self.doc.paper.column_width().as_points());
-        let left = Twips((left * 20.0).round() as i32) - self.origin[0] + Twips(twips(first));
+        let left = Twips((left * 20.0).round() as i32) - self.origin.left + Twips(twips(first));
         let wide = twips(last) - twips(first);
         let out = &mut self.part.text;
         write!(out, "<w:tbl><w:tblPr><w:tblW w:w=\"{wide}\" w:type=\"dxa\"/>").unwrap();
         // Word puts one between the margins of the page. A ruler can have others.
-        let room = self.doc.paper.column_width().0 - self.origin[0].0 - self.origin[1].0 - wide;
+        let room = self.doc.paper.column_width().0 - self.origin.left.0 - self.origin.right.0 - wide;
         let aligned = match table.ruler.alignment {
             Alignment::Center => Some(("center", room / 2)),
             Alignment::Right => Some(("right", room)),

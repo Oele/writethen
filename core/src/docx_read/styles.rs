@@ -31,15 +31,17 @@ impl Item {
 /// The styles by the names that the text has for them, each with the number the reader knows it by.
 #[derive(Default)]
 pub(super) struct Styles {
-    paragraph: HashMap<String, i32>,
+    pub(super) paragraph: HashMap<String, i32>,
     character: HashMap<String, i32>,
     /// The style of a paragraph that names none.
     normal: i32,
     /// The lists that paragraph styles are items of.
-    items: HashMap<i32, Item>,
+    pub(super) items: HashMap<i32, Item>,
     /// What the file says of all text.
     defaults: Words,
     pub(super) tables: TableStyles,
+    /// Whether no line of a paragraph stands alone on a page, as Word does it unless it is told not to.
+    pub(super) widow_control: bool,
     /// WriteThen wrote it, though Word may have saved it since: the numbers of its notes are as WriteNow has them.
     pub(super) once_ours: bool,
     /// What the file shows other programs of the tab stops of a style, where WriteThen's own file has them in words of
@@ -55,6 +57,11 @@ const OF_NUMBERS: &str = "Footnote Number Style";
 pub(super) fn number_words(style: u8) -> Words {
     let CharFormat { size, vertical, .. } = number(style);
     vec![("fs", Some(2 * i32::from(size))), ("up", Some(2 * i32::from(vertical.shift())))]
+}
+
+/// Whether what has a `w:pPr` says that no line of a paragraph stands alone on a page.
+fn keeps_lines(node: &Node) -> Option<bool> {
+    Some(on(node.child("pPr")?.child("widowControl")?))
 }
 
 fn is_tab((word, _): &(&str, Option<i32>)) -> bool {
@@ -96,6 +103,15 @@ struct Raw<'a> {
     node: Node<'a>,
 }
 
+/// The list of a style that says only on which level of it it is: that of the style it is based on.
+fn list_under(raw: &[Raw], style: &Raw) -> Option<String> {
+    let base = |s: &Raw| raw.iter().find(|b| !b.character && Some(&b.id) == s.based_on.as_ref());
+    // Styles that go round in a circle have none.
+    let under = std::iter::successors(base(style), |s| base(s)).take(raw.len());
+    let mut items = under.filter_map(|s| Some(Item::read(s.node.child("pPr")?.child("numPr")?)));
+    items.find_map(|item| item.list)
+}
+
 impl Styles {
     /// Whether text that says this and no more is the number of a note as WriteNow has it. Word leaves out that it
     /// stands on the line beside.
@@ -113,6 +129,7 @@ impl Styles {
         let mut normal = None;
         let mut xml = Xml::new(text);
         let mut para_defaults = Words::new();
+        let mut widow_control = None;
         while let Some(event) = xml.next() {
             let Event::Start(e) = event else { continue };
             if e.is(Ns::W, "rPrDefault") {
@@ -121,6 +138,7 @@ impl Styles {
             } else if e.is(Ns::W, "pPrDefault") {
                 let node = xml.node(e);
                 para_defaults = node.child("pPr").map(para_words).unwrap_or_default();
+                widow_control = keeps_lines(&node);
             } else if e.is(Ns::W, "style") {
                 let node = xml.node(e);
                 let character = match node.get("type") {
@@ -174,7 +192,10 @@ impl Styles {
         }
         if let Some(id) = &normal {
             styles.normal = styles.paragraph.get(id).copied().unwrap_or(0);
+            let says = raw.iter().find(|s| !s.character && s.id == *id).and_then(|s| keeps_lines(&s.node));
+            widow_control = says.or(widow_control);
         }
+        styles.widow_control = widow_control.unwrap_or(true);
         // Word keeps WriteThen's own words. If somebody has changed the tab stops of a style there, Word's count.
         let mut own =
             raw.iter().filter_map(|s| Some((s.node.child("pPr"), own_tabs_of(&s.node)?))).peekable();
@@ -220,11 +241,12 @@ impl Styles {
             let para = s.node.child("pPr").filter(|_| !s.character);
             if let Some(item) = para.and_then(|p| p.child("numPr")).map(Item::read) {
                 // What the level of the list says of the paragraph comes before what the style does.
-                let list = item.list.as_deref().unwrap_or_default();
-                let level = lists.level_of_style(list, &s.id).or(item.level);
-                let words = lists.level(list, level.unwrap_or(0)).map(|l| l.para.clone()).unwrap_or_default();
+                let list = item.list.or_else(|| list_under(&raw, s));
+                let of = list.as_deref().unwrap_or_default();
+                let level = lists.level_of_style(of, &s.id).or(item.level);
+                let words = lists.level(of, level.unwrap_or(0)).map(|l| l.para.clone()).unwrap_or_default();
                 words.iter().for_each(|&(word, n)| entry.word(word, n));
-                styles.items.insert(n, Item { list: item.list, level });
+                styles.items.insert(n, Item { list, level });
             }
             let mut words = para.map(para_words).unwrap_or_default();
             if let Some(shown) = &mut styles.shown_tabs {

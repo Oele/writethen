@@ -3,11 +3,12 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 
+use super::lists::Numbers;
 use super::{
     Edges, HEAD, IN_CELL, Ruler, SPACES, escape, own_words, paragraph_format, raise_of, tab_word, underline,
 };
 use crate::document::{Document, Story};
-use crate::format::{CharFormat, FontName, Rgb, TabKind, Underline, VerticalPosition};
+use crate::format::{CharFormat, Exact, FontName, Rgb, TabKind, Underline, VerticalPosition};
 use crate::layout::Metrics;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
@@ -99,6 +100,7 @@ struct Named {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Says {
     font: Option<FontName>,
+    /// In half points.
     size: Option<u16>,
     bold: Option<bool>,
     italic: Option<bool>,
@@ -107,13 +109,9 @@ struct Says {
     shadow: Option<bool>,
     color: Option<Rgb>,
     /// Room between the letters, in twentieths of a point: a point less if condensed, or more if extended.
-    spacing: Option<i32>,
+    spacing: Option<i16>,
     underline: Option<Underline>,
     vertical: Option<VerticalPosition>,
-}
-
-fn spacing(f: &CharFormat) -> i32 {
-    if f.extend { 20 } else { -20 * i32::from(f.condense) }
 }
 
 impl Says {
@@ -121,14 +119,14 @@ impl Says {
     fn all(f: &CharFormat) -> Says {
         Says {
             font: Some(f.font.clone()),
-            size: Some(f.size),
+            size: Some(f.half_points()),
             bold: Some(f.bold),
             italic: Some(f.italic),
             strike: Some(f.strike),
             outline: Some(f.outline),
             shadow: Some(f.shadow),
             color: Some(f.color),
-            spacing: Some(spacing(f)),
+            spacing: Some(f.spacing()),
             underline: Some(f.underline),
             vertical: Some(f.vertical),
         }
@@ -228,21 +226,23 @@ impl Says {
     /// turns bold into plain (ECMA-376 part 1, 17.7.3), and what is not bold leaves it.
     fn in_text(&self, under: &CharFormat) -> CharFormat {
         let switch = |under: bool, own: Option<bool>| under != own.unwrap_or(false);
-        let apart = self.spacing.unwrap_or_else(|| spacing(under));
+        let apart = self.spacing.unwrap_or(under.spacing());
+        let size = self.size.unwrap_or(under.half_points());
         CharFormat {
             font: self.font.as_ref().unwrap_or(&under.font).clone(),
-            size: self.size.unwrap_or(under.size),
+            size: size / 2,
             bold: switch(under.bold, self.bold),
             italic: switch(under.italic, self.italic),
             strike: switch(under.strike, self.strike),
             outline: switch(under.outline, self.outline),
             shadow: switch(under.shadow, self.shadow),
             color: self.color.unwrap_or(under.color),
-            condense: apart < 0,
-            extend: apart > 0,
+            condense: apart <= -5,
+            extend: apart >= 5,
             underline: self.underline.unwrap_or(under.underline),
             vertical: self.vertical.unwrap_or(under.vertical),
             style: 0,
+            exact: Exact::of(size, apart),
         }
     }
 
@@ -307,6 +307,8 @@ pub(super) enum Height {
     Differs,
     /// As Word's own superscript and subscript.
     ByName,
+    /// The same with its size, for the sign of a note that would without it be one as WriteNow makes them.
+    Sign,
 }
 
 pub(super) struct Styles<'a> {
@@ -379,6 +381,7 @@ impl<'a> Styles<'a> {
         let default = sheet.get(style::BODY).map(|s| CharFormat {
             font: s.chars.font.clone(),
             size: s.chars.size,
+            exact: Exact::of(s.chars.half_points(), 0),
             ..CharFormat::default()
         });
         let default = default.unwrap_or_default();
@@ -458,7 +461,7 @@ impl<'a> Styles<'a> {
     }
 
     /// A style and those that it is based on, one after the other.
-    fn chain(&self, n: u8) -> Vec<u8> {
+    pub(super) fn chain(&self, n: u8) -> Vec<u8> {
         let mut chain = vec![n];
         while let Some(base) = self.base(chain[chain.len() - 1]).filter(|b| !chain.contains(b)) {
             chain.push(base);
@@ -500,7 +503,7 @@ impl<'a> Styles<'a> {
             Some(_)
                 if *says
                     == (Says {
-                        size: Some(usual.size),
+                        size: Some(usual.half_points()),
                         vertical: Some(usual.vertical),
                         ..Says::default()
                     }) =>
@@ -556,13 +559,16 @@ impl<'a> Styles<'a> {
                 says.vertical = None;
                 None
             }
-            (Raised::ByName, Height::ByName) => {
+            (Raised::ByName, Height::ByName | Height::Sign) => {
                 says.vertical = None;
                 (shift < 0).then_some(by_name)
             }
             // Not raised twice where its style raises it too.
-            (_, Height::ByName) => {
+            (_, Height::ByName | Height::Sign) => {
                 let level = Some(VerticalPosition::Normal);
+                if height == Height::Sign {
+                    says.size = Some(f.half_points());
+                }
                 says.vertical = if known.vertical == level { None } else { level };
                 Some(by_name)
             }
@@ -580,7 +586,7 @@ impl<'a> Styles<'a> {
     /// by Word's own word for it, which is the only one that Word in a browser knows.
     pub(super) fn of_sign(&self, f: &CharFormat, n: u8, sign: u8) -> Option<String> {
         let usual = number(sign);
-        if f.style != 0 || (f.size, f.vertical) != (usual.size, usual.vertical) {
+        if f.style != 0 || (f.half_points(), f.vertical) != (usual.half_points(), usual.vertical) {
             return None;
         }
         let known = Says::all(self.sheet.get(n).map_or(&self.default, |s| &s.chars));
@@ -592,27 +598,26 @@ impl<'a> Styles<'a> {
     }
 
     /// The part with the styles.
-    pub(super) fn part(&self, doc: &Document, language: Option<&str>) -> String {
+    pub(super) fn part(&self, doc: &Document, language: Option<&str>, numbers: &Numbers) -> String {
         let own = if self.tabs.iter().any(Option::is_some) { own_words() } else { String::new() };
         let mut out = format!("{HEAD}<w:styles {SPACES}{own}><w:docDefaults><w:rPrDefault><w:rPr>");
-        fonts_and_sizes(&mut out, Some(&self.default.font), Some(self.default.size));
+        fonts_and_sizes(&mut out, Some(&self.default.font), Some(self.default.half_points()));
         if let Some(language) = language.filter(|l| is_language(l)) {
             write!(out, "<w:lang w:val=\"{language}\"/>").unwrap();
         }
         // WriteNow lets a page end after a paragraph's first line.
-        out.push_str(
-            "</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:widowControl w:val=\"0\"/></w:pPr></w:pPrDefault>\
-             </w:docDefaults>",
-        );
+        let alone = !doc.word.as_ref().is_some_and(|word| word.widow_control);
+        let alone = if alone { "<w:pPr><w:widowControl w:val=\"0\"/></w:pPr>" } else { "" };
+        write!(out, "</w:rPr></w:rPrDefault><w:pPrDefault>{alone}</w:pPrDefault></w:docDefaults>").unwrap();
         for n in doc.styles.numbers() {
             let style = doc.styles.get(n).expect("one of the numbers");
-            self.style(&mut out, n, style);
+            self.style(&mut out, n, style, numbers);
         }
         out.push_str("</w:styles>");
         out
     }
 
-    fn style(&self, out: &mut String, n: u8, s: &Style) {
+    fn style(&self, out: &mut String, n: u8, s: &Style, numbers: &Numbers) {
         let Some(named) = &self.names[usize::from(n)] else { return };
         let character = s.kind == StyleKind::Character;
         let (kind, default) = match (character, n) {
@@ -643,7 +648,9 @@ impl<'a> Styles<'a> {
         out.push_str("<w:qFormat/>");
         let mut says = String::new();
         if let Some(ruler) = self.ruler(n).filter(|_| !character) {
-            paragraph_format(&mut says, ruler, &[], base.and_then(|base| self.ruler(base)));
+            says.push_str(&numbers.words_of_style(n));
+            let in_full = numbers.has_indents(None, n, self);
+            paragraph_format(&mut says, ruler, &[], base.and_then(|base| self.ruler(base)), in_full);
             if let Some(level) = named.outline {
                 write!(says, "<w:outlineLvl w:val=\"{level}\"/>").unwrap();
             }
@@ -661,7 +668,7 @@ impl<'a> Styles<'a> {
         // Quick Look of macOS and iOS takes no font from the document's defaults.
         if base.is_none() && !character {
             own.font.get_or_insert_with(|| s.chars.font.clone());
-            own.size.get_or_insert(s.chars.size);
+            own.size.get_or_insert(s.chars.half_points());
         }
         let raised = self.raised(n);
         match raised {
@@ -699,7 +706,7 @@ pub(crate) fn number(n: u8) -> CharFormat {
 }
 
 /// Whether it looks like the name of a language, "nl" or "en-US".
-fn is_language(name: &str) -> bool {
+pub(super) fn is_language(name: &str) -> bool {
     (2..=20).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -723,6 +730,7 @@ fn free(name: String, between: &str, taken: &HashSet<String>) -> String {
     more.find(|name| !taken.contains(&name.to_lowercase())).expect("a free name")
 }
 
+/// Writes them, the size being in half points.
 fn fonts_and_sizes(out: &mut String, font: Option<&str>, size: Option<u16>) {
     if let Some(font) = font {
         let mut name = String::new();
@@ -730,7 +738,6 @@ fn fonts_and_sizes(out: &mut String, font: Option<&str>, size: Option<u16>) {
         write!(out, "<w:rFonts w:ascii=\"{name}\" w:hAnsi=\"{name}\" w:cs=\"{name}\"/>").unwrap();
     }
     if let Some(size) = size {
-        let half = u32::from(size) * 2;
-        write!(out, "<w:sz w:val=\"{half}\"/><w:szCs w:val=\"{half}\"/>").unwrap();
+        write!(out, "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>").unwrap();
     }
 }

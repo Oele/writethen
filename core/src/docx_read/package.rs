@@ -88,6 +88,8 @@ pub(super) struct Package<'d> {
     pub(super) bands: HashMap<String, Text>,
     theme: String,
     fonts: String,
+    /// What is said of the document as a whole: by all programs alike, by Word, and by names that somebody chose.
+    pub(super) properties: [String; 3],
     /// WriteThen wrote it, and nothing else since.
     pub(super) ours: bool,
     /// Something was not there, or not whole.
@@ -99,7 +101,6 @@ impl<'d> Package<'d> {
     pub(super) fn part(&self, name: &str) -> Option<Vec<u8>> {
         self.zip.part(name).map(|part| part.bytes)
     }
-
     pub(super) fn text(&self, name: &str) -> Option<String> {
         self.part(name).map(|bytes| decode(&bytes).into_owned())
     }
@@ -141,7 +142,8 @@ impl<'d> Package<'d> {
         let bands = document.relations.iter().filter(|r| matches!(r.kind.as_str(), "header" | "footer"));
         damaged.set(damaged.get() || bands.clone().count() > MOST_BANDS);
         let bands = bands.take(MOST_BANDS).map(|r| (r.id.clone(), with_names(&r.target))).collect();
-        let program = find("extended-properties").and_then(|name| read(&name)).unwrap_or_default();
+        let properties = ["core-properties", "extended-properties", "custom-properties"]
+            .map(|kind| find(kind).and_then(|name| read(&name)).unwrap_or_default());
         Ok(Package {
             styles: whole("styles"),
             numbering: whole("numbering"),
@@ -151,7 +153,8 @@ impl<'d> Package<'d> {
             footnotes: with_names(&part("footnotes")),
             endnotes: with_names(&part("endnotes")),
             bands,
-            ours: program.contains(&format!("<Application>{}</Application>", crate::docx::PROGRAM)),
+            ours: properties[1].contains(&format!("<Application>{}</Application>", crate::docx::PROGRAM)),
+            properties,
             document,
             damaged,
             zip,
@@ -198,7 +201,7 @@ impl<'d> Package<'d> {
         fonts
     }
 
-    /// The language of the text, as `en`: the first that the styles name is that of all of it.
+    /// The language of the text, as `en-GB`: the first that the styles name is that of all of it.
     pub(super) fn language(&self) -> String {
         let mut xml = Xml::new(&self.styles);
         while let Some(event) = xml.next() {
@@ -206,7 +209,7 @@ impl<'d> Package<'d> {
                 && e.is(Ns::W, "lang")
                 && let Some(language) = e.val()
             {
-                return language.split(['-', '_']).next().unwrap_or_default().to_lowercase();
+                return language.trim().to_owned();
             }
         }
         String::new()

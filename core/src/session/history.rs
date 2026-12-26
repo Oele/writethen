@@ -2,12 +2,14 @@
 //! menu item takes back and puts back (spec/editing.md); in today's there are many (docs/deviations.md).
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use super::window::Seen;
 use super::{Across, Clip, Part, Session, Stories, ViewKind};
 use crate::document::{Numbering, Paper, Paragraph, Story, shared};
 use crate::layout::Metrics;
 use crate::navigate::Selection;
+use crate::of_word::WordFile;
 use crate::style::{Style, StyleSheet};
 use crate::units::Twips;
 
@@ -62,6 +64,8 @@ pub(super) struct Snapshot {
     pub(super) styles: Option<StyleSheet>,
     /// The same for Page Setup, which Revert changes too.
     pub(super) setup: Option<(Paper, Numbering)>,
+    /// What the numbers and the links in the text go by, which Revert changes too.
+    word: Option<Arc<WordFile>>,
     /// For Copy, a step too in WriteNow (US1 ncopy), and Cut: what was on the clipboard.
     pub(super) clipboard: Option<Option<Clip>>,
 }
@@ -355,6 +359,7 @@ impl<M: Metrics> Session<M> {
             bands: [self.paper.header, self.paper.footer],
             styles: None,
             setup: None,
+            word: self.rest.word.clone(),
             clipboard: None,
         }
     }
@@ -534,6 +539,7 @@ impl<M: Metrics> Session<M> {
         then.stories.put_in(&mut self.rest);
         self.take_spot(then.spot);
         [self.paper.header, self.paper.footer] = then.bands; // HB1 undone, ST9 undobody, PR1 undo
+        self.rest.word = then.word;
         if let Some((paper, numbering)) = then.setup {
             if let Some(copied) = &mut self.copied_ruler {
                 crate::ruler::reduce(copied, self.paper.ruler, paper.ruler);

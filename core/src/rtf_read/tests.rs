@@ -796,6 +796,7 @@ impl Numbers {
                 0
             }),
             style: 0,
+            exact: Exact::default(),
         }
     }
 

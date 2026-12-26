@@ -10,7 +10,7 @@ use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
 use crate::find::{self, FindOptions, Place};
 use crate::format::{
-    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, SomeRoom, TabKind, Underline,
+    Alignment, CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, SomeRoom, TabKind, Underline,
     VerticalPosition,
 };
 use crate::graphic::{Graphic, Handle, HorizontalLine};
@@ -3098,7 +3098,7 @@ impl<M: Metrics> Session<M> {
 
     /// A Size menu item or Size ▸ Other…: "Size Change" (E3).
     pub fn size(&mut self, points: u16) {
-        self.change_chars("Size Change", move |_, f| f.size = points);
+        self.change_chars("Size Change", move |_, f| (f.size, f.exact.half_points) = (points, 0));
     }
 
     /// Size ▸ Larger (⌘K) and Smaller (⌘J): one point more or less for every character, not
@@ -5180,13 +5180,13 @@ impl<M: Metrics> Session<M> {
     }
 
     /// Selects in the story being edited only.
-    fn select(&mut self, selection: Selection) {
+    pub(crate) fn select(&mut self, selection: Selection) {
         self.selection = selection;
         self.across = None;
         self.spelling.before = None;
     }
 
-    fn caret(&mut self, at: Position) {
+    pub(crate) fn caret(&mut self, at: Position) {
         self.select(Selection::caret(at));
         self.typing = None;
     }
@@ -7174,8 +7174,7 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
                 continue;
             }
             let format = paragraph.format_after(at).clone();
-            paragraph.delete(at..at + c.len_utf8());
-            paragraph.insert(at, &new.to_string(), &format);
+            paragraph.correct(at..at + c.len_utf8(), &new.to_string(), &format);
         }
     }
 }
@@ -7193,9 +7192,16 @@ fn marker_style(c: char) -> Option<u8> {
 /// A format that follows its style's change: each attribute it had as the style had it takes
 /// the style's new value; one changed by hand stays (ES1).
 fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharFormat {
+    let of = |f: &CharFormat| (f.half_points(), f.spacing());
+    let exact = if of(f) == of(was) { &now.exact } else { &f.exact };
+    let exact = Exact { language: f.exact.language.clone(), ..exact.clone() };
     macro_rules! follow {
         ($($field:ident),*) => {
-            CharFormat { $($field: if f.$field == was.$field { now.$field.clone() } else { f.$field.clone() },)* style: f.style }
+            CharFormat {
+                $($field: if f.$field == was.$field { now.$field.clone() } else { f.$field.clone() },)*
+                style: f.style,
+                exact,
+            }
         };
     }
     follow!(font, size, bold, italic, underline, outline, shadow, condense, extend, strike, color, vertical)

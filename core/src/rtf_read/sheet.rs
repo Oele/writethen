@@ -118,7 +118,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The document's number of a style, 0 for none.
-    pub(super) fn number_of(&self, n: Option<i32>, character: bool) -> u8 {
+    pub(crate) fn number_of(&self, n: Option<i32>, character: bool) -> u8 {
         n.and_then(|n| self.numbers.get(&(character, n))).map_or(0, |(number, _)| *number)
     }
 
@@ -180,7 +180,7 @@ impl<'a> Reader<'a> {
             true => self.styled(Some(n), character, under),
             false => self.replay(&[i], under),
         };
-        let chars = Chars { style: None, capitals: false, small_capitals: false, ..chars };
+        let chars = Chars { style: None, capitals: false, small_capitals: false, language: 0, ..chars };
         let in_cell = self.ours && self.entries[i].number == Some(style::TABLE);
         let mut ruler = self.ruler(&para, in_cell);
         if para.multiple && para.spacing > 0 {

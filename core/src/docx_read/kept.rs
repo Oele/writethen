@@ -1,0 +1,136 @@
+//! What a file has beside its text and goes back into it (`of_word.rs`).
+
+use super::styles::Styles;
+use super::{Package, Walker, lists};
+use crate::document::Document;
+use crate::docx::margins;
+use crate::docx::xml::{Event, Ns, Xml};
+use crate::of_word::{Properties, Settings, WordFile};
+
+/// Characters of a property, and how many of them somebody can have named.
+const LONGEST: usize = 100_000;
+const MOST: usize = 2000;
+/// No tab stops but those that the paragraphs have, as WriteThen writes it.
+const NO_TABS: i32 = 30_000;
+
+impl WordFile {
+    pub(super) fn of(walker: &Walker, lists: lists::Lists, document: &Document) -> WordFile {
+        let (r, styles) = (&walker.names.r, &walker.styles);
+        let number = |n: i32| {
+            let number = r.number_of(Some(n), false);
+            document.styles.get(number).map(|style| (number, style.name.clone()))
+        };
+        let items = styles.items.iter().filter_map(|(&n, item)| {
+            let (number, name) = number(n)?;
+            Some((number, name, (item.list.clone()?, item.level.unwrap_or(0))))
+        });
+        let page = walker.sections[0].page;
+        let between = if page.columns > 1 { page.gap / 2 } else { i32::MAX };
+        let of_page = [page.left.min(between), page.right.min(between)];
+        WordFile {
+            lists,
+            items: items.collect(),
+            style_ids: names(styles, number),
+            language: Some(walker.names.full_language.clone()).filter(|l| !l.is_empty()),
+            margins: Some((of_page, margins(document))),
+            default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
+            widow_control: styles.widow_control,
+            settings: settings(&walker.package.settings),
+            properties: properties(walker.package),
+        }
+    }
+}
+
+/// The names in the file of the paragraph styles.
+fn names(styles: &Styles, number: impl Fn(i32) -> Option<(u8, String)>) -> Vec<(u8, String)> {
+    let mut names: Vec<_> =
+        styles.paragraph.iter().filter_map(|(id, &n)| Some((number(n)?.0, id.clone()))).collect();
+    names.sort_unstable();
+    names
+}
+
+/// The settings that say how the text is written on and set, in the order of the standard.
+fn settings(text: &str) -> Settings {
+    const FIRST: [&str; 1] = ["writeProtection"];
+    const BEFORE: [&str; 4] =
+        ["trackRevisions", "doNotTrackMoves", "doNotTrackFormatting", "documentProtection"];
+    const BEHIND: [&str; 4] =
+        ["autoHyphenation", "consecutiveHyphenLimit", "hyphenationZone", "doNotHyphenateCaps"];
+    let mut settings = Settings::default();
+    let mut xml = Xml::new(text);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        // There are no fields to fill in any more that it could be about.
+        if e.ns != Ns::W || e.get("edit") == Some("forms") {
+            continue;
+        }
+        let places = [
+            (&FIRST[..], &mut settings.first),
+            (&BEFORE, &mut settings.before),
+            (&BEHIND, &mut settings.behind),
+        ];
+        for (names, out) in places {
+            // Each is there once.
+            if names.contains(&e.name) && !out.contains(&format!("<w:{}", e.name)) {
+                lists::element(&e, &[], out);
+            }
+        }
+    }
+    settings
+}
+
+fn properties(package: &Package) -> Properties {
+    const CORE: [(&str, &str); 11] = [
+        ("title", "dc:title"),
+        ("subject", "dc:subject"),
+        ("creator", "dc:creator"),
+        ("keywords", "cp:keywords"),
+        ("description", "dc:description"),
+        ("category", "cp:category"),
+        ("contentStatus", "cp:contentStatus"),
+        ("identifier", "dc:identifier"),
+        ("language", "dc:language"),
+        ("version", "cp:version"),
+        ("created", "dcterms:created"),
+    ];
+    const COMPANY: [(&str, &str); 2] = [("Manager", "Manager"), ("Company", "Company")];
+    let mut properties = Properties {
+        core: said(&package.properties[0], &CORE),
+        company: said(&package.properties[1], &COMPANY),
+        own: Vec::new(),
+    };
+    let mut name = None;
+    let mut xml = Xml::new(&package.properties[2]);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        if e.name == "property" {
+            name = e.get("name").or(e.get_in(Ns::None, "name")).map(str::to_owned);
+        } else if e.name != "Properties"
+            && let Some(name) = name.take().filter(|_| properties.own.len() < MOST)
+        {
+            let kind = e.name.to_owned();
+            let simple =
+                matches!(kind.as_str(), "lpwstr" | "lpstr" | "i4" | "int" | "r8" | "bool" | "filetime");
+            let text = super::text_of(&mut xml);
+            if simple && text.len() < LONGEST {
+                properties.own.push((name, kind, text));
+            }
+        }
+    }
+    properties
+}
+
+/// What a part says under each of these names.
+fn said(text: &str, names: &[(&str, &'static str)]) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let mut xml = Xml::new(text);
+    while let Some(event) = xml.next() {
+        let Event::Start(e) = event else { continue };
+        let Some(&(_, name)) = names.iter().find(|(name, _)| *name == e.name) else { continue };
+        let text = super::text_of(&mut xml);
+        if !text.trim().is_empty() && text.len() < LONGEST && !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, text));
+        }
+    }
+    out
+}

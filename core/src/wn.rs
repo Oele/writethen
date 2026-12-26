@@ -15,7 +15,7 @@ use crate::document::{
     Break, Cell, CellFormat, CellRect, Document, Pages, Paragraph, Position, Story, Table, special,
 };
 use crate::format::{
-    Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
+    Alignment, CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
     VerticalPosition,
 };
 use crate::graphic::Graphic;
@@ -462,6 +462,7 @@ fn char_format(r: &[u8], fonts: &[FontName], colors: &[Rgb]) -> Option<CharForma
         strike: r[5] & 0x80 != 0,
         color: colors.get(usize::from(r[7])).copied().unwrap_or(Rgb::BLACK),
         vertical: VerticalPosition::from_shift(shift),
+        exact: Exact::default(),
     })
 }
 

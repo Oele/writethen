@@ -9,8 +9,9 @@
 //! Damaged files are read as far as they go. A part of the file is no larger than it can be by its size in the
 //! file, and paragraphs, elements within elements and stories within stories have limits.
 
+mod kept;
 mod left_out;
-mod lists;
+pub(crate) mod lists;
 mod package;
 mod pictures;
 mod styles;
@@ -18,6 +19,7 @@ mod tables;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::document::{Break, Document, Pages, Paragraph, special};
 use crate::docx::xml::{Element, Event, Node, Ns, Xml};
@@ -25,8 +27,8 @@ use crate::format::{Rgb, Underline};
 use crate::graphic::Graphic;
 use crate::layout::Metrics;
 use crate::rtf_read::{
-    Chars, Dest, Ends, Font, MOST_PARAGRAPHS, NoMetrics, Para, Reader, Reads, Section, apply, field_kind,
-    plain,
+    Chars, Dest, Ends, Font, MOST_PARAGRAPHS, NoMetrics, Para, Piece, Reader, Reads, Section, apply,
+    field_kind, plain,
     tables::{MOST_COLUMNS, fill},
 };
 use crate::style::{FOOTNOTE_NUMBER, FOOTNOTE_REFERENCE};
@@ -39,6 +41,8 @@ use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
 use tables::Table;
 
+use crate::of_word::{self as field, Label as OfLabel, Link, OfWord, WordFile};
+
 /// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
 const DEEPEST: usize = 24;
 /// Characters in a file; what comes after them is left out. The Bible has four million.
@@ -47,7 +51,7 @@ const MOST_CHARACTERS: usize = 20_000_000;
 const LONGEST: usize = 10_000;
 
 /// RTF's words, and one or two of our own, for what an element says.
-type Words = Vec<(&'static str, Option<i32>)>;
+pub(crate) type Words = Vec<(&'static str, Option<i32>)>;
 
 /// Why a file is not opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,11 +87,14 @@ pub fn images(data: &[u8]) -> Result<Vec<Wanted>, Refusal> {
 pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) -> Result<Opened, Refusal> {
     let package = open(data)?;
     let mut walker = Walker::new(&package, pictures, metrics);
+    // As they are before any item.
+    let lists = walker.lists.clone();
     walker.document();
     let mut left_out = walker.left_out;
     left_out.damaged |= package.damaged.get();
-    let document = walker.names.r.document();
+    let mut document = walker.names.r.document();
     left_out.bands += walker.names.r.lost_bands;
+    document.word = Some(Arc::new(WordFile::of(&walker, lists, &document)));
     Ok(Opened { document, left_out })
 }
 
@@ -104,6 +111,14 @@ fn open(data: &[u8]) -> Result<Package<'_>, Refusal> {
         Some(Kind::OldWord) => Err(Refusal::OldWord),
         None => Err(Refusal::Damaged),
     }
+}
+
+/// Whether this form of what a file has for programs that know more, and for those that know less, is one that this
+/// can read.
+fn is_known(e: &Element) -> bool {
+    let known = |of: &str| matches!(of, "wps" | "wpg" | "wpc" | "wp14" | "a14") || of.starts_with("w1");
+    let needs = e.get_in(Ns::None, "Requires").unwrap_or_default();
+    e.name != "Choice" || needs.split_whitespace().all(known)
 }
 
 /// Whether an element that is on or off is on.
@@ -245,9 +260,33 @@ struct Names<'r> {
     signs: HashSet<String>,
     /// The text's language, two letters or three; none if the file does not say.
     language: String,
+    /// The same as the file has it, "en-GB".
+    full_language: String,
+}
+
+/// The language that a name of one is about: "en" of "en-GB".
+pub(crate) fn primary(language: &str) -> String {
+    language.split(['-', '_']).next().unwrap_or_default().to_lowercase()
 }
 
 impl Names<'_> {
+    /// The number of a language that text says it has; 0 for that of all of it.
+    fn language(&mut self, name: &str) -> i32 {
+        let name = name.trim();
+        // Word itself puts this one at text of which a file says nothing, whatever it is in.
+        let by_itself = self.full_language.is_empty() && name == "en-US";
+        if name.is_empty() || name.eq_ignore_ascii_case(&self.full_language) || by_itself {
+            return 0;
+        }
+        let known = &mut self.r.languages;
+        let at = known.iter().position(|known| *known == name);
+        let at = at.or_else(|| {
+            known.push(name.into());
+            (known.len() <= 1000).then(|| known.len() - 1)
+        });
+        at.map_or(0, |at| at as i32 + 1)
+    }
+
     fn font(&mut self, name: &str) -> i32 {
         if let Some(&n) = self.fonts.get(name) {
             return n;
@@ -325,6 +364,7 @@ impl Names<'_> {
                     Some("subscript") => Some(("sub", None)),
                     _ => Some(("super", Some(0))),
                 },
+                "lang" => n.val().map(|name| ("langname", Some(self.language(name)))),
                 _ => None,
             };
             words.extend(said);
@@ -400,6 +440,10 @@ struct Flow {
     /// The text boxes that hang on it, as text.
     boxes: Vec<Paragraph>,
     fields: Vec<Field>,
+    /// The link that the text is in, and its text so far.
+    link: Option<(Link, String)>,
+    /// The field that goes back into a file, the paragraph that it began in, and how many fields it is in.
+    kept: Option<(field::Field, usize, usize)>,
     /// The table that the text is in, and how many tables within it.
     table: Option<Table>,
     nested: usize,
@@ -425,6 +469,8 @@ impl Flow {
             is_number: false,
             boxes: Vec::new(),
             fields: Vec::new(),
+            link: None,
+            kept: None,
             table: None,
             nested: 0,
             cell: None,
@@ -438,6 +484,7 @@ struct Field {
     instruction: String,
     /// Text among the instruction, which is another field's result.
     among: String,
+    has_field: bool,
     /// What follows is its result.
     shows: bool,
     /// Where text went before it.
@@ -469,14 +516,13 @@ struct Walker<'p> {
     part: &'p package::Text,
     styles: Styles,
     lists: Lists,
+    /// The styles that the text has, by their names in the file.
     sections: Vec<Sect>,
     /// How many sections have begun.
     section: usize,
     flow: Flow,
     /// Those of the stories around this one.
     outer: Vec<Flow>,
-    /// The address that a link goes to, and its text so far.
-    link: Option<(String, String)>,
     ruby: Option<String>,
     /// The notes, endnotes or not, each at its start.
     notes: HashMap<(bool, String), Xml<'p>>,
@@ -486,6 +532,8 @@ struct Walker<'p> {
     drawing: Drawing,
     /// How many text boxes, pictures and the like have been found in drawings.
     drawn: usize,
+    /// How many fields that go back into a file.
+    kept: usize,
     depth: usize,
     characters: usize,
     left_out: LeftOut,
@@ -506,7 +554,8 @@ impl<'p> Walker<'p> {
             fonts: HashMap::new(),
             theme: package.theme(),
             signs: package.sign_fonts(),
-            language: package.language(),
+            language: primary(&package.language()),
+            full_language: package.language(),
         };
         let lists = Lists::read(&package.numbering, &mut names);
         let mut used = HashSet::new();
@@ -525,13 +574,13 @@ impl<'p> Walker<'p> {
             section: 0,
             flow: Flow::new(),
             outer: Vec::new(),
-            link: None,
             ruby: None,
             notes: HashMap::new(),
             old_tables: true,
             pictures: Pictures::new(pictures),
             drawing: Drawing::default(),
             drawn: 0,
+            kept: 0,
             depth: 0,
             characters: 0,
             left_out: LeftOut::default(),
@@ -657,6 +706,7 @@ impl<'p> Walker<'p> {
         let r = &mut self.names.r;
         r.stack.push(r.state.clone());
         r.begin_story(ends);
+        r.of_word = None;
         self.outer.push(std::mem::replace(&mut self.flow, Flow::new()));
     }
 
@@ -664,6 +714,7 @@ impl<'p> Walker<'p> {
         let r = &mut self.names.r;
         r.state = r.stack.pop().expect("a story began");
         self.flow = self.outer.pop().expect("a story began");
+        self.mark_text();
     }
 
     fn note(&mut self, end: bool, e: &Element) {
@@ -752,13 +803,8 @@ impl<'p> Walker<'p> {
             }
             Ns::Mc if e.name == "AlternateContent" => Some(End::Alternate(false)),
             Ns::Mc => {
-                // The same for programs that know more, and for those that know less.
-                let known =
-                    |of: &str| matches!(of, "wps" | "wpg" | "wpc" | "wp14" | "a14") || of.starts_with("w1");
-                let needs = e.get_in(Ns::None, "Requires").unwrap_or_default();
-                let fits = e.name != "Choice" || needs.split_whitespace().all(known);
                 if let Some(End::Alternate(read)) = around {
-                    if *read || !fits {
+                    if *read || !is_known(&e) {
                         xml.skip();
                         return None;
                     }
@@ -850,7 +896,8 @@ impl<'p> Walker<'p> {
             }
             "hyperlink" => {
                 let to = e.get_in(Ns::R, "id").and_then(|id| self.part.outside(id));
-                self.link = to.map(|to| (to.to_owned(), String::new()));
+                let says = |name: &str| e.get(name).filter(|s| !s.trim().is_empty()).map(str::to_owned);
+                self.begin_link(to, [says("anchor"), says("tooltip"), None]);
                 return Some(End::Link);
             }
             // Text that a tracked change took out.
@@ -960,7 +1007,13 @@ impl<'p> Walker<'p> {
         self.characters += 1;
         self.before();
         let chars = self.names.r.state.chars;
+        let around = self.names.r.of_word.clone();
+        if let Some(description) = self.drawing.about.clone() {
+            let around = around.as_deref().cloned().unwrap_or_default();
+            self.names.r.of_word = Some(Arc::new(OfWord { description: Some(description), ..around }));
+        }
         self.names.r.put_graphic(graphic, chars);
+        self.names.r.of_word = around;
     }
 
     /// The text of a list that Word draws stands behind the paragraph that the drawing hangs on.
@@ -1199,11 +1252,26 @@ impl<'p> Walker<'p> {
         {
             let (mut chars, own) = (self.flow.mark, self.names.r.state.chars);
             label.chars.iter().for_each(|&(word, n)| _ = apply(word, n, &mut chars, &mut Para::default()));
+            let r = &mut self.names.r;
             // Not in the style of the first letters after it.
-            self.names.r.state.chars =
-                Chars { hidden: false, underline: Underline::None, style: None, ..chars };
-            label.text.chars().chain(label.after.chars()).for_each(|c| self.names.r.put_text(c));
-            self.names.r.state.chars = own;
+            r.state.chars =
+                Chars { hidden: false, underline: Underline::None, style: None, language: 0, ..chars };
+            let of_word = r.of_word.take();
+            label.text.chars().chain(label.after.chars()).for_each(|c| r.put_text(c));
+            // What shows of it, which its signs decide too.
+            let is_own = |p: &&mut Piece| !p.text.starts_with([special::HEADER, special::FOOTER]);
+            let mut pieces = std::mem::take(&mut r.builder().pieces);
+            let text: String = pieces.iter_mut().filter(is_own).map(|p| p.text.as_str()).collect();
+            for piece in pieces.iter_mut().filter(is_own) {
+                let (file, look) = (self.lists.id, r.format(piece.chars));
+                let Label { list, level, count, .. } = &label;
+                let (list, text) = (list.clone(), text.clone());
+                let said = format!("{}{}", label.text, label.after);
+                let label = OfLabel { file, list, level: *level, count: *count, said, text, look };
+                piece.of_word = Some(Arc::new(OfWord { label: Some(label), ..OfWord::default() }));
+            }
+            r.builder().pieces = pieces;
+            (r.state.chars, r.of_word) = (own, of_word);
         }
         if let Some(initial) = self.flow.initial.take() {
             initial.chars().for_each(|c| self.names.r.put_text(c));
@@ -1245,7 +1313,7 @@ impl<'p> Walker<'p> {
     }
 
     fn text(&mut self, text: &str) {
-        if let Some((_, shown)) = self.link.as_mut().filter(|(_, shown)| shown.len() < LONGEST) {
+        if let Some((_, shown)) = self.flow.link.as_mut().filter(|(_, shown)| shown.len() < LONGEST) {
             shown.push_str(text);
         }
         for c in text.chars() {
@@ -1298,18 +1366,30 @@ impl<'p> Walker<'p> {
         let r = &mut self.names.r;
         let dest = std::mem::replace(&mut r.state.dest, Dest::Instruction);
         r.fields.push(None);
-        self.flow.fields.push(Field { instruction, among: String::new(), shows: false, dest, checked });
+        if let Some(around) = self.flow.fields.last_mut().filter(|f| !f.shows) {
+            around.has_field = true;
+        }
+        let among = String::new();
+        self.flow.fields.push(Field { instruction, among, has_field: false, shows: false, dest, checked });
     }
 
     /// What follows is the field's result.
     fn show_field(&mut self) {
         let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows) else { return };
         field.shows = true;
-        let r = &mut self.names.r;
-        r.state.dest = field.dest;
-        if let Some(to) = address(&field.instruction) {
-            self.link = Some((to.to_owned(), String::new()));
+        self.names.r.state.dest = field.dest;
+        let (instruction, dest) = (field.instruction.trim().to_owned(), field.dest);
+        let whole = !field.has_field;
+        if let Some(to) = address(&instruction) {
+            self.begin_link(Some(to), [None, None, Some(instruction.clone())]);
+        } else if whole && dest == Dest::Text && field::is_kept(&instruction) && self.flow.kept.is_none() {
+            self.kept += 1;
+            let kept = field::Field { instruction, shown: String::new(), number: self.kept };
+            self.flow.kept = Some((kept, self.names.r.paragraphs, self.flow.fields.len() - 1));
+            self.mark_text();
         }
+        let Some(field) = self.flow.fields.last() else { return };
+        let r = &mut self.names.r;
         if let (Dest::Text, Some(c)) = (field.dest, field_kind(&field.instruction)) {
             r.state.dest = Dest::Result;
             if let Some(field) = r.fields.last_mut() {
@@ -1329,9 +1409,10 @@ impl<'p> Walker<'p> {
         // There was no result to take its place.
         let kind = waiting.or_else(|| field_kind(&field.instruction).filter(|_| !field.shows));
         if let Some(c) = kind {
-            return self.put(c);
+            self.put(c);
         }
-        if field.shows {
+        self.end_kept();
+        if field.shows || kind.is_some() {
             return;
         }
         let instruction = field.instruction.trim();
@@ -1364,17 +1445,67 @@ impl<'p> Walker<'p> {
         }
     }
 
-    /// The address of a link is lost if its text does not show it.
+    /// The end of a field that goes back into a file as long as its text is what it is now.
+    fn end_kept(&mut self) {
+        // One in its result comes to its end before it.
+        let around = self.flow.fields.len();
+        let Some((kept, paragraph, _)) = self.flow.kept.take_if(|(.., of)| *of == around) else { return };
+        let is_of = |of: &OfWord| of.field.as_ref().is_some_and(|f| f.number == kept.number);
+        if self.names.r.paragraphs == paragraph {
+            let pieces = &self.names.r.builder().pieces;
+            let of_it = pieces.iter().filter(|p| p.of_word.as_deref().is_some_and(is_of));
+            let shown: String = of_it.map(|p| p.text.as_str()).collect();
+            self.mark_again(|of| match &mut of.field {
+                Some(field) if field.number == kept.number => {
+                    field.shown.clone_from(&shown);
+                    true
+                }
+                _ => false,
+            });
+        }
+        self.mark_text();
+    }
+
+    /// Begins a link to an address, if that is one, with the place there, what is told of it and its instruction.
+    fn begin_link(&mut self, to: Option<&str>, [place, tip, instruction]: [Option<String>; 3]) {
+        let to = to.filter(|to| !to.trim().is_empty()).map(str::to_owned);
+        let link = to.map(|to| Link { to, place, tip, instruction, shows_address: false });
+        self.flow.link = link.map(|link| (link, String::new()));
+        self.mark_text();
+    }
+
+    /// The address of a link shows only if its text is that.
     fn end_link(&mut self) {
-        let Some((to, shown)) = self.link.take() else { return };
-        let bare = |s: &str| {
-            let s = s.trim().to_lowercase();
-            let s =
-                ["mailto:", "https://", "http://"].iter().fold(s.as_str(), |s, p| s.trim_start_matches(p));
-            s.trim_end_matches('/').to_owned()
-        };
-        if !bare(&to).is_empty() && !bare(&shown).contains(&bare(&to)) && !shown.trim().is_empty() {
-            self.left_out.links += 1;
+        if let Some((link, shown)) = self.flow.link.take() {
+            let is_shown = Link::is_shown_in(&link.to, &shown);
+            self.left_out.links += usize::from(!is_shown && !shown.trim().is_empty());
+            self.mark_again(|of| match &mut of.link {
+                Some(of) if *of == link => {
+                    of.shows_address = is_shown;
+                    true
+                }
+                _ => false,
+            });
+        }
+        self.mark_text();
+    }
+
+    /// Tells the reader what there is at the text that comes now.
+    fn mark_text(&mut self) {
+        let link = self.flow.link.as_ref().map(|(link, _)| link.clone());
+        let field = self.flow.kept.as_ref().map(|(field, ..)| field.clone());
+        let is_some = link.is_some() || field.is_some();
+        self.names.r.of_word = is_some.then(|| Arc::new(OfWord { link, field, ..OfWord::default() }));
+    }
+
+    /// Changes what there is at the text of this paragraph, where `change` says so.
+    fn mark_again(&mut self, change: impl Fn(&mut OfWord) -> bool) {
+        for piece in self.names.r.builder().pieces.iter_mut().rev() {
+            let Some(of_word) = &piece.of_word else { continue };
+            let mut new = (**of_word).clone();
+            if change(&mut new) {
+                piece.of_word = Some(Arc::new(new));
+            }
         }
     }
 }

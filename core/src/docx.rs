@@ -7,10 +7,13 @@
 //! what its test names.
 
 mod language;
+mod links;
+mod lists;
 pub(crate) mod xml;
 pub(crate) mod zip;
 
 mod pictures;
+mod properties;
 mod styles;
 mod tables;
 mod written;
@@ -27,10 +30,12 @@ use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
 use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, FILLER, MARGIN, Pngs, room_beside_tables};
+use crate::rtf_read::quarter;
 use crate::sections::{self, Section, has_facing_pages};
 use crate::style;
 use crate::units::Twips;
 use language::Languages;
+use lists::Numbers;
 use pictures::Media;
 pub(crate) use pictures::{ORIGINAL, POINT};
 use styles::{Height, Styles};
@@ -64,11 +69,13 @@ pub fn to_docx(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
 
 /// The same with the PNG files that `png` has of the pictures. No program of today shows one without.
 pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written {
-    let origin = margins(doc);
+    let of_page = of_page(doc);
+    let origin = Edges::of(doc, of_page);
     let mut w = Writer {
         doc,
         metrics,
         origin,
+        of_page,
         styles: Styles::new(doc, metrics, origin),
         part: Part::default(),
         parts: Vec::new(),
@@ -80,13 +87,17 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         below_footer: 0,
         media: Media::new(png),
         languages: Languages::new(doc),
+        numbers: Numbers::new(doc),
     };
     w.document();
-    let Writer { styles, mut parts, part: mut document, notes, count, media, languages, .. } = w;
+    let Writer { styles, mut parts, part: mut document, notes, count, media, languages, numbers, .. } = w;
     let whole = |text: String| Part { text, ..Part::default() };
-    parts.push(("styles.xml".to_owned(), "styles", whole(styles.part(doc, languages.main()))));
-    parts.push(("settings.xml".to_owned(), "settings", whole(settings(doc, count > 0))));
+    parts.push(("styles.xml".to_owned(), "styles", whole(styles.part(doc, languages.main(), &numbers))));
+    parts.push(("settings.xml".to_owned(), "settings", whole(settings(doc, count > 0, origin))));
     parts.push(("fontTable.xml".to_owned(), "fontTable", whole(fonts(doc))));
+    if let Some(numbers) = numbers.part(&styles) {
+        parts.push(("numbering.xml".to_owned(), "numbering", whole(numbers)));
+    }
     if count > 0 {
         parts.push(("footnotes.xml".to_owned(), "footnotes", notes));
     }
@@ -106,22 +117,20 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         write!(types, "<Override PartName=\"/word/{name}\" ContentType=\"{WORD_TYPE}{kind}+xml\"/>").unwrap();
         document.relations.add(kind, name);
     }
-    types.push_str(
-        "<Override PartName=\"/docProps/app.xml\" \
-         ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/></Types>",
-    );
     let mut root = Relations::default();
     root.add("officeDocument", "word/document.xml");
-    root.add("extended-properties", "docProps/app.xml");
-    let program = format!(
-        "{HEAD}<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\">\
-         <Application>{PROGRAM}</Application></Properties>"
-    );
+    let said = properties::parts(doc.word.as_ref().map(|word| &word.properties));
+    for part in &said {
+        let (name, content) = (part.name, part.content);
+        write!(types, "<Override PartName=\"/{name}\" ContentType=\"{content}\"/>").unwrap();
+        root.add(part.kind, name);
+    }
+    types.push_str("</Types>");
 
     let mut zip = ZipWriter::default();
     zip.add("[Content_Types].xml", types.as_bytes());
     zip.add("_rels/.rels", root.part().as_bytes());
-    zip.add("docProps/app.xml", program.as_bytes());
+    said.iter().for_each(|part| zip.add(part.name, part.text.as_bytes()));
     parts.insert(0, ("document.xml".to_owned(), "document.main", document));
     for (name, _, part) in parts {
         if !part.relations.0.is_empty() {
@@ -137,15 +146,66 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
     Written { bytes: zip.finish(), unseen: media.unseen, too_large }
 }
 
-/// Left and right.
-type Edges = [Twips; 2];
+/// Where a paragraph is measured from.
+#[derive(Clone, Copy)]
+struct Edges {
+    left: Twips,
+    right: Twips,
+    /// Behind the last of its own tab stops there are more of them, as Word has them by itself: from here on, and so
+    /// far apart.
+    every: Option<(i32, i32)>,
+}
 
-/// Where a paragraph in a cell is measured from: its edges.
-const IN_CELL: Edges = [Twips(0); 2];
+/// Where one in a cell is measured from: its edges.
+const IN_CELL: Edges = Edges { left: Twips(0), right: Twips(0), every: None };
+
+impl Edges {
+    fn of(doc: &Document, of_page: [i32; 2]) -> Edges {
+        let [left, right] = of_page.map(quarter);
+        let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (of_page[0], every));
+        let edges = Edges { left, right, every };
+        // Where a tab goes beyond the last of a paragraph's tab stops in WriteThen, it must not find one in Word.
+        let width = doc.paper.column_width();
+        let ends = |p: &Paragraph| {
+            let last = p.format.tabs.last().map_or(p.format.left_margin, |t| t.position);
+            !p.text().contains('\t')
+                || edges
+                    .next(last.max(p.format.left_margin))
+                    .is_none_or(|next| next > width - p.format.right_margin)
+        };
+        let notes = doc.footnotes.iter().chain(&doc.headers).chain(&doc.footers);
+        let all = [&doc.body].into_iter().chain(notes).flat_map(|story| &story.paragraphs).all(ends);
+        Edges { every: every.filter(|_| all), ..edges }
+    }
+
+    /// The first of Word's own tab stops behind a place.
+    fn next(self, after: Twips) -> Option<Twips> {
+        // A place is rounded.
+        let next = |(from, every): (i32, i32)| from + ((after.0 - from + 2).div_euclid(every) + 1) * every;
+        self.every.map(next).map(quarter)
+    }
+
+    /// How many of a paragraph's tab stops are its own.
+    fn own_tabs(self, f: &ParaFormat) -> usize {
+        let is_own = |&i: &usize| {
+            let before = i.checked_sub(1).map_or(f.left_margin, |i| f.tabs[i].position.max(f.left_margin));
+            f.tabs[i].kind != TabKind::Left || self.next(before) != Some(f.tabs[i].position)
+        };
+        (0..f.tabs.len()).rev().find(is_own).map_or(0, |last| last + 1)
+    }
+}
+
+/// The margins of the page in the file: those of the file that it was read from as long as the text has the same as
+/// then.
+fn of_page(doc: &Document) -> [i32; 2] {
+    let now = margins(doc);
+    let of_word = doc.word.as_ref().and_then(|word| word.margins);
+    of_word.filter(|(_, then)| *then == now).map_or(now.map(|n| n.0), |(of_page, _)| of_page)
+}
 
 /// The margins that the page has in Word, which knows them for the page and not for each paragraph: those of most
 /// paragraphs, so that these need no indents.
-fn margins(doc: &Document) -> Edges {
+pub(crate) fn margins(doc: &Document) -> [Twips; 2] {
     if doc.paper.columns > 1 {
         return [COLUMN_MARGIN; 2];
     }
@@ -178,15 +238,30 @@ fn paper_size(paper: &Paper) -> [i32; 2] {
 
 /// What a part names: the others that belong to it.
 #[derive(Default)]
-struct Relations(Vec<(String, String)>, HashMap<String, usize>);
+struct Relations(Vec<Relation>, HashMap<(bool, String), usize>);
+
+struct Relation {
+    kind: String,
+    target: String,
+    outside: bool,
+}
 
 impl Relations {
     /// The name for a part that has this one as its `target`.
     fn add(&mut self, kind: &str, target: &str) -> String {
+        self.name(kind, target, false)
+    }
+
+    /// The name for an address.
+    fn outside(&mut self, kind: &str, target: &str) -> String {
+        self.name(kind, target, true)
+    }
+
+    fn name(&mut self, kind: &str, target: &str, outside: bool) -> String {
         let next = self.0.len() + 1;
-        let n = *self.1.entry(target.to_owned()).or_insert(next);
+        let n = *self.1.entry((outside, target.to_owned())).or_insert(next);
         if n == next {
-            self.0.push((kind.to_owned(), target.to_owned()));
+            self.0.push(Relation { kind: kind.to_owned(), target: target.to_owned(), outside });
         }
         format!("rId{n}")
     }
@@ -196,9 +271,12 @@ impl Relations {
         out.push_str(
             "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">",
         );
-        for (i, (kind, target)) in self.0.iter().enumerate() {
-            write!(out, "<Relationship Id=\"rId{}\" Type=\"{OFFICE}{kind}\" Target=\"{target}\"/>", i + 1)
-                .unwrap();
+        for (i, Relation { kind, target, outside }) in self.0.iter().enumerate() {
+            // One of all packages, not only of Office's.
+            let from = if kind.starts_with("http") { "" } else { OFFICE };
+            write!(out, "<Relationship Id=\"rId{}\" Type=\"{from}{kind}\" Target=\"", i + 1).unwrap();
+            escape(target, &mut out);
+            out.push_str(if *outside { "\" TargetMode=\"External\"/>" } else { "\"/>" });
         }
         out.push_str("</Relationships>");
         out
@@ -212,15 +290,20 @@ struct Part {
     relations: Relations,
 }
 
-fn settings(doc: &Document, has_notes: bool) -> String {
+fn settings(doc: &Document, has_notes: bool, origin: Edges) -> String {
     let mut out = format!("{HEAD}<w:settings {SPACES}>");
+    let of_word = doc.word.as_ref().map(|word| word.settings.clone()).unwrap_or_default();
+    out.push_str(&of_word.first);
     if doc.paper.fractional {
         out.push_str("<w:printFractionalCharacterWidth/>");
     }
     if doc.paper.alternate {
         out.push_str("<w:mirrorMargins/>");
     }
-    write!(out, "<w:defaultTabStop w:val=\"{FARTHEST}\"/>").unwrap();
+    out.push_str(&of_word.before);
+    let every = origin.every.map_or(FARTHEST, |(_, every)| every);
+    write!(out, "<w:defaultTabStop w:val=\"{every}\"/>").unwrap();
+    out.push_str(&of_word.behind);
     if has_facing_pages(doc) {
         out.push_str("<w:evenAndOddHeaders/>");
     }
@@ -295,6 +378,7 @@ struct Writer<'a> {
     metrics: &'a dyn Metrics,
     /// What paragraph indents are given relative to, at the left and at the right: the margins of the page.
     origin: Edges,
+    of_page: [i32; 2],
     styles: Styles<'a>,
     /// The part that is being written.
     part: Part,
@@ -313,6 +397,7 @@ struct Writer<'a> {
     below_footer: i32,
     media: Media<'a>,
     languages: Languages,
+    numbers: Numbers,
 }
 
 impl Writer<'_> {
@@ -421,7 +506,7 @@ impl Writer<'_> {
         // Of a page with columns the binding margins are a part of the margins; otherwise Word has one, at the
         // left.
         let gutter = if paper.columns > 1 { 0 } else { inside };
-        let [left, right] = self.origin.map(|margin| margin.0);
+        let [left, right] = self.of_page;
         // Which part of the right one binds the pages is only for WriteThen itself.
         let own = match self.outer() {
             0 => String::new(),
@@ -442,7 +527,7 @@ impl Writer<'_> {
             write!(out, "<w:pgNumType w:start=\"{}\"/>", self.doc.numbering.first_page).unwrap();
         }
         if paper.columns > 1 {
-            write!(out, "<w:cols w:num=\"{}\" w:space=\"{}\"/>", paper.columns, 2 * COLUMN_MARGIN.0).unwrap();
+            write!(out, "<w:cols w:num=\"{}\" w:space=\"{}\"/>", paper.columns, left + right).unwrap();
         }
     }
 
@@ -522,12 +607,20 @@ impl Writer<'_> {
         for (_, word) in keeps.into_iter().zip(["keepNext", "keepLines", "pageBreakBefore"]).filter(|k| k.0) {
             write!(says, "<w:{word}/>").unwrap();
         }
-        let origin = if cell.is_some() { IN_CELL } else { self.origin };
+        let item = self.numbers.item(p);
+        says.push_str(&self.numbers.words(item.as_ref(), n, &self.styles));
+        let in_full = self.numbers.has_indents(item.as_ref(), n, &self.styles);
+        let origin = match cell {
+            Some(_) => IN_CELL,
+            None if leaders.is_empty() => self.origin,
+            None => Edges { every: None, ..self.origin },
+        };
         let format = ParaFormat { room, ..p.format.clone() };
-        let leaders: Vec<_> = leaders.into_iter().map(|(at, c)| ((at - origin[0]).0, c)).collect();
-        paragraph_format(&mut says, &Ruler::new(&format, origin), &leaders, self.styles.ruler(n));
+        let leaders: Vec<_> = leaders.into_iter().map(|(at, c)| ((at - origin.left).0, c)).collect();
+        paragraph_format(&mut says, &Ruler::new(&format, origin), &leaders, self.styles.ruler(n), in_full);
         // The mark's own format, which an empty line is as high as and the next text may go on with.
-        if let Some(mark) = p.mark.as_ref().or(p.runs().last().map(|r| &r.format)) {
+        let of_item = item.as_ref().and_then(|item| item.mark.as_ref());
+        if let Some(mark) = of_item.or(p.mark.as_ref()).or(p.runs().last().map(|r| &r.format)) {
             // LibreOffice raises all text of a paragraph whose mark is raised by so much. By name it does not.
             let of_mark = match end_of_text(p) {
                 Some(last) if last.vertical == mark.vertical && last.vertical != VerticalPosition::Normal => {
@@ -547,28 +640,49 @@ impl Writer<'_> {
         if !says.is_empty() {
             write!(self.part.text, "<w:pPr>{says}</w:pPr>").unwrap();
         }
-        let language = self.languages.other(p).map(|name| format!("<w:lang w:val=\"{name}\"/>"));
+        let known = language::of(p.text());
         let mut offset = 0;
+        // The number of an item is Word's own.
+        let from = item.map_or(0, |item| item.end);
+        let within = links::within(p);
+        let mut before = links::Within::default();
         for (i, run) in p.runs().iter().enumerate() {
-            if run.len == 0 {
-                continue;
-            }
             let text = &p.text()[offset..offset + run.len];
             offset += run.len;
+            if run.len == 0 || offset <= from {
+                continue;
+            }
+            // Of a page number, a date and a time it only says how they look.
+            let mut now = within[i];
+            let mut marker = text.chars();
+            let is_marker = marker.next().is_some_and(special::is_field) && marker.next().is_none();
+            let own = now.field.take_if(|_| is_marker).map(|field| field.instruction.as_str());
+            now.go_on(before, &mut self.part.relations, &mut self.part.text);
+            before = now;
+            let language = self.languages.of_run(known, text, run.format.exact.language.as_deref());
+            let language = language.map(|name| format!("<w:lang w:val=\"{name}\"/>"));
             let by_name = self.is_raised_by_name(p, i);
-            let height = if by_name { Height::ByName } else { Height::Differs };
-            let mut props = self.styles.props(&run.format, n, height);
-            props.push_str(language.as_deref().unwrap_or_default());
             // The sign of a note is raised as Word's are, if it looks as WriteNow makes it.
             let sign = text.chars().find_map(|c| match c {
                 special::FOOTNOTE_NUMBER => Some(style::FOOTNOTE_NUMBER),
                 special::FOOTNOTE => Some(style::FOOTNOTE_REFERENCE),
                 _ => None,
             });
+            let height = match by_name {
+                true if sign.is_some() => Height::Sign,
+                true => Height::ByName,
+                false => Height::Differs,
+            };
+            let mut props = self.styles.props(&run.format, n, height);
+            props.push_str(language.as_deref().unwrap_or_default());
             let sign = sign.and_then(|sign| self.styles.of_sign(&run.format, n, sign));
             let sign = sign.map(|props| props + language.as_deref().unwrap_or_default());
-            self.run(text, &run.format, [&props, sign.as_ref().unwrap_or(&props)], run.graphic.as_deref());
+            let props = [&props, sign.as_ref().unwrap_or(&props)];
+            let description = run.of_word.as_ref().and_then(|of| of.description.as_deref());
+            let graphic = run.graphic.as_deref().map(|graphic| (graphic, description));
+            self.run(text, &run.format, props.map(String::as_str), graphic, own);
         }
+        links::Within::default().go_on(before, &mut self.part.relations, &mut self.part.text);
         self.part.text.push_str("</w:p>");
     }
 
@@ -587,8 +701,16 @@ impl Writer<'_> {
         beside.is_none_or(|f| f.size == format.size)
     }
 
-    /// Writes text in one format, or a picture. The properties are those of text and of the signs of notes.
-    fn run(&mut self, text: &str, format: &CharFormat, props: [&str; 2], graphic: Option<&Graphic>) {
+    /// Writes text in one format, or a picture with its description. The properties are those of text and of the signs
+    /// of notes; `instruction` is that of the field, if it is one and has its own.
+    fn run(
+        &mut self,
+        text: &str,
+        format: &CharFormat,
+        props: [&str; 2],
+        graphic: Option<(&Graphic, Option<&str>)>,
+        instruction: Option<&str>,
+    ) {
         let [props, of_sign] = props.map(|props| match props {
             "" => String::new(),
             props => format!("<w:rPr>{props}</w:rPr>"),
@@ -622,7 +744,8 @@ impl Writer<'_> {
                 }
                 // What it shows until Word looks.
                 let shown = if c == special::PAGE_NUMBER { Some("1".into()) } else { self.metrics.field(c) };
-                write!(self.part.text, "<w:fldSimple w:instr=\" {field} \"><w:r>{props}<w:t>").unwrap();
+                links::field(instruction.unwrap_or(field), &mut self.part.text);
+                write!(self.part.text, "<w:r>{props}<w:t>").unwrap();
                 escape(shown.as_deref().unwrap_or("?"), &mut self.part.text);
                 self.part.text.push_str("</w:t></w:r></w:fldSimple>");
                 continue;
@@ -636,7 +759,9 @@ impl Writer<'_> {
                     format!("<w:footnoteReference w:id=\"{}\"/>", self.note())
                 }
                 special::GRAPHIC => match graphic {
-                    Some(graphic) => self.media.drawing(graphic, &mut self.part.relations),
+                    Some((graphic, description)) => {
+                        self.media.drawing(graphic, description, &mut self.part.relations)
+                    }
                     None => continue,
                 },
                 // Those that are nothing in Word.
@@ -675,8 +800,14 @@ fn raise_of(format: &CharFormat, metrics: &dyn Metrics) -> u16 {
 }
 
 /// Writes what differs of a ruler from that of the paragraph's style. `leaders` fill the room before the tab stops
-/// at these places.
-fn paragraph_format(out: &mut String, own: &Ruler, leaders: &[(i32, char)], of_style: Option<&Ruler>) {
+/// at these places. With `in_full` the indents at the left are said whatever the style has.
+fn paragraph_format(
+    out: &mut String,
+    own: &Ruler,
+    leaders: &[(i32, char)],
+    of_style: Option<&Ruler>,
+    in_full: bool,
+) {
     let nothing = Ruler::default();
     let under = of_style.unwrap_or(&nothing);
     let gone = under.tabs.iter().filter(|(at, _)| !own.tabs.iter().any(|(a, _)| a == at));
@@ -720,15 +851,15 @@ fn paragraph_format(out: &mut String, own: &Ruler, leaders: &[(i32, char)], of_s
         }
         out.push_str("/>");
     }
-    if (own.left, own.right, own.first) != (under.left, under.right, under.first) {
+    if in_full || (own.left, own.right, own.first) != (under.left, under.right, under.first) {
         out.push_str("<w:ind");
-        if own.left != under.left {
+        if in_full || own.left != under.left {
             write!(out, " w:left=\"{}\"", own.left).unwrap();
         }
         if own.right != under.right {
             write!(out, " w:right=\"{}\"", own.right).unwrap();
         }
-        if own.first != under.first {
+        if in_full || own.first != under.first {
             let word = if own.first < 0 { "hanging" } else { "firstLine" };
             write!(out, " w:{word}=\"{}\"", own.first.abs()).unwrap();
         }
@@ -782,8 +913,10 @@ pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
 }
 
 impl Ruler {
-    fn new(f: &ParaFormat, [left, right]: Edges) -> Ruler {
-        let mut tabs: Vec<_> = f.tabs.iter().map(|t| ((t.position - left).0, t.kind)).collect();
+    fn new(f: &ParaFormat, edges: Edges) -> Ruler {
+        let Edges { left, right, .. } = edges;
+        let mut tabs: Vec<_> =
+            f.tabs[..edges.own_tabs(f)].iter().map(|t| ((t.position - left).0, t.kind)).collect();
         tabs.dedup_by_key(|(at, _)| *at);
         tabs.retain(|(at, _)| at.abs() <= FARTHEST);
         let within = |measure: Twips| measure.0.clamp(-FARTHEST, FARTHEST);

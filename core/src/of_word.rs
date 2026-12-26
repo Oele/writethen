@@ -1,0 +1,176 @@
+//! What a document of Word has that WriteThen does not show, and that goes back into the file when the document is
+//! saved in its place (docs/docx.md): that a number is one of a list, where a link goes, what a field counts.
+//!
+//! It must never say more than what is seen. So each thing knows the text that it stood for, and [`crate::docx`]
+//! writes it only where that text is still there; else the text goes out as it is.
+
+use std::sync::Arc;
+
+use crate::docx_read::lists::Lists;
+use crate::format::CharFormat;
+use crate::units::Twips;
+
+/// What there is at a stretch of text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct OfWord {
+    pub(crate) link: Option<Link>,
+    pub(crate) field: Option<Field>,
+    pub(crate) label: Option<Label>,
+    /// What a picture shows, for those who cannot see it.
+    pub(crate) description: Option<String>,
+}
+
+/// Where a link goes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Link {
+    pub(crate) to: String,
+    /// The place in it.
+    pub(crate) place: Option<String>,
+    pub(crate) tip: Option<String>,
+    /// It is a field with this instruction, of which this is all that is known for sure.
+    pub(crate) instruction: Option<String>,
+    /// Its text shows the address: with another text it goes nowhere.
+    pub(crate) shows_address: bool,
+}
+
+/// A text that Word finds by itself.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Field {
+    pub(crate) instruction: String,
+    pub(crate) shown: String,
+    /// Two of them side by side are two.
+    pub(crate) number: usize,
+}
+
+/// The number or the sign before an item of a list, which is text here.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Label {
+    /// Which file's lists: [`Lists::id`].
+    pub(crate) file: u64,
+    pub(crate) list: String,
+    pub(crate) level: usize,
+    /// How far the list had come.
+    pub(crate) count: i32,
+    /// What Word shows, and the same as it is in the text, where a sign of a font may be another.
+    pub(crate) said: String,
+    pub(crate) text: String,
+    pub(crate) look: CharFormat,
+}
+
+/// Whether a field goes back into a file with its text: one that Word fills in from the document or from what the
+/// file says of it. One that looks for another place in the document does not find it any more, and one that is put
+/// together of others is only what it shows.
+pub(crate) fn is_kept(instruction: &str) -> bool {
+    const KEPT: [&str; 27] = [
+        "AUTHOR",
+        "COMMENTS",
+        "CREATEDATE",
+        "DOCPROPERTY",
+        "EDITTIME",
+        "FILENAME",
+        "FILESIZE",
+        "INFO",
+        "KEYWORDS",
+        "LASTSAVEDBY",
+        "MERGEFIELD",
+        "NUMCHARS",
+        "NUMPAGES",
+        "NUMWORDS",
+        "PRINTDATE",
+        "REVNUM",
+        "SAVEDATE",
+        "SECTION",
+        "SECTIONPAGES",
+        "SEQ",
+        "STYLEREF",
+        "SUBJECT",
+        "TEMPLATE",
+        "TITLE",
+        "USERADDRESS",
+        "USERINITIALS",
+        "USERNAME",
+    ];
+    let instruction = instruction.trim().to_ascii_uppercase();
+    let (word, rest) = instruction.split_once(char::is_whitespace).unwrap_or((&instruction, ""));
+    // A page number, a date or a time is one here too, and only how it is to look is Word's.
+    let is_own = matches!(word, "PAGE" | "DATE" | "TIME") && !rest.trim().is_empty();
+    is_own || KEPT.contains(&word) || word.starts_with('=')
+}
+
+impl Label {
+    /// Whether this is another piece of the same.
+    pub(crate) fn is_with(&self, other: &Label) -> bool {
+        let of = |l: &Label| (l.file, l.level, l.count);
+        of(self) == of(other) && self.list == other.list && self.text == other.text
+    }
+}
+
+impl Link {
+    /// Whether a text shows the address, with or without how one gets there.
+    pub(crate) fn is_shown_in(to: &str, text: &str) -> bool {
+        let bare = |s: &str| {
+            let s = s.trim().to_lowercase();
+            let begins = ["mailto:", "https://", "http://"];
+            let s = begins.iter().fold(s.as_str(), |s, begin| s.trim_start_matches(begin));
+            s.trim_end_matches('/').to_owned()
+        };
+        bare(text).contains(&bare(to))
+    }
+}
+
+impl OfWord {
+    /// Only its link, if it has one.
+    pub(crate) fn link_only(of: Option<&Arc<OfWord>>) -> Option<Arc<OfWord>> {
+        let of = of?;
+        let link = of.link.clone()?;
+        if of.field.is_none() && of.label.is_none() && of.description.is_none() {
+            return Some(Arc::clone(of));
+        }
+        Some(Arc::new(OfWord { link: Some(link), ..OfWord::default() }))
+    }
+
+    pub(crate) fn is_same_link(one: Option<&Arc<OfWord>>, other: Option<&Arc<OfWord>>) -> bool {
+        one.zip(other).is_some_and(|(one, other)| one.link.is_some() && one.link == other.link)
+    }
+}
+
+/// What the file has beside its text.
+#[derive(Clone, Debug, Default)]
+pub struct WordFile {
+    pub(crate) lists: Lists,
+    /// The items of lists that the paragraph styles are, each by the style's number and name here, with its list
+    /// and level.
+    pub(crate) items: Vec<(u8, String, (String, usize))>,
+    /// The style's names in the file, for the levels of lists that belong to one.
+    pub(crate) style_ids: Vec<(u8, String)>,
+    /// The language that all text has which says nothing else.
+    pub(crate) language: Option<String>,
+    /// The margins of the page, those between columns being half of what is between two, and those that most of the
+    /// text had when the file was read.
+    pub(crate) margins: Option<([i32; 2], [Twips; 2])>,
+    /// How far tab stops are apart where a paragraph has none of its own, if there are any.
+    pub(crate) default_tab: Option<i32>,
+    /// Whether no first or last line of a paragraph stands alone on a page.
+    pub(crate) widow_control: bool,
+    pub(crate) settings: Settings,
+    pub(crate) properties: Properties,
+}
+
+/// What of the settings goes back as it is, by its place among the others: at their start, and before and behind the
+/// room between tab stops.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Settings {
+    pub(crate) first: String,
+    pub(crate) before: String,
+    pub(crate) behind: String,
+}
+
+/// What File ▸ Properties shows in Word.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Properties {
+    /// The names as in the file, "dc:title", and what they say.
+    pub(crate) core: Vec<(&'static str, String)>,
+    pub(crate) company: Vec<(&'static str, String)>,
+    /// Those that somebody gave names: name, kind and what they say.
+    pub(crate) own: Vec<(String, String, String)>,
+}

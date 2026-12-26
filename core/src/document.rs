@@ -10,6 +10,7 @@ use crate::cluster;
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room};
 use crate::graphic::Graphic;
 use crate::navigate::Selection;
+use crate::of_word::{OfWord, WordFile};
 use crate::paginate::PageFrame;
 use crate::print::Part;
 use crate::rooms;
@@ -25,11 +26,13 @@ pub struct Run {
     pub graphic: Option<Arc<Graphic>>,
     /// The character that fills the room of its characters, which are tabs (LD1).
     pub leader: Option<char>,
+    /// What a Word document has here and nothing shows.
+    pub of_word: Option<Arc<OfWord>>,
 }
 
 impl Run {
     fn text(len: usize, format: CharFormat) -> Run {
-        Run { len, format, graphic: None, leader: None }
+        Run { len, format, graphic: None, leader: None, of_word: None }
     }
 }
 
@@ -320,9 +323,23 @@ impl Paragraph {
         mark: CharFormat,
         format: ParaFormat,
     ) -> Paragraph {
+        let pieces = pieces.into_iter();
+        Paragraph::from_word(
+            pieces.map(|(text, format, graphic)| (text, format, graphic, None)),
+            mark,
+            format,
+        )
+    }
+
+    /// The same of a Word document, with what it has at each stretch besides.
+    pub(crate) fn from_word(
+        pieces: impl IntoIterator<Item = (String, CharFormat, Option<Arc<Graphic>>, Option<Arc<OfWord>>)>,
+        mark: CharFormat,
+        format: ParaFormat,
+    ) -> Paragraph {
         let mut p = Paragraph::new("", mark.clone(), format);
-        for (text, format, graphic) in pieces {
-            p.runs.push(Run { graphic, ..Run::text(text.len(), format) });
+        for (text, format, graphic, of_word) in pieces {
+            p.runs.push(Run { graphic, of_word, ..Run::text(text.len(), format) });
             Arc::make_mut(&mut p.text).push_str(&text);
         }
         p.normalize();
@@ -576,8 +593,45 @@ impl Content {
         runs.collect()
     }
 
-    fn insert_run(&mut self, at: usize, s: &str, run: Run) {
+    /// The link of a Word document that all of a stretch is in.
+    fn link_of(&self, range: Range<usize>) -> Option<Arc<OfWord>> {
+        let mut end = 0;
+        let mut within = self.runs.iter().filter(|run| {
+            end += run.len;
+            end > range.start && end - run.len < range.end
+        });
+        let first = OfWord::link_only(within.next()?.of_word.as_ref())?;
+        within.all(|run| OfWord::is_same_link(run.of_word.as_ref(), Some(&first))).then_some(first)
+    }
+
+    fn set_of_word(&mut self, range: Range<usize>, of_word: Arc<OfWord>) {
+        let first = self.split_runs_at(range.start);
+        let last = self.split_runs_at(range.end);
+        self.runs[first..last].iter_mut().for_each(|run| run.of_word = Some(Arc::clone(&of_word)));
+        self.normalize();
+    }
+
+    /// Text that corrects what is at `range` is in the same link.
+    pub(crate) fn correct(&mut self, range: Range<usize>, s: &str, format: &CharFormat) {
+        let link = self.link_of(range.clone());
+        let at = range.start;
+        self.delete(range);
+        self.insert(at, s, format);
+        if let Some(link) = link {
+            self.set_of_word(at..at + s.len(), link);
+        }
+    }
+
+    fn insert_run(&mut self, at: usize, s: &str, mut run: Run) {
         assert!(self.text.is_char_boundary(at), "insert inside a character");
+        // What is put into a link is a part of it.
+        if run.of_word.is_none() && at > 0 {
+            let before = self.text[..at].chars().next_back().map_or(0, char::len_utf8);
+            let beside = [at - before, at].map(|at| self.run_at(at).and_then(|run| run.of_word.as_ref()));
+            if OfWord::is_same_link(beside[0], beside[1]) {
+                run.of_word = OfWord::link_only(beside[0]);
+            }
+        }
         self.held.retain(|(h, _)| *h != at);
         self.held.iter_mut().filter(|(h, _)| *h > at).for_each(|(h, _)| *h += s.len());
         Arc::make_mut(&mut self.text).insert_str(at, s);
@@ -798,7 +852,8 @@ impl Content {
                 Some(last)
                     if last.format == run.format
                         && last.graphic == run.graphic
-                        && last.leader == run.leader =>
+                        && last.leader == run.leader
+                        && last.of_word == run.of_word =>
                 {
                     last.len += run.len
                 }
@@ -1330,8 +1385,14 @@ impl Story {
                 kept += special::FOOTNOTE.len_utf8();
             }
         }
+        // A word that is corrected in a link is still in it.
+        let within = from.paragraph == end.paragraph && from < end;
+        let link = within.then(|| self.paragraphs[from.paragraph].link_of(from.offset..end.offset)).flatten();
         self.delete(from, end);
         let end = self.insert(from, text, format);
+        if let Some(link) = link.filter(|_| end.paragraph == from.paragraph) {
+            self.paragraphs[from.paragraph].set_of_word(from.offset..end.offset, link);
+        }
         (end, Position::new(end.paragraph, end.offset + kept))
     }
 
@@ -1503,6 +1564,8 @@ pub struct Document {
     pub footer_pages: Vec<Pages>,
     pub numbering: Numbering,
     pub styles: crate::style::StyleSheet,
+    /// The file of Word that it was read from has these besides.
+    pub word: Option<Arc<WordFile>>,
 }
 
 /// Whether they have the same content. Editing fills in what a document was read or made without, so
@@ -1543,6 +1606,7 @@ impl Document {
             footer_pages: _,
             numbering,
             styles,
+            word: _,
         } = self;
         let mut notes = footnotes.iter().zip(&other.footnotes);
         same(body, &other.body)

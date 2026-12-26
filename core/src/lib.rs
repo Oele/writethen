@@ -21,6 +21,7 @@ pub mod macwrite;
 pub mod merge;
 pub mod navigate;
 pub mod numbers;
+pub mod of_word;
 pub mod paginate;
 pub mod pict;
 pub mod place;

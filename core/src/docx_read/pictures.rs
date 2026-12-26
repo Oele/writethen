@@ -203,7 +203,7 @@ pub(super) struct Drawing {
     /// It does not stand in a line of the text.
     pub(super) floats: bool,
     /// What somebody wrote about it for those who cannot see it.
-    about: Option<String>,
+    pub(super) about: Option<String>,
     /// The program that made it, as Windows has its name.
     program: Option<String>,
     /// What else it is: a chart.
