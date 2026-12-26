@@ -26,7 +26,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Close, with a question to save the changes first | yes | yes | yes | yes | Modern says what is lost otherwise. Mac: in macOS's words. Web: New and Open… ask it; when the tab is closed the browser asks in its own words. |
 | The document's name says whether there are changes that are not saved (Modern) | yes | yes | yes | yes | A dot in the title of the window or the tab. Web: also *Edited* behind the name, which stands in the menu bar there. Mac: the system's dot in the close button. |
 | Save | yes | yes | yes | part | Web: every save downloads a copy, as a page cannot write over a file. |
-| Save As… | yes | yes | yes | yes | Modern calls WriteNow 4's kind of file WriteThen, and has MacWrite and WriteNow 2.2 last, as older kinds. |
+| Save As… | yes | yes | yes | yes | Modern calls WriteNow 4's kind of file WriteThen, goes on in a document of Word too, and has MacWrite and WriteNow 2.2 last, as older kinds. |
 | Revert to Saved | yes | yes | yes | yes | Undo takes it back, as in WriteNow. In Modern it is dimmed while the document was never saved. |
 | Revert to Backup | yes | yes | yes | yes | To the document as it was saved the time before. WriteThen keeps that while the document is open, not in the file. |
 | Merge… | yes | yes | yes | part | Linux: as a Flatpak it asks for the data document. Web: a page cannot look for that, so it asks for each document that the letter names; the letters take the letter's place, as the page has one document. |
@@ -268,11 +268,11 @@ The commands for styles are under Styles.
 | Opening text files, with or without line breaks | yes | yes | yes | yes | Modern asks only where the lines do not tell whether they were broken by hand. |
 | Opening documents of WriteNow 1 to 3 | yes | yes | yes | yes | |
 | Opening MacWrite documents | yes | yes | yes | yes | Those of the versions before MacWrite II. |
-| Opening documents of Word (.docx) | yes | yes | yes | yes | WriteNow has none. As a new document. What comes in, and what is left out and said, is in [docx.md](docx.md). |
+| Opening documents of Word (.docx) | yes | yes | yes | yes | WriteNow has none. In Modern the file is the document's own, and Save updates it; if something would be lost, it asks first. In Classic a new document. What comes in, and what is left out and said, is in [docx.md](docx.md). |
 | Opening other word processors' documents | part | part | part | part | MacWrite, Word, and RTF, which most others can save. Not MacWrite II, Works, WordPerfect and Word from before 2007 (.doc). Of an old document of Word, one of Pages or LibreOffice, a PDF and a picture it says what the file is and how to get it here all the same. |
 | Saving as text, with or without line breaks | yes | yes | yes | yes | |
 | Saving as RTF | yes | yes | yes | yes | |
-| Saving for Word (.docx) | yes | yes | yes | yes | WriteNow has none. A copy: [docx.md](docx.md) says what Word has no place for. |
+| Saving for Word (.docx) | yes | yes | yes | yes | WriteNow has none. In Modern the document goes on in that file, in Classic it is a copy. [docx.md](docx.md) says what Word has no place for. |
 | Saving as MacWrite | yes | yes | yes | yes | A copy, for MacWrite holds less: [macwrite.md](../spec/macwrite.md) has a table. |
 | Saving as Microsoft Works | no | no | no | no | The type is not in Save As… |
 | Saving as WriteNow 2.2 | yes | yes | yes | yes | |
