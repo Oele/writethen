@@ -48,6 +48,10 @@ The file is in the form that Word itself writes. Whoever opens it can go on with
 - Footnotes are footnotes, and page number, date and time are fields that Word keeps up to date.
 - Tables are tables, with their joined cells, lines and shades.
 - A picture is a PNG file, or the JPEG that it was. Beside it is the QuickDraw picture of the document, which Word does not see and with which WriteThen opens it again as it was.
+- The language of the text is there for Word's spelling: Dutch or English, whichever its small words (*het*, *van*, *the*, *that*) show most of it to be, and beside it each paragraph that is clearly in the other. Where they do not tell, the file says nothing. English is American on American paper.
+- The number of a footnote is raised by Word's own superscript, for Word in a browser knows no other (it passes over `w:position`). Read back, or saved by Word, it has WriteNow's size and height again. A number that somebody gave another size or height, and other text that is raised by more or less than *Superscript* does it, says by how much; that shows in Word on a computer and in LibreOffice, and stands on the line in Word in a browser.
+- The page has the margins that most of the text has, so that it needs no indents.
+- A style shows Word the tab stops that all of its paragraphs have, and otherwise its paragraphs say their own. For Word in a browser gives no tab in a paragraph any width if that paragraph takes one of its style's stops away. What the style truly has stands beside it in words of WriteThen's own (`o:tabs`). Word passes these over and keeps them; if somebody has changed the style's stops there, they do not count any more. Only a style that no paragraph has can still take away a stop of the style that it is based on.
 - Headers and footers are parts of sections, for Word changes them only there. A header that begins on the second page is one with a first page that is different.
 
 Word's fonts and its way of breaking lines are its own, so a line or a page may end elsewhere there. What Word has no place for:
@@ -74,4 +78,4 @@ Word's fonts and its way of breaking lines are its own, so a line or a page may 
 - Apple's own programs were tried on 205 of our files with macOS 27. TextEdit's reader (`textutil`) has all of the text, the tables and the formats that paragraphs and letters have themselves, but knows no styles, headers or footnotes, also in files by Word and LibreOffice: so what its style says of a paragraph's font is Times there. RTF keeps its fonts and rulers in it. Quick Look, which shows a file in the Finder, follows the styles, but takes no font from the document's defaults: that is why *Normal* names it too. What TextEdit itself saves as .docx has no tables; they come as paragraphs.
 - Damaged files, 20,000 of them, bring nothing down.
 
-**Not one of our files was opened in Word itself yet.**
+- Word in a browser opens letters, a long text, an article and a table of ours without a complaint, and what it saved of them came back here with what was typed there and no other difference. Word on a computer was not tried yet.

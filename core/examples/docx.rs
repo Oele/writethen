@@ -46,7 +46,7 @@ fn again(file: &str, folder: &str) {
             Err(error) => return println!("{file}: {error:?}"),
         },
     };
-    let written = docx::to_docx(&doc, &Even, Some("en-US"));
+    let written = docx::to_docx(&doc, &Even);
     std::fs::write(format!("{folder}/{name}.docx"), written).expect("a folder");
 }
 

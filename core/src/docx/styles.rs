@@ -3,11 +3,13 @@
 use std::collections::HashSet;
 use std::fmt::Write;
 
-use super::{HEAD, Ruler, SPACES, escape, paragraph_format, underline};
-use crate::document::Document;
-use crate::format::{CharFormat, FontName, Rgb, Underline, VerticalPosition};
+use super::{
+    Edges, HEAD, IN_CELL, Ruler, SPACES, escape, own_words, paragraph_format, raise_of, tab_word, underline,
+};
+use crate::document::{Document, Story};
+use crate::format::{CharFormat, FontName, Rgb, TabKind, Underline, VerticalPosition};
+use crate::layout::Metrics;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
-use crate::units::Twips;
 
 /// A style that every document has: what Word calls it, and what it is called here.
 pub(crate) struct OwnStyle {
@@ -94,7 +96,7 @@ struct Named {
 }
 
 /// What a style, or text beside its styles, says of characters: nothing of what is None.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Says {
     font: Option<FontName>,
     size: Option<u16>,
@@ -245,8 +247,8 @@ impl Says {
     }
 
     /// Writes it as the children of a `w:rPr`. Text is raised or lowered `by_name` if it is as Word's own
-    /// superscript.
-    fn write(&self, out: &mut String, by_name: Option<bool>) {
+    /// superscript, or is not for all that its style says.
+    fn write(&self, out: &mut String, by_name: Option<&str>) {
         fonts_and_sizes(out, self.font.as_deref(), None);
         let switches = [
             (["b", "bCs"].as_slice(), self.bold),
@@ -280,11 +282,22 @@ impl Says {
             let (kind, color) = underline(kind);
             write!(out, "<w:u w:val=\"{kind}\"{color}/>").unwrap();
         }
-        if let Some(raised) = by_name {
-            let word = if raised { "superscript" } else { "subscript" };
+        if let Some(word) = by_name {
             write!(out, "<w:vertAlign w:val=\"{word}\"/>").unwrap();
         }
     }
+}
+
+/// How the styles of Word's numbers of notes raise them.
+#[derive(Clone, Copy, PartialEq)]
+enum Raised {
+    /// By so many points, as Word can do it beside its superscript.
+    ByPoints,
+    /// As WriteNow does by itself, of a size and by points that need no saying: what is Word's superscript for whom
+    /// opens the file there.
+    AsNumber,
+    /// As the Style menu does: Word's superscript.
+    ByName,
 }
 
 /// How a text says that it is raised or lowered.
@@ -296,7 +309,8 @@ pub(super) enum Height {
     ByName,
 }
 
-pub(super) struct Styles {
+pub(super) struct Styles<'a> {
+    metrics: &'a dyn Metrics,
     /// By number, from 0, which is none.
     names: Vec<Option<Named>>,
     /// What the character styles say, with what they are based on.
@@ -304,10 +318,16 @@ pub(super) struct Styles {
     sheet: StyleSheet,
     /// Text of which no style says anything.
     default: CharFormat,
+    /// The rulers of the paragraph styles as other programs see them.
+    rulers: Vec<Option<Ruler>>,
+    /// The tab stops that a style has in truth, where these programs see others: what differs from the style that it
+    /// is based on. Behind a line stands what the file shows, as Word keeps these words also when somebody changes the
+    /// style there.
+    tabs: Vec<Option<String>>,
 }
 
-impl Styles {
-    pub(super) fn new(doc: &Document) -> Styles {
+impl<'a> Styles<'a> {
+    pub(super) fn new(doc: &Document, metrics: &'a dyn Metrics, origin: Edges) -> Styles<'a> {
         let sheet = &doc.styles;
         let mut names: Vec<Option<Named>> = vec![None; usize::from(u8::MAX) + 1];
         // Names are the same whatever their capitals.
@@ -362,9 +382,88 @@ impl Styles {
             ..CharFormat::default()
         });
         let default = default.unwrap_or_default();
-        let mut styles = Styles { names, says: Vec::new(), sheet: sheet.clone(), default };
+        let (rulers, tabs) = (Vec::new(), Vec::new());
+        let mut styles =
+            Styles { metrics, names, says: Vec::new(), sheet: sheet.clone(), default, rulers, tabs };
         styles.says = (0..=u8::MAX).map(|n| styles.says(n).map(|(own, base)| own.on(&base))).collect();
+        styles.rule(doc, origin);
         styles
+    }
+
+    /// Decides what the file shows of the styles' tab stops. Word in a browser gives no tab of a paragraph any width
+    /// if that takes one of its style's stops away. So a style has only those that all of its paragraphs have too, and
+    /// these say themselves which others they have.
+    fn rule(&mut self, doc: &Document, origin: Edges) {
+        let count = usize::from(u8::MAX) + 1;
+        let mut common: Vec<Option<Vec<(i32, TabKind)>>> = vec![None; count];
+        let notes = doc.footnotes.iter().map(|story| (story, style::FOOTNOTE));
+        let headers = doc.headers.iter().map(|story| (story, style::HEADER));
+        let footers = doc.footers.iter().map(|story| (story, style::FOOTER));
+        for (story, own) in [(&doc.body, style::BODY)].into_iter().chain(notes).chain(headers).chain(footers)
+        {
+            self.common_tabs(story, own, origin, &mut common);
+        }
+
+        let mut own: Vec<Option<Ruler>> = vec![None; count];
+        for n in self.sheet.numbers() {
+            let origin = if n == style::TABLE { IN_CELL } else { origin };
+            let para = self.sheet.get(n).and_then(|s| s.para.as_ref());
+            own[usize::from(n)] = para.map(|para| Ruler::new(para, origin));
+        }
+        let (mut used, mut shown) = (vec![false; count], vec![true; count]);
+        for n in self.sheet.numbers() {
+            let Some(common) = &common[usize::from(n)] else { continue };
+            for n in self.chain(n).into_iter().map(usize::from) {
+                used[n] = true;
+                shown[n] &= own[n].as_ref().is_none_or(|r| r.tabs.iter().all(|tab| common.contains(tab)));
+            }
+        }
+        (self.rulers, self.tabs) = (vec![None; count], vec![None; count]);
+        for n in self.sheet.numbers() {
+            // As others see it, from the first style that it is based on.
+            let mut seen: Vec<(i32, TabKind)> = Vec::new();
+            let mut under = seen.clone();
+            for at in self.chain(n).into_iter().rev().map(usize::from) {
+                under.clone_from(&seen);
+                let Some(own) = &own[at] else { continue };
+                if !used[at] {
+                    seen.clone_from(&own.tabs);
+                } else if shown[at] {
+                    seen.extend(own.tabs.iter().filter(|tab| !under.contains(tab)));
+                    seen.sort_unstable_by_key(|(at, _)| *at);
+                }
+            }
+            let Some(ruler) = own[usize::from(n)].clone() else { continue };
+            let base = self.base(n).and_then(|base| own[usize::from(base)].as_ref());
+            let truly = tab_words(&ruler.tabs, base.map_or(&[], |base| &base.tabs));
+            let shown = tab_words(&seen, &under);
+            self.tabs[usize::from(n)] = (truly != shown).then(|| format!("{truly}|{shown}"));
+            self.rulers[usize::from(n)] = Some(Ruler { tabs: seen, ..ruler });
+        }
+    }
+
+    /// Which tab stops all paragraphs of each style have.
+    fn common_tabs(&self, story: &Story, own: u8, origin: Edges, common: &mut [Option<Vec<(i32, TabKind)>>]) {
+        for p in &story.paragraphs {
+            for cell in p.table_before.iter().flat_map(|table| &table.cells) {
+                self.common_tabs(&cell.story, style::TABLE, IN_CELL, common);
+            }
+            let n = self.number(if p.format.style == 0 { own } else { p.format.style }, own);
+            let tabs = Ruler::new(&p.format, origin).tabs;
+            match &mut common[usize::from(n)] {
+                Some(common) => common.retain(|tab| tabs.contains(tab)),
+                none => *none = Some(tabs),
+            }
+        }
+    }
+
+    /// A style and those that it is based on, one after the other.
+    fn chain(&self, n: u8) -> Vec<u8> {
+        let mut chain = vec![n];
+        while let Some(base) = self.base(chain[chain.len() - 1]).filter(|b| !chain.contains(b)) {
+            chain.push(base);
+        }
+        chain
     }
 
     /// The style that one is based on, if there is one of its kind.
@@ -380,16 +479,39 @@ impl Styles {
     /// What a character style says itself, and what those say that it is based on.
     fn says(&self, n: u8) -> Option<(Says, Says)> {
         self.sheet.get(n).filter(|s| s.kind == StyleKind::Character)?;
-        let mut chain = vec![n];
-        while let Some(base) = self.base(chain[chain.len() - 1]).filter(|b| !chain.contains(b)) {
-            chain.push(base);
-        }
         let mut both = (Says::default(), Says::default());
-        for &n in chain.iter().rev() {
+        for n in self.chain(n).into_iter().rev() {
             let base = both.0.on(&both.1);
             both = (Says::of_style(self.sheet.get(n)?, &base), base);
         }
         Some(both)
+    }
+
+    /// How a style raises its text. Those of the notes' numbers do it by Word's own word for it if they can: Word in a
+    /// browser knows no other.
+    fn raised(&self, n: u8) -> Raised {
+        let (Some(s), Some(says)) =
+            (self.sheet.get(n).filter(|_| is_character(n)), &self.says[usize::from(n)])
+        else {
+            return Raised::ByPoints;
+        };
+        let (shift, usual) = (s.chars.vertical.shift(), number(n));
+        match says.vertical {
+            Some(_)
+                if *says
+                    == (Says {
+                        size: Some(usual.size),
+                        vertical: Some(usual.vertical),
+                        ..Says::default()
+                    }) =>
+            {
+                Raised::AsNumber
+            }
+            Some(_) if shift > 0 && shift.unsigned_abs() == raise_of(&s.chars, self.metrics) => {
+                Raised::ByName
+            }
+            _ => Raised::ByPoints,
+        }
     }
 
     /// The number of the style that a paragraph has in the file: `own`, that of its story, if the document has
@@ -403,11 +525,10 @@ impl Styles {
         self.names[usize::from(n)].as_ref().map_or("Normal", |named| &named.id)
     }
 
-    /// The ruler of a paragraph style, whose measures are from the page's margin `origin`, or in a cell from its
-    /// edge.
-    pub(super) fn ruler(&self, n: u8, origin: Twips) -> Option<Ruler> {
-        let origin = if n == style::TABLE { Twips(0) } else { origin };
-        self.sheet.get(n)?.para.as_ref().map(|p| Ruler::new(p, origin))
+    /// The ruler of a paragraph style as other programs see it, whose measures are from the page's margins, or in a
+    /// cell from its edges.
+    pub(super) fn ruler(&self, n: u8) -> Option<&Ruler> {
+        self.rulers[usize::from(n)].as_ref()
     }
 
     /// What a `w:rPr` says of text in a paragraph of style `n`: its character style, and what differs from what
@@ -424,21 +545,56 @@ impl Styles {
             _ => Says::all(under),
         };
         let mut says = Says::all(f).beside(&known);
-        match height {
-            Height::Differs => {}
+        let raised = if f.style == 0 { Raised::ByPoints } else { self.raised(f.style) };
+        let shift = f.vertical.shift();
+        let by_name = if shift > 0 { "superscript" } else { "subscript" };
+        let word = match (raised, height) {
+            (Raised::AsNumber, _) if says.vertical.is_none() => None,
+            (Raised::ByName, Height::Differs)
+                if shift > 0 && shift.unsigned_abs() == raise_of(f, self.metrics) =>
+            {
+                says.vertical = None;
+                None
+            }
+            (Raised::ByName, Height::ByName) => {
+                says.vertical = None;
+                (shift < 0).then_some(by_name)
+            }
             // Not raised twice where its style raises it too.
-            Height::ByName => {
+            (_, Height::ByName) => {
                 let level = Some(VerticalPosition::Normal);
                 says.vertical = if known.vertical == level { None } else { level };
+                Some(by_name)
             }
-        }
-        says.write(&mut out, (height == Height::ByName).then_some(f.vertical.shift() > 0));
+            (Raised::ByPoints, Height::Differs) => None,
+            (_, Height::Differs) => {
+                says.vertical = Some(f.vertical);
+                Some("baseline")
+            }
+        };
+        says.write(&mut out, word);
         out
     }
 
+    /// The same of the sign of a note that WriteNow made, by the number of the style that has its looks: it is raised
+    /// by Word's own word for it, which is the only one that Word in a browser knows.
+    pub(super) fn of_sign(&self, f: &CharFormat, n: u8, sign: u8) -> Option<String> {
+        let usual = number(sign);
+        if f.style != 0 || (f.size, f.vertical) != (usual.size, usual.vertical) {
+            return None;
+        }
+        let known = Says::all(self.sheet.get(n).map_or(&self.default, |s| &s.chars));
+        let mut says = Says::all(f).beside(&known);
+        (says.size, says.vertical) = (None, Some(VerticalPosition::Normal));
+        let mut out = String::new();
+        says.write(&mut out, Some("superscript"));
+        Some(out)
+    }
+
     /// The part with the styles.
-    pub(super) fn part(&self, doc: &Document, origin: Twips, language: Option<&str>) -> String {
-        let mut out = format!("{HEAD}<w:styles {SPACES}><w:docDefaults><w:rPrDefault><w:rPr>");
+    pub(super) fn part(&self, doc: &Document, language: Option<&str>) -> String {
+        let own = if self.tabs.iter().any(Option::is_some) { own_words() } else { String::new() };
+        let mut out = format!("{HEAD}<w:styles {SPACES}{own}><w:docDefaults><w:rPrDefault><w:rPr>");
         fonts_and_sizes(&mut out, Some(&self.default.font), Some(self.default.size));
         if let Some(language) = language.filter(|l| is_language(l)) {
             write!(out, "<w:lang w:val=\"{language}\"/>").unwrap();
@@ -450,13 +606,13 @@ impl Styles {
         );
         for n in doc.styles.numbers() {
             let style = doc.styles.get(n).expect("one of the numbers");
-            self.style(&mut out, n, style, origin);
+            self.style(&mut out, n, style);
         }
         out.push_str("</w:styles>");
         out
     }
 
-    fn style(&self, out: &mut String, n: u8, s: &Style, origin: Twips) {
+    fn style(&self, out: &mut String, n: u8, s: &Style) {
         let Some(named) = &self.names[usize::from(n)] else { return };
         let character = s.kind == StyleKind::Character;
         let (kind, default) = match (character, n) {
@@ -465,7 +621,9 @@ impl Styles {
             _ => ("paragraph", ""),
         };
         let custom = if named.custom { " w:customStyle=\"1\"" } else { "" };
-        write!(out, "<w:style w:type=\"{kind}\"{default}{custom} w:styleId=\"{}\">", named.id).unwrap();
+        let tabs = self.tabs[usize::from(n)].as_ref().filter(|_| !character);
+        let tabs = tabs.map(|tabs| format!(" o:tabs=\"{tabs}\"")).unwrap_or_default();
+        write!(out, "<w:style w:type=\"{kind}\"{default}{custom} w:styleId=\"{}\"{tabs}>", named.id).unwrap();
         out.push_str("<w:name w:val=\"");
         escape(&named.name, out);
         out.push_str("\"/>");
@@ -484,10 +642,8 @@ impl Styles {
         }
         out.push_str("<w:qFormat/>");
         let mut says = String::new();
-        if let Some(para) = s.para.as_ref().filter(|_| !character) {
-            let own_origin = if n == style::TABLE { Twips(0) } else { origin };
-            let under = base.and_then(|base| self.ruler(base, origin));
-            paragraph_format(&mut says, para, own_origin, &[], under.as_ref());
+        if let Some(ruler) = self.ruler(n).filter(|_| !character) {
+            paragraph_format(&mut says, ruler, &[], base.and_then(|base| self.ruler(base)));
             if let Some(level) = named.outline {
                 write!(says, "<w:outlineLvl w:val=\"{level}\"/>").unwrap();
             }
@@ -507,8 +663,14 @@ impl Styles {
             own.font.get_or_insert_with(|| s.chars.font.clone());
             own.size.get_or_insert(s.chars.size);
         }
+        let raised = self.raised(n);
+        match raised {
+            Raised::ByPoints => {}
+            Raised::AsNumber => (own.vertical, own.size) = (Some(VerticalPosition::Normal), None),
+            Raised::ByName => own.vertical = None,
+        }
         let mut says = String::new();
-        own.write(&mut says, None);
+        own.write(&mut says, (raised != Raised::ByPoints).then_some("superscript"));
         if !says.is_empty() {
             write!(out, "<w:rPr>{says}</w:rPr>").unwrap();
         }
@@ -516,8 +678,24 @@ impl Styles {
     }
 }
 
+/// What a style says of its tab stops beside those of the one under it, in words of WriteThen's own.
+fn tab_words(own: &[(i32, TabKind)], under: &[(i32, TabKind)]) -> String {
+    let gone = under.iter().filter(|(at, _)| !own.iter().any(|(a, _)| a == at));
+    let gone = gone.map(|(at, _)| (at, "clear"));
+    let new = own.iter().filter(|tab| !under.contains(tab)).map(|(at, kind)| (at, tab_word(*kind)));
+    let mut tabs: Vec<_> = gone.chain(new).collect();
+    tabs.sort_unstable();
+    tabs.iter().map(|(at, word)| format!("{word} {at}")).collect::<Vec<_>>().join(" ")
+}
+
 fn is_character(n: u8) -> bool {
     matches!(n, style::FOOTNOTE_NUMBER | style::FOOTNOTE_REFERENCE)
+}
+
+/// What the number of a note looks like in a new document, by the number of its style.
+pub(crate) fn number(n: u8) -> CharFormat {
+    let size = if n == style::FOOTNOTE_NUMBER { 9 } else { 10 };
+    CharFormat { size, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() }
 }
 
 /// Whether it looks like the name of a language, "nl" or "en-US".

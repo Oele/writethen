@@ -313,6 +313,8 @@ pub(crate) struct Section {
     pub(crate) left: i32,
     pub(crate) right: i32,
     pub(crate) gutter: i32,
+    /// What of the right margin is the binding margin there, in a file of WriteThen that says it.
+    pub(crate) outer: Option<i32>,
     pub(crate) top: Option<i32>,
     pub(crate) bottom: Option<i32>,
     /// From the paper's edge to the header and the footer.
@@ -332,6 +334,7 @@ impl Default for Section {
             left: 1800,
             right: 1800,
             gutter: 0,
+            outer: None,
             top: None,
             bottom: None,
             header: 720,
@@ -1044,9 +1047,10 @@ impl<'a> Reader<'a> {
             Some(_) if !self.ours => {}
             Some(Alignment::Right) => ruler.right_margin = within(column.0 - at - wide.0),
             Some(_) => {
-                // Half a point of the room beside it was left out.
-                let shift = -(column.0 - wide.0 - 2 * at).div_euclid(20) * 20;
-                ruler.left_margin = within(text.max(text + shift));
+                // It stands whole points from its margin.
+                let shift = 2 * at + wide.0 - column.0;
+                let left = text.max(text + shift);
+                ruler.left_margin = within(left + (at - left).rem_euclid(20));
                 ruler.right_margin = within(ruler.left_margin.0 - shift);
             }
             None if self.ours => ruler.left_margin = within(at),
@@ -1276,9 +1280,15 @@ impl<'a> Reader<'a> {
             let gap = page.gap / 2;
             return (gap.min(page.left), gap.min(page.right));
         }
-        // What is more is the binding margin at the right.
-        let right = if self.ours { self.section.right.min(1440) } else { self.section.right };
-        (self.section.left, right)
+        (self.section.left, self.section.right - self.outer(&self.section))
+    }
+
+    /// The binding margin at the right: what is more there than an inch, if WriteThen's own file does not say.
+    fn outer(&self, page: &Section) -> i32 {
+        if !self.ours {
+            return 0;
+        }
+        page.outer.unwrap_or(page.right - 1440).clamp(0, page.right.max(0))
     }
 
     /// Where a paragraph's margins start in a cell or on the page, and how wide that is.
@@ -1386,7 +1396,7 @@ impl<'a> Reader<'a> {
         }
         let most = paper.width.0 * 2 / 5;
         let room = |margin: i32| Twips(margin.clamp(0, most) / 20 * 20);
-        paper.binding = [room(page.gutter), room(if self.ours { page.right - 1440 } else { 0 })];
+        paper.binding = [room(page.gutter), room(self.outer(&page))];
         paper.alternate = self.mirrored;
         if page.columns > 1 {
             // The margins of a page with columns are its binding margins but for half the room between

@@ -4,8 +4,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::tables::TableStyles;
 use super::{Names, Words, lists::Lists, on, para_words};
-use crate::docx::OWN_STYLES;
 use crate::docx::xml::{Event, Node, Ns, Xml};
+use crate::docx::{OWN_STYLES, number};
+use crate::format::CharFormat;
 use crate::rtf_read::sheet::Entry;
 use crate::rtf_read::{Chars, Para, apply, plain};
 use crate::style;
@@ -39,7 +40,50 @@ pub(super) struct Styles {
     /// What the file says of all text.
     defaults: Words,
     pub(super) tables: TableStyles,
+    /// WriteThen wrote it, though Word may have saved it since: the numbers of its notes are as WriteNow has them.
+    pub(super) once_ours: bool,
+    /// What the file shows other programs of the tab stops of a style, where WriteThen's own file has them in words of
+    /// its own too: paragraphs are written beside those.
+    shown_tabs: Option<HashMap<i32, Words>>,
     known: HashMap<i32, (Chars, Para)>,
+}
+
+/// The style that only a file of WriteThen has.
+const OF_NUMBERS: &str = "Footnote Number Style";
+
+/// The number of a note as WriteNow has it, by the number of its style.
+pub(super) fn number_words(style: u8) -> Words {
+    let CharFormat { size, vertical, .. } = number(style);
+    vec![("fs", Some(2 * i32::from(size))), ("up", Some(2 * i32::from(vertical.shift())))]
+}
+
+fn is_tab((word, _): &(&str, Option<i32>)) -> bool {
+    word.starts_with("tx") || word.starts_with("tq")
+}
+
+/// The tab stops of a style, and those that WriteThen showed other programs, where these are not the same.
+fn own_tabs_of(style: &Node) -> Option<[Words; 2]> {
+    let (own, shown) = style.get_in(Ns::Own, "tabs")?.split_once('|').unwrap_or_default();
+    Some([own, shown].map(own_tabs))
+}
+
+/// Tab stops in the words of `docx/styles.rs`: "clear 720 right 5000".
+fn own_tabs(says: &str) -> Words {
+    let mut words = Words::new();
+    let mut says = says.split(' ');
+    while let (Some(kind), Some(at)) = (says.next(), says.next().and_then(|at| at.parse().ok())) {
+        words.push(("txclear", Some(at)));
+        let kind = match kind {
+            "clear" => continue,
+            "center" => Some("tqc"),
+            "right" => Some("tqr"),
+            "decimal" => Some("tqdec"),
+            _ => None,
+        };
+        words.extend(kind.map(|kind| (kind, None)));
+        words.push(("tx", Some(at)));
+    }
+    words
 }
 
 /// A style as the file has it.
@@ -53,6 +97,16 @@ struct Raw<'a> {
 }
 
 impl Styles {
+    /// Whether text that says this and no more is the number of a note as WriteNow has it. Word leaves out that it
+    /// stands on the line beside.
+    pub(super) fn is_number(&self, says: &[(&str, Option<i32>)], ours: bool) -> bool {
+        match says {
+            [("up", Some(0)), ("super", None)] => self.once_ours,
+            [("super", None)] => self.once_ours && !ours,
+            _ => false,
+        }
+    }
+
     pub(super) fn read(text: &str, used: &HashSet<String>, lists: &Lists, names: &mut Names) -> Styles {
         let mut styles = Styles::default();
         let mut raw: Vec<Raw> = Vec::new();
@@ -121,11 +175,21 @@ impl Styles {
         if let Some(id) = &normal {
             styles.normal = styles.paragraph.get(id).copied().unwrap_or(0);
         }
+        // Word keeps WriteThen's own words. If somebody has changed the tab stops of a style there, Word's count.
+        let mut own =
+            raw.iter().filter_map(|s| Some((s.node.child("pPr"), own_tabs_of(&s.node)?))).peekable();
+        let has_own = own.peek().is_some();
+        let as_written = own.all(|(para, [_, shown])| {
+            let mut now = para.map(para_words).unwrap_or_default();
+            now.retain(is_tab);
+            now == shown
+        });
+        styles.shown_tabs = (has_own && as_written).then(HashMap::new);
+        styles.once_ours = names.r.ours || raw.iter().any(|s| s.character && s.name == OF_NUMBERS);
         for s in raw.iter().filter(|s| wanted.contains(&(s.character, s.id.as_str()))) {
             let n = styles.number(&s.id, s.character).expect("just numbered");
-            let own =
-                OWN_STYLES.iter().find(|own| names.r.ours && own.id == s.id).map(|own| own.name.to_owned());
-            let name = own.unwrap_or_else(|| shown_name(s, normal.as_deref()));
+            let own = OWN_STYLES.iter().find(|own| names.r.ours && own.id == s.id);
+            let name = own.map_or_else(|| shown_name(s, normal.as_deref()), |own| own.name.to_owned());
             let mut entry = Entry::new(name);
             entry.word(if s.character { "cs" } else { "s" }, Some(n));
             let base = s.based_on.as_ref().and_then(|id| styles.number(id, s.character)).filter(|&b| b != n);
@@ -135,7 +199,11 @@ impl Styles {
             if let Some(next) = s.next.as_ref().and_then(|id| styles.number(id, false)) {
                 entry.word("snext", Some(next));
             }
-            let looks = s.node.child("rPr").map(|n| names.run_words(n)).unwrap_or_default();
+            let mut looks = s.node.child("rPr").map(|n| names.run_words(n)).unwrap_or_default();
+            let number = OWN_STYLES.iter().find(|own| own.word_name == s.name).filter(|_| s.character);
+            if let Some(number) = number.filter(|_| styles.is_number(&looks, names.r.ours)) {
+                looks = number_words(number.number);
+            }
             if s.character {
                 // Word leaves the paragraph's looks on beside its own. One that says of each whether it is on
                 // is what WriteThen makes of an opaque one.
@@ -158,7 +226,14 @@ impl Styles {
                 words.iter().for_each(|&(word, n)| entry.word(word, n));
                 styles.items.insert(n, Item { list: item.list, level });
             }
-            let words = para.map(para_words).unwrap_or_default();
+            let mut words = para.map(para_words).unwrap_or_default();
+            if let Some(shown) = &mut styles.shown_tabs {
+                shown.insert(n, words.iter().copied().filter(is_tab).collect());
+                if let Some([own, _]) = own_tabs_of(&s.node) {
+                    words.retain(|word| !is_tab(word));
+                    words.extend(own);
+                }
+            }
             words.iter().for_each(|&(word, n)| entry.word(word, n));
             looks.iter().for_each(|&(word, n)| entry.word(word, n));
             names.r.entries.push(entry);
@@ -183,7 +258,14 @@ impl Styles {
         let n = id.and_then(|id| self.number(id, false)).unwrap_or(self.normal);
         let (chars, para) = self.known.entry(n).or_insert_with(|| {
             let under = (plain(names.r.default_font), Para::default());
-            let (chars, para) = names.r.styled(Some(n), false, under);
+            let (chars, mut para) = names.r.styled(Some(n), false, under);
+            if let Some(shown) = &self.shown_tabs {
+                let mut seen = Para::default();
+                for words in names.r.bases_of(n).iter().rev().filter_map(|n| shown.get(n)) {
+                    words.iter().for_each(|&(word, n)| _ = apply(word, n, &mut plain(0), &mut seen));
+                }
+                para.tabs = seen.tabs;
+            }
             (chars, Para { style: Some(n), ..para })
         });
         (n, *chars, para.clone())

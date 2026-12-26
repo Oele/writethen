@@ -205,7 +205,7 @@ fn what_no_table_has_a_place_for() {
     let parts = [("word/_rels/document.xml.rels", relations), ("word/a.xml", header.as_str())];
     let sect = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"a\"/></w:sectPr>";
     let doc = opened(&(p("x") + sect), &parts).document;
-    let again = super::read(&crate::docx::to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let again = super::read(&crate::docx::to_docx(&doc, &Even), &[], &Even).unwrap().document;
     for doc in [doc, again] {
         let tables = doc.headers.iter().flat_map(|s| &s.paragraphs).filter_map(|p| p.table_before.as_ref());
         assert_eq!(tables.map(|t| lines(&t.cells[0].story)).collect::<Vec<_>>(), ["a"]);

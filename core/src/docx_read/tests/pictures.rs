@@ -133,7 +133,7 @@ fn photographs() {
     let graphic = Arc::clone(doc.pictures()[0]);
     assert_eq!(graphic.frame(), [-20.0, 0.0, 0.0, 40.0]);
     assert!(crate::pict::draw(graphic.pict()).is_some());
-    let written = to_docx(&doc, &Even, None);
+    let written = to_docx(&doc, &Even);
     let zip = crate::docx::zip::Zip::open(&written).unwrap();
     assert!(zip.part("word/media/image1.jpeg").unwrap().bytes == jpeg);
     let back = read(&written, &[], &Even).unwrap().document;

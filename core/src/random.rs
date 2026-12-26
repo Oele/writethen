@@ -454,7 +454,7 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             format!("type {text:?} over {part:?}")
         }
         69 => {
-            let file = docx::to_docx(&s.document(), s.metrics(), None);
+            let file = docx::to_docx(&s.document(), s.metrics());
             // Word's format does not have Fractional Widths.
             let mut read = docx_read::read(&file, &[], &s.metrics().metrics).expect("our own .docx").document;
             if n.next(2) == 0 {

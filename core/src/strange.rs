@@ -238,7 +238,7 @@ fn files(doc: &Document, metrics: &ScreenMetrics) -> Files {
     let old = wn2::write(doc).map(|file| ("WriteNow 2", file));
     let macwrite = macwrite::write(doc, metrics).ok().map(|copy| ("MacWrite", copy.bytes));
     let rtf = rtf::to_rtf(doc, metrics).into_bytes();
-    let docx = docx::to_docx(doc, metrics, None);
+    let docx = docx::to_docx(doc, metrics);
     let new = [("WriteNow 4", wn_write::write(doc, metrics)), ("RTF", rtf), ("Word", docx)];
     new.into_iter().chain(old).chain(macwrite).collect()
 }

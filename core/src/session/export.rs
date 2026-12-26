@@ -46,7 +46,7 @@ impl<M: Metrics> Session<M> {
 
     /// The same as Word's .docx.
     pub fn export_docx(&self, png: rtf::Pngs) -> docx::Written {
-        docx::to_docx_with(&self.document(), &self.metrics, None, png)
+        docx::to_docx_with(&self.document(), &self.metrics, png)
     }
 }
 

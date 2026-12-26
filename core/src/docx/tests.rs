@@ -9,9 +9,28 @@ use crate::words::Language;
 
 /// A part of the file that a document becomes.
 fn part(doc: &Document, name: &str) -> String {
-    let file = to_docx(doc, &Even, Some("nl-NL"));
+    let file = to_docx(doc, &Even);
     let part = zip::Zip::open(&file).unwrap().part(name).unwrap();
     String::from_utf8(part.bytes).unwrap()
+}
+
+/// A document that Word has saved since, after `change` was at its styles.
+fn saved_by_word(doc: &Document, change: impl Fn(&str) -> String) -> Document {
+    let file = to_docx(doc, &Even);
+    let zip = zip::Zip::open(&file).unwrap();
+    let mut again = ZipWriter::default();
+    for name in zip.names() {
+        let part = zip.part(name).unwrap().bytes;
+        let text = std::str::from_utf8(&part);
+        match name {
+            "docprops/app.xml" => {
+                again.add(name, text.unwrap().replace(PROGRAM, "Microsoft Word for the web").as_bytes());
+            }
+            "word/styles.xml" => again.add(name, change(text.unwrap()).as_bytes()),
+            _ => again.add(name, &part),
+        }
+    }
+    read(&again.finish(), &[], &Even).unwrap().document
 }
 
 /// The runs of the first paragraph of a document with this text, once `change` has been at its letters from
@@ -93,7 +112,7 @@ fn raised_ends() {
     };
     assert_eq!(mark(&doc), "<w:sz w:val=\"18\"/><w:szCs w:val=\"18\"/><w:vertAlign w:val=\"superscript\"/>");
     assert!(!part(&doc, "word/document.xml").contains("<w:position w:val=\"0\"/>"));
-    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     let [back, own] = [&back, &doc].map(|doc| &doc.body.paragraphs[0]);
     assert_eq!((back.runs(), back.format_after(2)), (own.runs(), own.format_after(2)));
     // If it is raised otherwise than the text, it is not raised.
@@ -172,10 +191,9 @@ fn headings() {
         assert!(style.starts_with(name), "{id}: {}", &style[..100]);
     }
     assert_eq!(styles.matches("<w:outlineLvl w:val=\"0\"/>").count(), 2);
-    assert!(styles.contains("<w:lang w:val=\"nl-NL\"/>"));
     // Beside the document's defaults, for Quick Look.
     assert!(between(&styles, "w:styleId=\"Normal\"", "</w:style>").contains("<w:rFonts w:ascii=\"Geneva\""));
-    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     let names: Vec<_> = back.styles.numbers().map(|n| back.styles.get(n).unwrap().name.clone()).collect();
     assert_eq!(names[7..], ["Kop 1", "Heading 1 2", "Verse long", "title"]);
 }
@@ -184,7 +202,7 @@ fn headings() {
 #[test]
 fn the_same_twice() {
     let doc = Document::from_text("Alpha\nbravo", false);
-    assert_eq!(to_docx(&doc, &Even, None), to_docx(&doc, &Even, None));
+    assert_eq!(to_docx(&doc, &Even), to_docx(&doc, &Even));
 }
 
 fn between<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
@@ -235,7 +253,7 @@ fn a_title_page() {
     let doc = with_header(150, at, "top");
     let body = part(&doc, "word/document.xml");
     assert_eq!((body.matches("<w:sectPr>").count(), body.matches("<w:titlePg/>").count()), (1, 1));
-    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     assert_eq!((back.body.markers(), back.headers.len()), (vec![special::HEADER], 2));
     assert_eq!(back.body.paragraphs[at.paragraph].markers(), [special::HEADER]);
     // The first page's own is one too, also where only the footer changes.
@@ -248,7 +266,7 @@ fn a_title_page() {
     let refers = between(&body, "<w:sectPr>", "<w:pgSz");
     assert_eq!(refers.matches("w:type=\"first\"").count(), 1, "{refers}");
     assert_eq!(refers.matches("w:type=\"default\"").count(), 2, "{refers}");
-    let back = read(&to_docx(&doc, &Even, None), &[], &Even).unwrap().document;
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     assert_eq!(back.body.paragraphs[0].markers(), [special::HEADER]);
     assert_eq!(back.body.paragraphs[at.paragraph].markers(), [special::FOOTER]);
     // From the page on that the marker is on, so also one a line further down.
@@ -308,7 +326,7 @@ fn pictures() {
         doc.body.paragraphs[0].insert_graphic(0, graphic.clone().into(), &format);
     }
     let png: std::sync::Arc<[u8]> = b"\x89PNG and so on"[..].into();
-    let written = to_docx_with(&doc, &Even, None, &|_| Some(png.clone()));
+    let written = to_docx_with(&doc, &Even, &|_| Some(png.clone()));
     assert_eq!(written.said(Language::ENGLISH), None);
     let file = written.bytes;
     let zip = zip::Zip::open(&file).unwrap();
@@ -338,7 +356,7 @@ fn pictures() {
 fn told_of_a_copy() {
     let mut doc = Document::from_text("ab", false);
     let said = |doc: &Document| {
-        let written = to_docx_with(doc, &Even, None, &|_| None);
+        let written = to_docx_with(doc, &Even, &|_| None);
         [Language::ENGLISH, Language::find("nl", false)].map(|l| written.said(l).unwrap_or_default())
     };
     assert_eq!(said(&doc), ["", ""]);
@@ -358,4 +376,200 @@ fn told_of_a_copy() {
         "still shows them. Word has no pages larger than 22 inches (56 cm), so those of the copy are smaller."
     ));
     assert!(dutch.contains("56 cm") && !dutch.contains("pages"), "{dutch}");
+}
+
+/// The style shows other programs the tab stops that all its paragraphs have, and a paragraph never takes one away:
+/// Word in a browser then gives its tabs no width. WriteThen finds the styles and the paragraphs as they were.
+#[test]
+fn tab_stops() {
+    let mut doc = Document::from_text("alpha\nbravo\tcharlie\ndelta", false);
+    doc.styles.add(Style::paragraph("Quotation", &CharFormat::default(), &ParaFormat::default()));
+    let (n, quotation) = (doc.styles.numbers().last().unwrap(), "w:styleId=\"Quotation\"");
+    doc.styles.get_mut(n).unwrap().based_on = style::BODY;
+    let whole = |doc: &Document| {
+        let back = read(&to_docx(doc, &Even), &[], &Even).unwrap().document;
+        for (back, own) in back.body.paragraphs.iter().zip(&doc.body.paragraphs) {
+            assert_eq!(back.format.tabs, own.format.tabs, "{}", own.text());
+        }
+        for n in doc.styles.numbers() {
+            let tabs = |doc: &Document| doc.styles.get(n).unwrap().para.as_ref().map(|p| p.tabs.clone());
+            assert_eq!(tabs(&back), tabs(doc), "style {n}");
+        }
+        part(doc, "word/styles.xml")
+    };
+    let of = |styles: &str, id: &str| between(styles, id, "</w:style>").to_owned();
+    let usual = "<w:tabs><w:tab w:val=\"left\" w:pos=\"720\"/><w:tab w:val=\"left\" w:pos=\"1440\"/>\
+                 <w:tab w:val=\"left\" w:pos=\"7200\"/></w:tabs>";
+    let normal = "w:styleId=\"Normal\"";
+    let styles = whole(&doc);
+    assert!(of(&styles, normal).contains(usual) && !styles.contains("o:tabs"));
+    assert!(!part(&doc, "word/document.xml").contains("w:tab "));
+
+    // One paragraph has others: all say theirs, and the style only to WriteThen.
+    let tab = |inches, kind| crate::format::Tab { position: Twips::inches(inches), kind };
+    doc.body.paragraphs[1].format.tabs = vec![tab(3, TabKind::Decimal), tab(5, TabKind::Right)];
+    let styles = whole(&doc);
+    assert!(!of(&styles, normal).contains("<w:tabs>"));
+    assert!(of(&styles, normal).starts_with(" o:tabs=\"left 720 left 1440 left 7200|\">"));
+    assert!(styles.contains(" mc:Ignorable=\"o\""));
+    let body = part(&doc, "word/document.xml");
+    let own =
+        "<w:tabs><w:tab w:val=\"decimal\" w:pos=\"2880\"/><w:tab w:val=\"right\" w:pos=\"5760\"/></w:tabs>";
+    assert_eq!((body.matches(usual).count(), body.matches(own).count()), (2, 1), "{body}");
+    assert!(!body.contains("clear"));
+
+    // Word saves it, with these words of ours, and the styles are the same. But if somebody has changed one there,
+    // Word's own words count.
+    let tabs = |from: &str, to: &str| {
+        let doc = saved_by_word(&doc, |styles| styles.replacen(from, to, 1));
+        let of_text = doc.body.paragraphs[1].format.tabs.len();
+        (of_text, doc.styles.get(style::BODY).unwrap().para.clone().unwrap().tabs)
+    };
+    assert_eq!(tabs("", ""), (2, doc.styles.get(style::BODY).unwrap().para.as_ref().unwrap().tabs.clone()));
+    let changed = "<w:pPr><w:tabs><w:tab w:val=\"right\" w:pos=\"900\"/></w:tabs>";
+    let right = crate::format::Tab { position: Twips(2340), kind: TabKind::Right };
+    assert_eq!(tabs("<w:pPr><w:spacing", &format!("{changed}<w:spacing")), (3, vec![right]));
+
+    // With a style of its own only that one is as it is there.
+    doc.body.paragraphs[1].format.style = n;
+    doc.styles.get_mut(n).unwrap().para.as_mut().unwrap().tabs = doc.body.paragraphs[1].format.tabs.clone();
+    let styles = whole(&doc);
+    assert!(of(&styles, quotation).contains(own), "{styles}");
+    assert!(!of(&styles, normal).contains("<w:tabs>") && !styles.contains("w:val=\"clear\""));
+    let body = part(&doc, "word/document.xml");
+    assert_eq!((body.matches(usual).count(), body.matches(own).count()), (2, 0));
+
+    // A table's text has none of them.
+    doc.body.paragraphs[1].format = doc.body.paragraphs[0].format.clone();
+    let of_table = doc.styles.get(style::TABLE).unwrap().clone();
+    let empty = Paragraph::new("", of_table.chars, of_table.para.unwrap());
+    let table = crate::table::new_table(1, 1, crate::table::Format(1), 440, &empty, &Even);
+    doc.body.paragraphs[1].table_before = Some(Box::new(table));
+    let styles = whole(&doc);
+    assert!(!of(&styles, normal).contains("<w:tabs>"));
+    assert!(!part(&doc, "word/document.xml").contains("clear"));
+}
+
+/// The page's margins are those of most of the text, whose paragraphs then need no indents. Whatever they are, they
+/// come back, with the binding margins.
+#[test]
+fn margins_of_the_page() {
+    let mut doc = Document::from_text("alpha\nbravo\ncharlie", false);
+    let measures = [[1415, 1415, 1700], [1415, 1415, 1700], [1775, 1415, 900]];
+    for (p, [left, first, right]) in doc.body.paragraphs.iter_mut().zip(measures) {
+        p.format.left_margin = Twips(left);
+        p.format.first_line = Twips(first);
+        p.format.right_margin = Twips(right);
+    }
+    let whole = |doc: &Document| {
+        let back = read(&to_docx(doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!((back.paper.binding, back.paper.width), (doc.paper.binding, doc.paper.width));
+        for (back, own) in back.body.paragraphs.iter().zip(&doc.body.paragraphs) {
+            let of = |p: &Paragraph| [p.format.left_margin, p.format.first_line, p.format.right_margin];
+            assert_eq!(of(back), of(own));
+        }
+        part(doc, "word/document.xml")
+    };
+    let body = whole(&doc);
+    assert!(body.contains(" w:right=\"1700\"") && body.contains(" w:left=\"1415\" w:header"), "{body}");
+    assert_eq!(body.matches("<w:ind ").count(), 3, "{body}");
+    assert!(!body.contains("Ignorable"));
+    doc.paper.binding = [Twips(360), Twips(720)];
+    let body = whole(&doc);
+    assert!(body.contains(" w:right=\"2420\"") && body.contains(" o:outer=\"720\""), "{body}");
+    assert!(body.contains(" mc:Ignorable=\"o\""));
+}
+
+/// Text that is not in the language of the rest says so, and what cannot be told says nothing.
+#[test]
+fn languages() {
+    let doc = |text: &str| Document { paper: Paper::LETTER, ..Document::from_text(text, false) };
+    let (dutch, english) = ("Dank je voor je brief van 3 mei.", "That is what he said to them.");
+    let mixed = doc(&format!("{dutch}\n{english}\nHoofdstuk 1"));
+    assert!(part(&mixed, "word/styles.xml").contains("<w:lang w:val=\"nl-NL\"/></w:rPr></w:rPrDefault>"));
+    let body = part(&mixed, "word/document.xml");
+    let says = "<w:r><w:rPr><w:lang w:val=\"en-US\"/></w:rPr><w:t";
+    assert_eq!((body.matches(says).count(), body.matches("w:lang").count()), (1, 1), "{body}");
+    for (text, language) in [(english, Some("en-US")), ("Hoofdstuk 1", None)] {
+        let styles = part(&doc(text), "word/styles.xml");
+        assert_eq!(styles.split_once("<w:lang w:val=\"").map(|(_, more)| &more[..5]), language);
+        assert!(!part(&doc(text), "word/document.xml").contains("w:lang"));
+    }
+}
+
+/// The number of a note is Word's usual one, raised by its style: Word in a browser knows only that. It comes back as
+/// it was, also if somebody has changed its size, its height or its style.
+#[test]
+fn numbers_of_notes() {
+    let mut doc = Document::from_text("alpha\nbravo", false);
+    let number = CharFormat { style: style::FOOTNOTE_REFERENCE, ..number(style::FOOTNOTE_REFERENCE) };
+    let shown = |doc: &Document| {
+        let body = part(doc, "word/document.xml");
+        let (before, _) = body.split_once("<w:footnoteReference").unwrap();
+        before.rsplit_once("<w:rPr>").unwrap().1.trim_end_matches("</w:rPr>").to_owned()
+    };
+    let of_style = |doc: &Document| {
+        let styles = part(doc, "word/styles.xml");
+        between(between(&styles, "w:styleId=\"FootnoteReference\"", "</w:style>"), "<w:rPr>", "</w:rPr>")
+            .to_owned()
+    };
+    let whole = |doc: &Document| {
+        let back = read(&to_docx(doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(back.body.paragraphs[0].runs(), doc.body.paragraphs[0].runs());
+        let of = |doc: &Document| doc.styles.get(style::FOOTNOTE_REFERENCE).unwrap().chars.clone();
+        assert_eq!(of(&back), of(doc));
+    };
+    doc.body.paragraphs[0].insert(5, &special::FOOTNOTE.to_string(), &number);
+    doc.footnotes.push(Document::from_text("a note", false).body);
+    whole(&doc);
+    // Also when Word has saved it.
+    let again = saved_by_word(&doc, |styles| styles.replace("<w:position w:val=\"0\"/>", ""));
+    let look = |f: &CharFormat| (f.size, f.vertical);
+    assert_eq!(look(&again.body.paragraphs[0].runs()[1].format), look(&number));
+    assert_eq!(shown(&doc), "<w:rStyle w:val=\"FootnoteReference\"/>");
+    assert_eq!(of_style(&doc), "<w:position w:val=\"0\"/><w:vertAlign w:val=\"superscript\"/>");
+
+    // As Insert New Footnote makes it, without the style.
+    let mut plain = doc.clone();
+    plain.body.paragraphs[0].change_format(5..8, |f| CharFormat { style: 0, ..f.clone() });
+    whole(&plain);
+    assert_eq!(shown(&plain), "<w:position w:val=\"0\"/><w:vertAlign w:val=\"superscript\"/>");
+    let again = saved_by_word(&plain, str::to_owned);
+    assert_eq!(look(&again.body.paragraphs[0].runs()[1].format), look(&number));
+
+    // Another size and another height by hand.
+    let name = "<w:rStyle w:val=\"FootnoteReference\"/>";
+    let raised = VerticalPosition::Superscript(7);
+    let by_hand = "<w:position w:val=\"14\"/><w:vertAlign w:val=\"baseline\"/>";
+    let size = "<w:sz w:val=\"28\"/><w:szCs w:val=\"28\"/>";
+    for (look, says) in [
+        (CharFormat { size: 14, ..number.clone() }, format!("{name}{size}")),
+        (CharFormat { vertical: raised, ..number.clone() }, format!("{name}{by_hand}")),
+        (
+            CharFormat { vertical: VerticalPosition::Normal, ..number.clone() },
+            format!("{name}<w:position w:val=\"0\"/><w:vertAlign w:val=\"baseline\"/>"),
+        ),
+    ] {
+        let mut doc = doc.clone();
+        doc.body.paragraphs[0].change_format(5..8, |_| look.clone());
+        whole(&doc);
+        assert_eq!(shown(&doc), says);
+    }
+
+    // The style itself: as the Style menu raises text of 12 points, and by more.
+    let twelve = "<w:sz w:val=\"24\"/><w:szCs w:val=\"24\"/>";
+    for (size, vertical, says) in [
+        (12, VerticalPosition::Superscript(4), format!("{twelve}<w:vertAlign w:val=\"superscript\"/>")),
+        (12, raised, format!("<w:position w:val=\"14\"/>{twelve}")),
+    ] {
+        let mut doc = doc.clone();
+        let look = CharFormat { size, vertical, ..number.clone() };
+        doc.styles.get_mut(style::FOOTNOTE_REFERENCE).unwrap().chars =
+            CharFormat { style: 0, ..look.clone() };
+        doc.body.paragraphs[0].change_format(5..8, |_| look.clone());
+        whole(&doc);
+        assert_eq!((shown(&doc).as_str(), of_style(&doc)), (name, says));
+        doc.body.paragraphs[0].change_format(5..8, |_| CharFormat { size: 24, ..look.clone() });
+        whole(&doc);
+    }
 }

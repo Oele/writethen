@@ -29,6 +29,7 @@ use crate::rtf_read::{
     plain,
     tables::{MOST_COLUMNS, fill},
 };
+use crate::style::{FOOTNOTE_NUMBER, FOOTNOTE_REFERENCE};
 pub use left_out::LeftOut;
 use lists::{Label, Lists};
 use package::Package;
@@ -394,6 +395,8 @@ struct Flow {
     breaks: Option<Break>,
     /// The next text is a note's mark of the writer's own, in the place of its number.
     own_mark: bool,
+    /// The run says no more than that it is a number of a note as WriteNow has it.
+    is_number: bool,
     /// The text boxes that hang on it, as text.
     boxes: Vec<Paragraph>,
     fields: Vec<Field>,
@@ -419,6 +422,7 @@ impl Flow {
             ends_section: false,
             breaks: None,
             own_mark: false,
+            is_number: false,
             boxes: Vec::new(),
             fields: Vec::new(),
             table: None,
@@ -670,7 +674,7 @@ impl<'p> Walker<'p> {
         let Some(mut xml) = e.get("id").and_then(|id| self.notes.remove(&(end, id.to_owned()))) else {
             return;
         };
-        self.put(special::FOOTNOTE);
+        self.put_number(special::FOOTNOTE);
         self.flow.own_mark = e.get("customMarkFollows").is_some_and(|v| !matches!(v, "0" | "false" | "off"));
         self.begin_story(Ends::Note);
         let part = if end { &self.package.endnotes } else { &self.package.footnotes };
@@ -806,6 +810,10 @@ impl<'p> Walker<'p> {
             "rPr" => {
                 let node = xml.node(e);
                 self.names.r.state.chars = self.run_chars(self.flow.base, &node);
+                let mut says = self.names.run_words(&node);
+                let sized = says.iter().any(|(word, _)| *word == "fs");
+                says.retain(|(word, _)| matches!(*word, "up" | "super" | "sub" | "nosupersub"));
+                self.flow.is_number = !sized && self.styles.is_number(&says, self.names.r.ours);
                 return None;
             }
             "t" => {
@@ -884,7 +892,7 @@ impl<'p> Walker<'p> {
             "pgNum" => self.put(special::PAGE_NUMBER),
             "footnoteReference" => self.note(false, &e),
             "endnoteReference" => self.note(true, &e),
-            "footnoteRef" | "endnoteRef" => self.put(special::FOOTNOTE_NUMBER),
+            "footnoteRef" | "endnoteRef" => self.put_number(special::FOOTNOTE_NUMBER),
             "commentReference" => self.left_out.comments += 1,
             "altChunk" | "subDoc" => self.left_out.documents += 1,
             _ => {}
@@ -984,7 +992,7 @@ impl<'p> Walker<'p> {
             End::Cell => self.end_cell(),
             End::Run => {
                 self.names.r.state.chars = self.flow.base;
-                self.flow.own_mark = false;
+                (self.flow.own_mark, self.flow.is_number) = (false, false);
             }
             End::Field => self.end_field(),
             End::Link => self.end_link(),
@@ -1222,6 +1230,20 @@ impl<'p> Walker<'p> {
         }
     }
 
+    /// The sign of a note.
+    fn put_number(&mut self, c: char) {
+        let around = self.names.r.state.chars;
+        if self.flow.is_number {
+            let own = if c == special::FOOTNOTE { FOOTNOTE_REFERENCE } else { FOOTNOTE_NUMBER };
+            let chars = &mut self.names.r.state.chars;
+            chars.script = 0;
+            let words = styles::number_words(own);
+            words.into_iter().for_each(|(word, n)| _ = apply(word, n, chars, &mut Para::default()));
+        }
+        self.put(c);
+        self.names.r.state.chars = around;
+    }
+
     fn text(&mut self, text: &str) {
         if let Some((_, shown)) = self.link.as_mut().filter(|(_, shown)| shown.len() < LONGEST) {
             shown.push_str(text);
@@ -1404,6 +1426,7 @@ fn sect(node: &Node, before: Option<&Sect>) -> Sect {
                 page.header = side("header").unwrap_or(720).max(0);
                 page.footer = side("footer").unwrap_or(720).max(0);
                 page.gutter = side("gutter").unwrap_or(0).max(0);
+                page.outer = Some(n.get_in(Ns::Own, "outer").and_then(twips).unwrap_or(0).max(0));
             }
             "cols" => {
                 let each = n.children.iter().filter(|c| c.is(Ns::W, "col")).count() as i32;

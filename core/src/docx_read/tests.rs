@@ -587,7 +587,7 @@ fn nothing_too_deep_or_too_much() {
         let doc = opened(&body, &[("settings", &settings)]).document;
         crate::print::print(&doc, &Even);
         crate::wn_write::write(&doc, &Even);
-        to_docx(&doc, &Even, None);
+        to_docx(&doc, &Even);
     }
 }
 
@@ -747,7 +747,7 @@ fn made_up_documents_round_trip() {
                 p.table_before = None;
             }
         }
-        let file = to_docx(&doc, &Even, None);
+        let file = to_docx(&doc, &Even);
         if let Some(folder) = &folder {
             std::fs::write(format!("{folder}/{i}.docx"), &file).unwrap();
         }
@@ -760,7 +760,7 @@ fn made_up_documents_round_trip() {
         let (bands, other) = bands_differ([&doc, &back.document], as_word_holds_it, &Even);
         others += usize::from(other || bands.is_some());
         // And the second time nothing changes any more.
-        let again = to_docx(&back.document, &Even, None);
+        let again = to_docx(&back.document, &Even);
         let twice = read(&again, &[], &Even).unwrap();
         assert_eq!(differs(&back.document, &twice.document, &Even), None, "document {i} again");
     }
@@ -775,7 +775,7 @@ fn lab_round_trips() {
     let (mut seen, mut failures, mut others) = (0, Vec::new(), Vec::new());
     for (name, doc) in documents {
         seen += 1;
-        let back = read(&to_docx(&doc, &metrics, None), &[], &metrics).unwrap();
+        let back = read(&to_docx(&doc, &metrics), &[], &metrics).unwrap();
         failures.extend(differs(&doc, &back.document, &metrics).map(|d| format!("{name} {d}")));
         let (bands, other) = bands_differ([&doc, &back.document], as_word_holds_it, &metrics);
         failures.extend(bands.map(|d| format!("{name} {d}")));
@@ -802,7 +802,7 @@ fn long_paragraphs() {
     let body = format!("<w:p>{}</w:p>", (0..100_000).map(run).collect::<String>());
     let doc = opened(&body, &[]).document;
     assert_eq!(doc.body.paragraphs[0].runs().len(), 100_000);
-    to_docx(&doc, &Even, None);
+    to_docx(&doc, &Even);
 }
 
 /// Damaged files are read as far as they go: whatever comes of it can be shown, printed and saved.
@@ -830,7 +830,7 @@ fn damaged_files_are_read() {
     let watch = crate::watch::Watch::of_test();
     for i in 0..200 {
         let doc = numbers.document();
-        let whole = to_docx(&doc, &Even, None);
+        let whole = to_docx(&doc, &Even);
         for round in 0..4 {
             watch.on(format!("document {i}, round {round}"));
             let mut bad = whole.clone();
@@ -870,7 +870,7 @@ fn damaged_files_are_read() {
             crate::print::print(&read.document, &Even);
             let bytes = crate::wn_write::write(&read.document, &Even);
             assert!(crate::wn::read(&bytes).is_ok());
-            to_docx(&read.document, &Even, None);
+            to_docx(&read.document, &Even);
         }
     }
 }
