@@ -99,6 +99,8 @@ impl<M: Metrics> Session<M> {
     pub fn read_at(&mut self, selected: Range<usize>, backward: bool) {
         let Some((start, end)) = self.places_of(selected) else { return };
         let (anchor, active) = if backward { (end, start) } else { (start, end) };
+        // Elsewhere what is typed next is a step of its own, as after a click.
+        self.typing_open &= (self.selection.anchor, self.selection.active) == (anchor, active);
         self.select(Selection { anchor, active, goal_x: None });
         self.typing = None;
         self.low = false;
@@ -523,6 +525,28 @@ mod tests {
         keys(&mut s, &["alt+a"]);
         let all = s.reading();
         assert_eq!((all.selected, all.place.as_str()), (0..all.text.len(), "Page 3"));
+    }
+
+    /// What is typed where a reader or an input method has put the insertion point is a step of its own, and Redo
+    /// of the one before leaves it where that ended.
+    #[test]
+    fn typing_goes_on_only_where_it_was() {
+        let mut s = Session::new(Tens);
+        s.set_habits(Habits::Today);
+        s.type_text("al");
+        s.read_at(2..2, false);
+        s.type_text("pha");
+        assert_eq!(s.steps(), [1, 0]);
+        s.read_at(0..0, false);
+        s.type_over(0..0, "");
+        assert_eq!((s.steps(), read(&s).as_str()), ([1, 0], "|alpha"));
+        s.undo();
+        s.redo();
+        assert_eq!(read(&s), "alpha|");
+        s.read_at(0..0, false);
+        s.type_text("x");
+        s.undo();
+        assert_eq!(read(&s), "|alpha");
     }
 
     #[test]
