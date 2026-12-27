@@ -53,6 +53,9 @@ const MOST_TABS: usize = 64;
 const BELOW_BAND: i32 = 300;
 /// The least room for one in a file of another program, however small the margin is.
 const LEAST_ROOM: i32 = 400;
+
+/// The number of a colour that is the text's own, black.
+const NO_COLOR: i32 = -1;
 /// The two fonts of signs that WriteNow's documents have, as numbers no font of a file has.
 const SYMBOL: i32 = -1;
 const DINGBATS: i32 = -2;
@@ -424,6 +427,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) inherits: bool,
     /// WriteThen wrote it.
     pub(crate) ours: bool,
+    /// WriteNow wrote it.
+    of_writenow: bool,
     /// Characters stay what they are, also those that Mac OS Roman lacks: a .docx has a text of today.
     pub(crate) literal: bool,
     /// What is read is in a text box.
@@ -527,6 +532,7 @@ impl<'a> Reader<'a> {
             page: 1252,
             inherits: LIBRE_OFFICE.iter().any(|name| generator.starts_with(name)),
             ours: generator.starts_with(b"WriteThen"),
+            of_writenow: data.starts_with(b"{\\rtf0"),
             literal: false,
             in_box: false,
             default_font: 0,
@@ -1047,7 +1053,8 @@ impl<'a> Reader<'a> {
             para.first = 0;
         }
         let tallest = pieces.iter().map(|p| p.chars).max_by_key(|c| c.size).unwrap_or(chars);
-        let mark = self.format(chars);
+        let paper = self.paper_here();
+        let mark = self.format(self.readable(chars, paper));
         let mut format = self.ruler(&para, in_cell);
         if self.literal {
             self.count_places(&para);
@@ -1059,7 +1066,8 @@ impl<'a> Reader<'a> {
         format.style = self.paragraph_style(para.style, in_cell);
         let mut made = Vec::with_capacity(pieces.len());
         for piece in pieces {
-            made.push((piece.text, self.format(piece.chars), piece.graphic, piece.of_word));
+            let format = self.format(self.readable(piece.chars, paper));
+            made.push((piece.text, format, piece.graphic, piece.of_word));
         }
         let mut paragraph = Paragraph::from_word(made, mark, format);
         if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
@@ -1519,6 +1527,29 @@ impl<'a> Reader<'a> {
         Exact { language: language.cloned(), ..exact }
     }
 
+    /// What is behind the paragraph: the colour of its cell. In a .docx docx_read.rs knows it.
+    fn paper_here(&self) -> Rgb {
+        if !self.literal && !self.in_cell() {
+            return Rgb::WHITE;
+        }
+        let at = if self.literal { usize::MAX } else { self.stories.last().map_or(0, |b| b.cells.len()) };
+        self.row.cells.get(at).map_or(Rgb::BLACK, tables::fill)
+    }
+
+    /// Text that is as light as what is behind it is black: it stood on a colour that there is no place for here, of
+    /// its paragraph or of a box around it.
+    pub(crate) fn readable(&self, chars: Chars, paper: Rgb) -> Chars {
+        // The brightness that the eye sees.
+        let is_light = |c: Rgb| {
+            let [red, green, blue] = [c.red, c.green, c.blue].map(|c| f64::from(c) / 65535.0);
+            0.3 * red + 0.59 * green + 0.11 * blue > 0.9
+        };
+        // WriteNow has no such place either: what it wrote was so.
+        let kept = self.ours || self.of_writenow;
+        let unseen = !kept && is_light(paper) && self.color_of(chars.color).is_some_and(is_light);
+        if unseen { Chars { color: NO_COLOR, ..chars } } else { chars }
+    }
+
     pub(crate) fn color_of(&self, n: i32) -> Option<Rgb> {
         usize::try_from(n).ok().and_then(|n| self.colors.get(n).copied().flatten())
     }
@@ -1623,9 +1654,12 @@ impl<'a> Reader<'a> {
         let points = |n: i32| f64::from(n) / 20.0;
         let mut paper = Paper::of_size(points(page.size[0]).round(), points(page.size[1]).round(), 100)
             .unwrap_or(Paper::LETTER);
-        // A margin at the top or the bottom is the room for a header or a footer. WriteNow's own files
-        // have none: then the text decides (RT2 X1-date).
-        let given = |margin: Option<i32>| margin.map(i32::saturating_abs).filter(|&n| n > 0);
+        // A margin at the top or the bottom is the room for a header or a footer. It is an inch if a file says
+        // nothing, but WriteNow's own never do: then the text decides (RT2 X1-date).
+        let usual = (!self.of_writenow && !self.ours && !self.literal).then_some(1440);
+        let given = |margin: Option<i32>| {
+            margin.or(usual).map(i32::saturating_abs).filter(|&n| n > 0 || usual.is_some())
+        };
         let margins = [page.top, page.bottom].map(given);
         if margins != [None, None] {
             // WriteThen's own can be of any height.
@@ -1667,8 +1701,7 @@ impl<'a> Reader<'a> {
 
     fn begin_band(&mut self, footer: bool, pages: Pages, first: bool) {
         // One in a note or a table's cell is out of place.
-        if self.state.dest != Dest::Text || !self.in_body() || self.in_cell() || self.reads != Reads::Document
-        {
+        if self.state.dest != Dest::Text || !self.in_body() || self.in_cell() {
             return self.to(Dest::Skip);
         }
         self.begin_story(Ends::Band { footer, pages, first });
@@ -1676,6 +1709,10 @@ impl<'a> Reader<'a> {
 
     pub(crate) fn end_band(&mut self, footer: bool, pages: Pages, first: bool) {
         let mut story = self.end_story();
+        if self.reads != Reads::Document {
+            // Its pictures had to be counted all the same.
+            return;
+        }
         let empty = !story.shows();
         let same = |b: &Band| b.footer == footer;
         let nothing = empty && story.paragraphs.len() == 1 && !first && !self.ours;
@@ -2026,6 +2063,8 @@ impl<'a> Reader<'a> {
             "headerr" => self.begin_band(false, if self.facing { Pages::Odd } else { both }, false),
             "footerl" if self.facing => self.begin_band(true, Pages::Even, false),
             "footerr" => self.begin_band(true, if self.facing { Pages::Odd } else { both }, false),
+            // Left from when there were left and right pages.
+            "headerl" | "footerl" => self.to(Dest::Skip),
             "headerf" => self.begin_band(false, both, true),
             "footerf" => self.begin_band(true, both, true),
             "footnote" => self.begin_note(),

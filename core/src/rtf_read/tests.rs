@@ -406,12 +406,48 @@ fn not_text() {
     assert_eq!(text(&format!("{{\\rtf1 a{styles}b}}")), "ab");
 }
 
+/// White text that stood on a dark paragraph can be read here, as in a .docx.
+#[test]
+fn light_text() {
+    let doc = opened(
+        "{\\rtf1{\\colortbl;\\red255\\green255\\blue255;\\red128\\green0\\blue0;}\\cbpat2\\cf1 a\\par
+        \\trowd\\cellx900\\clcbpat2\\cellx1900\\pard\\intbl b\\cell c\\cell\\row}",
+    );
+    let color = |story: &Story| story.paragraphs[0].format_at(0).color;
+    let cells = &doc.body.paragraphs[1].table_before.as_ref().unwrap().cells;
+    assert_eq!([color(&doc.body), color(&cells[0].story)], [Rgb::BLACK; 2]);
+    assert_eq!(color(&cells[1].story), Rgb::WHITE);
+}
+
 /// Tracked changes are read as if they were accepted, as those of a .docx.
 #[test]
 fn tracked_changes() {
     let rtf =
         "{\\rtf1 one{\\deleted\\revauthdel1  two\\par three\\tab}{\\revised  four}\\par{\\deleted0 five}}";
     assert_eq!(text(rtf), "one four\nfive");
+}
+
+/// Without `\\facingp` there are no left and right pages, and what they would have is not text either.
+#[test]
+fn headers_of_left_pages() {
+    let rtf = "{\\rtf1{\\headerl left}{\\footerl left}{\\header all}a}";
+    let doc = opened(rtf);
+    assert_eq!((lines(&doc.body), doc.headers.len(), doc.footers.len()), ("\u{e001}a".into(), 2, 1));
+    assert_eq!(lines(&opened(&rtf.replace("rtf1", "rtf1\\facingp")).headers[1]).trim(), "left");
+}
+
+/// A file of Word says nothing about margins that are as usual. One of WriteNow never has them, and there the text of a
+/// header says how high it is (RT2 X1-date).
+#[test]
+fn margins_that_are_not_there() {
+    let rooms = |rtf: &str| {
+        let paper = opened(rtf).paper;
+        (paper.header.0, paper.footer.0, paper.fixed_bands)
+    };
+    assert_eq!(rooms("{\\rtf1 a}"), rooms("{\\rtf1\\margt1440\\margb1440 a}"));
+    assert_eq!(rooms("{\\rtf1\\margt2000 a}"), (1700, 1140, true));
+    assert_eq!(rooms("{\\rtf1\\margb2000\\margt0 a}"), (400, 1700, true));
+    assert_eq!(rooms("{\\rtf0\\mac a}"), (1220, 1220, false));
 }
 
 /// Word draws the boxes of a form itself, so that their field shows nothing.
@@ -624,6 +660,27 @@ fn pictures() {
     assert_eq!(lines(&doc.body).trim_start(), "\u{e003}c");
     let graphic = doc.body.paragraphs[0].runs().iter().find_map(|r| r.graphic.as_ref()).unwrap();
     assert_eq!(graphic.frame(), [-2.0, 0.0, 0.0, 2.0]);
+}
+
+/// The pictures in a header are counted as those in the text, so that each gets its own.
+#[test]
+fn pictures_in_a_header() {
+    let picture = |n: u8| format!("{{\\pict\\pngblip\\picwgoal200\\pichgoal200 0{n}}}");
+    let rtf = format!("{{\\rtf1{{\\header {}}}{}\\par}}", picture(1), picture(2));
+    let found = images(rtf.as_bytes());
+    assert_eq!(found, [vec![1], vec![2]]);
+    let image = |width: usize| Image { width, height: 1, rgba: vec![0; 4 * width] };
+    let decoded: Vec<_> = found.iter().map(|data| Some(image(data[0].into()))).collect();
+    let doc = read(rtf.as_bytes(), &decoded, &Even).unwrap();
+    let first = |story: &Story| {
+        let mut runs = story.paragraphs.iter().flat_map(|p| p.runs().to_vec());
+        runs.find_map(|r| r.graphic).map(|g| g.pict().len())
+    };
+    let [one, two] =
+        [1, 2].map(|n| Graphic::from_rgba(n, 1, &vec![0; 4 * n], (10, 10)).unwrap().pict().len());
+    assert_eq!([first(&doc.headers[1]), first(&doc.body)], [Some(one), Some(two)]);
+    let clipping = read_clipping(rtf.as_bytes(), &decoded, &Even).unwrap();
+    assert_eq!((lines(&clipping.body).as_str(), first(&clipping.body)), ("\u{e003}", Some(two)));
 }
 
 /// WriteThen's RTF has a picture twice, for programs of today and as what it is: it reads the second.

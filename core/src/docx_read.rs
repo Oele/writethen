@@ -1245,26 +1245,14 @@ impl<'p> Walker<'p> {
         }
     }
 
-    /// Text that is as light as what is behind it is black: it stood on a colour that there is no place for here, of
-    /// its paragraph or of a box around it.
+    /// Text that is as light as what is behind it: it stood on a colour that there is no place for here.
     fn make_readable(&mut self) {
-        // The brightness that the eye sees.
-        let is_light = |c: Rgb| {
-            let [red, green, blue] = [c.red, c.green, c.blue].map(|c| f64::from(c) / 65535.0);
-            0.3 * red + 0.59 * green + 0.11 * blue > 0.9
-        };
+        let paper = self.flow.paper;
         let r = &mut self.names.r;
-        if r.ours || !is_light(self.flow.paper) {
-            return;
-        }
-        let seen = |r: &Reader, chars: Chars| match r.color_of(chars.color) {
-            Some(color) if is_light(color) => Chars { color: 0, ..chars },
-            _ => chars,
-        };
-        self.flow.mark = seen(r, self.flow.mark);
+        self.flow.mark = r.readable(self.flow.mark, paper);
         for i in 0..r.builder().pieces.len() {
             let chars = r.builder().pieces[i].chars;
-            r.builder().pieces[i].chars = seen(r, chars);
+            r.builder().pieces[i].chars = r.readable(chars, paper);
         }
     }
 

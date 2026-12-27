@@ -41,7 +41,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | `\embo \impr \lang` (look) | left out | |
 | `\mac` and `\ansi` (text, ansi) | both read as Mac OS Roman, so that é of `\ansi` is another letter | as `\ansicpg` and the font's `\fcharset` say, also those for Chinese, Japanese and Korean, and UTF-8 |
 | `\u8364?` (text) | the question mark | the character |
-| Dashes, quotation marks, bullet, `\~ \- \_` (text) | kept; `\_` is a hyphen | |
+| Dashes, quotation marks, bullet, `\~ \- \_` (text) | kept; `\_` is an en dash | |
 
 ### Paragraphs
 
@@ -70,9 +70,9 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 
 ### The page
 
-- The paper, `\landscape`, `\margl` and `\margr` (as every paragraph's margins), the columns, the first page number and the first note's number are kept (page, margins, sections). `\margt` and `\margb` are not: the header and the footer are as high as their text needs (margins, bands). WriteThen gives them the heights that bring the text to those margins.
+- The paper, `\landscape`, `\margl` and `\margr` (as every paragraph's margins), the columns, the first page number and the first note's number are kept (page, margins, sections). `\margt` and `\margb` are not: the header and the footer are as high as their text needs (margins, bands). WriteThen gives them the heights that bring the text to those margins. Where a file says nothing they are an inch, as RTF has it, but not in WriteNow's own files, which never say it (X1).
 - Sections are only breaks; the first one's columns count for all (sections).
-- A header and a footer are kept with their page numbers, between blank lines (bands). `\headerl` and `\headerr` make one for the left and one for the right pages, and `\headerf` one for both, all three with their markers at the start of the text, in the file's order (facing). WriteThen keeps the first page's apart: its marker comes first, and the others' on the next page.
+- A header and a footer are kept with their page numbers, between blank lines (bands). `\headerl` and `\headerr` make one for the left and one for the right pages, and `\headerf` one for both, all three with their markers at the start of the text, in the file's order (facing). WriteThen keeps the first page's apart: its marker comes first, and the others' on the next page. Without `\facingp` it leaves out `\headerl` and `\footerl`: there are no left pages then.
 - Footnotes are kept, and endnotes come as footnotes. Marks of the user's own become numbers (notes).
 - `\chpgn`, `\chdate` and `\chtime` are kept as fields. The fields PAGE, DATE and TIME of today's programs are the text they showed last (fields); WriteThen makes them fields.
 
