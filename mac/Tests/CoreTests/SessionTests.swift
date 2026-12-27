@@ -372,14 +372,21 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(
             richText.said,
             "WriteThen left out 2 comments, the text that was marked as deleted and 1 picture that it cannot show.")
-        // Without the PNG file of a picture Word has nothing to show.
-        XCTAssertNotNil(try XCTUnwrap(RichText(opened.wordFile) { _ in nil }))
-        XCTAssertEqual(opened.saidOfCopy, "Word cannot show 1 picture in the copy. WriteThen still shows it.")
-        XCTAssertEqual(opened.pictures(.document).ids, [1])
-        opened.setPNG(Data([1, 2]), ofPicture: 1)
-        let copy = Session(try XCTUnwrap(RichText(opened.wordFile) { _ in nil }), measurer: Even())
+        // The picture is in the copy as the file that it was.
+        let decoded = (Data(repeating: 9, count: 4 * 4 * 8), 4, 8)
+        let copy = Session(try XCTUnwrap(RichText(opened.wordFile) { _ in decoded }), measurer: Even())
         XCTAssertNil(opened.saidOfCopy)
         XCTAssertEqual(copy.text(lineBreaks: false), opened.text(lineBreaks: false))
+        XCTAssertEqual(copy.pictures(.document).ids, [1])
+        // Without the PNG file of another picture Word has nothing to show.
+        XCTAssertTrue(opened.insert(pixels: Data(repeating: 60, count: 4 * 4 * 8), width: 4, height: 8, across: 4, down: 8))
+        XCTAssertNotNil(opened.wordFile)
+        XCTAssertEqual(opened.saidOfCopy, "Word cannot show 1 picture in the copy. WriteThen still shows it.")
+        XCTAssertEqual(opened.pictures(.document).ids, [1, 2])
+        opened.setPNG(Data([1, 2]), ofPicture: 1)
+        opened.setPNG(Data([1, 2]), ofPicture: 2)
+        XCTAssertNotNil(opened.wordFile)
+        XCTAssertNil(opened.saidOfCopy)
     }
 
     func testANewDocumentAfterTheDefault() throws {
