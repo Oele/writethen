@@ -799,7 +799,15 @@ impl<'a> Styles<'a> {
             says.push_str(&numbers.words_of_style(n));
             says.push_str(unseen.at(Unseen::NUMBER));
             let in_full = numbers.has_indents(None, n, self);
-            let under = base.and_then(|base| self.ruler(base));
+            // Word in a browser sets lines without a word on them further apart than those of 240, so what the file
+            // did not say it does not say here either.
+            let single = Lines::Times(240);
+            let says_lines = self.lines.iter().any(|(style, _)| *style == n);
+            let without = Ruler { spacing: Some((240, "auto")), ..Ruler::default() };
+            let under = match base {
+                Some(base) => self.ruler(base),
+                None => Some(&without).filter(|_| !says_lines && self.lines.contains(&(0, single))),
+            };
             paragraph_format(&mut says, ruler, &[], under, in_full, &unseen);
             if !says.is_empty() {
                 write!(out, "<w:pPr>{says}</w:pPr>").unwrap();

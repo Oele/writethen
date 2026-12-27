@@ -377,6 +377,35 @@ fn the_room_between_lines() {
     assert_eq!(&said[3..], &as_it_was[3..]);
 }
 
+/// Where the file says nothing of its lines, it says nothing of them when it is saved, once and again: Word in a browser
+/// sets lines without a word on them further apart than those of 240.
+#[test]
+fn lines_without_a_word_on_them() {
+    let normal = |says: &str| {
+        format!(
+            "<w:docDefaults><w:pPrDefault/></w:docDefaults><w:style w:type=\"paragraph\" w:default=\"1\" \
+             w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:pPr>{says}</w:pPr></w:style>"
+        )
+    };
+    let body = "<w:p><w:r><w:t>word</w:t></w:r></w:p>\
+        <w:p><w:pPr><w:spacing w:after=\"120\"/></w:pPr><w:r><w:t>word</w:t></w:r></w:p>";
+    for (says, line) in [("", None), ("<w:spacing w:line=\"240\"/>", Some("240\" w:lineRule=\"auto"))] {
+        let mut doc = opened(body, &[("styles", &normal(says))]).document;
+        for _ in 0..2 {
+            let file = saved(&doc);
+            let of_normal = after(file.part("word/styles.xml"), "w:styleId=\"Normal\"").split("</w:style>");
+            let of_normal =
+                of_normal.into_iter().next().unwrap().split_once("w:line=\"").map(|(_, rest)| rest);
+            assert_eq!(of_normal.map(|rest| rest.split("\"/>").next().unwrap()), line);
+            assert!(!file.part("word/document.xml").contains("w:line="));
+            doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        }
+    }
+    // Not so in a document that somebody began here, whose lines are as high as WriteNow makes them.
+    let parts = saved(&Document::from_text("word", false));
+    assert!(after(parts.part("word/styles.xml"), "w:styleId=\"Normal\"").contains("w:line="));
+}
+
 /// A table with a head and rows of two cells, each a word and a number, from this one up to that one.
 pub(super) fn table(props: &str, rows: impl Iterator<Item = usize>) -> String {
     let cell = |text: &str, props: &str| {

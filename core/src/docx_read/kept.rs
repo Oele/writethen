@@ -65,7 +65,7 @@ impl WordFile {
             default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
             widow_control: styles.widow_control,
             places: places(r),
-            lines: lines(r),
+            lines: lines(r, r.number_of(Some(styles.normal), false)),
             keeps: keeps.collect(),
             unseen: unseen.collect(),
             fonts: walker.package.looks_of_fonts(),
@@ -82,7 +82,7 @@ fn places(r: &Reader) -> Vec<i32> {
     places.into_iter().take(MOST_PLACES).map(|(&at, _)| at).collect()
 }
 
-fn lines(r: &Reader) -> Vec<(u8, Lines)> {
+fn lines(r: &Reader, normal: u8) -> Vec<(u8, Lines)> {
     // A document has none that is less than one line, so only a style can say of itself that it had one. A point at least
     // is what each line has.
     let is_told = |lines: &Lines| match lines {
@@ -91,9 +91,10 @@ fn lines(r: &Reader) -> Vec<(u8, Lines)> {
     };
     let mut of_text: Vec<_> = r.lines_of_text.iter().filter(|(lines, _)| is_told(lines)).collect();
     of_text.sort_by_key(|(_, often)| std::cmp::Reverse(**often));
-    // Without a word on it there is one line. WriteThen says that in points.
+    // Without a word on it there is one line. WriteThen says that in points, but for a document that came from Word.
     let in_lines = of_text.iter().any(|(lines, _)| matches!(lines, Lines::Times(_)));
-    let one = (!r.ours || in_lines).then_some((0, Lines::Times(240)));
+    let is_said = r.lines_of_styles.contains_key(&normal);
+    let one = (!r.ours || in_lines || !is_said).then_some((0, Lines::Times(240)));
     let of_styles = r.lines_of_styles.iter().map(|(&n, &lines)| (n, lines));
     of_styles.chain(of_text.into_iter().take(MOST).map(|(&lines, _)| (0, lines))).chain(one).collect()
 }

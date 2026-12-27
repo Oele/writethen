@@ -37,7 +37,7 @@ pub(super) struct Styles {
     pub(super) paragraph: HashMap<String, i32>,
     character: HashMap<String, i32>,
     /// The style of a paragraph that names none.
-    normal: i32,
+    pub(super) normal: i32,
     /// The lists that paragraph styles are items of.
     pub(super) items: HashMap<i32, Item>,
     /// What the file says of all text.
