@@ -33,7 +33,10 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
             Part::Cell(home, p, _) => {
                 let story = doc.story(home.into()).expect("a printed story");
                 let table = story.paragraphs[p].table_before.as_ref().expect("a printed table");
+                // Or it stands where it was on wider paper.
+                let column = doc.paper.column_width().as_points();
                 f64::from(table.rect.right) > column_text
+                    || table.left(column) + f64::from(table.rect.right) > column
             }
             _ => false,
         };
