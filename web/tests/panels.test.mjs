@@ -66,7 +66,8 @@ pageTest("the keys of Save, Open, Print and Find work from a panel and the ruler
     window.addEventListener("keydown", (e) => setTimeout(() => e.defaultPrevented || (e.key.length === 1 && (e.ctrlKey || e.metaKey) && window.left.push(e.key))));
     window.print = () => window.left.push("printed");
   });
-  const left = () => page.evaluate(() => window.left.splice(0).join());
+  // After what waits for a key that came before.
+  const left = () => page.evaluate(() => new Promise((then) => setTimeout(() => then(window.left.splice(0).join()))));
   const find = page.locator("#find input").first();
   await tab.type("Alpha");
   await tab.press("⌘f");
