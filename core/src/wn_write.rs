@@ -1120,6 +1120,11 @@ fn root_tail(
     // Footer and header height in points.
     set_u16(&mut t, 0x11e, paper.footer.as_points().round() as u16);
     set_u16(&mut t, 0x120, paper.header.as_points().round() as u16);
+    if paper.fixed_bands {
+        // WriteNow takes a set height from here (HB2).
+        set_u16(&mut t, 0x14e, paper.footer.as_points().round() as u16);
+        set_u16(&mut t, 0x152, paper.header.as_points().round() as u16);
+    }
     // Page Setup: resolution, starting page number, flags, page size, paper rectangle in points,
     // Ruler Reduction.
     set_u16(&mut t, 0x12c, 72);
@@ -1215,6 +1220,23 @@ mod tests {
         let cured = write(&crate::wn::read(&old).unwrap(), &Mono);
         for data in [&new, &text, &opened, &cured] {
             assert_eq!(flags(data), [[0, 0]; 2]);
+        }
+    }
+
+    /// HB2: WriteNow takes the height of a header and a footer that is set in Page Setup from 0x152 and 0x14e.
+    /// Where it is not set they stay 0, as in the documents it saved itself.
+    #[test]
+    fn a_set_height_is_written_where_writenow_looks() {
+        let mut doc = Document::from_text("Alpha", false);
+        (doc.paper.header, doc.paper.footer) = (Twips::points(129), Twips::points(93));
+        for fixed in [true, false] {
+            doc.paper.fixed_bands = fixed;
+            let data = write(&doc, &Mono);
+            let root = u32::from_be_bytes(data[0x14..0x18].try_into().unwrap()) as usize + HEADER;
+            let at = |i: usize| u16::from_be_bytes([data[root + i], data[root + i + 1]]);
+            assert_eq!([at(0x11e), at(0x120)], [93, 129]);
+            assert_eq!([at(0x14e), at(0x152)], if fixed { [93, 129] } else { [0, 0] });
+            assert_eq!(crate::wn::read(&data).unwrap().paper, doc.paper);
         }
     }
 

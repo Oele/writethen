@@ -131,7 +131,7 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0x144 | 2 | the footnotes' Starting Number less 1: 4 here numbered the notes from 5 (P14) | 0 |
 | 0x146 | 2 | left binding margin in points | 0 |
 | 0x14a | 2 | right binding margin in points | 0 |
-| 0x14e, 0x152 | 2 each | footer and header height again; 0 in a new document, the same as 0x11e and 0x120 after a save | 0 |
+| 0x14e, 0x152 | 2 each | footer and header height again where they are set in Page Setup (0x0400 at 0x132): the same as 0x11e and 0x120, and what WriteNow goes by (HB2, below); else mostly 0 | 0 |
 | 0x168 | 1 | Number of Columns; WriteNow printed a file written with 2 or 3 here in that many columns (P13) | 1 |
 | 0x169 | 1 | 1 in saved documents, *unknown* | 0 |
 | 0x16a | 2 | column width in points: the width at 0x138 divided by the number of columns, rounded down (T22 body4: 148 of 595) | 612 |
@@ -416,9 +416,11 @@ Experiment F7 (19 variants, each once) did the same with pictures, horizontal li
 | 0x04 | no previous root | nothing to revert to; F4, MG5 theirs0 |
 | the slots, 0x1ca to 0x1d5, 0x18e, 0x1a2 | offsets | the blocks lie elsewhere |
 | 0x8c to 0xb7, 0xd6 to 0xdd, 0xf0, 0xfc, 0x169, 0x1b4 | WriteThen writes what a new document has, 0 | addresses in the memory of the Mac that saved the file and *unknown* numbers. WriteNow opened files with 0 there in F4, F6, F7 and MG5, and where a document of WriteThen's was saved again it wrote some of those zeros back (0xf0, 0xfc: WP1) and opened that too |
-| 0x14e, 0x152 | 0 instead of the header's and footer's heights again | 0 in 342 documents that WriteNow saved |
+| 0x14e, 0x152 | 0 where the heights of header and footer are not set | 0 in 342 documents that WriteNow saved; those with a set height have it there (HB2) |
 | 0xee | 0; 0xff00 or 0x00ff in some documents saved with something selected | 0 in 184 of 268 of those |
 | 0x192 to 0x19d, 0x1a6 to 0x1b1 | the insertion point's place on the page and its line's height are not worked out | WriteNow wrote the right ones when it saved the file again (WP1) |
+
+**Set heights of header and footer (HB2).** WriteThen first wrote 0 at 0x14e and 0x152 also where Page Setup sets the heights. In WriteNow such a document had no header and no footer, its text began at the paper's top, and Page Setup showed 0 for both (a document with a header, a footer and thirty paragraphs, with the measures of the lab's fonts and without: each from two fresh boots). With the heights there too, 93 and 129 points, both were right and Page Setup showed 1.29 and 1.79 inches. All 13 documents with a set height that came right out of WriteNow's Save have the same numbers in both places. Where WriteNow has laid a document out with 0 it saves 1 point as the height, so the loss lasts.
 
 WP1 had WriteNow open eight of its own documents that WriteThen had read and written again, saved with the window and the selection in different places and views (each once). It showed the same as with its own file, and what was typed came in the same place. Typing at the start of a centred bold paragraph after a plain one, before a bold word and below a table gave what it gives in WriteNow (ours-second, ours-run, ours-table, each once).
 
