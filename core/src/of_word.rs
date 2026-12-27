@@ -279,6 +279,9 @@ pub(crate) struct Settings {
     pub(crate) first: String,
     pub(crate) before: String,
     pub(crate) behind: String,
+    /// How an older Word set lines, and what newer ones do.
+    pub(crate) compat: String,
+    pub(crate) newer: String,
 }
 
 /// What File ▸ Properties shows in Word.

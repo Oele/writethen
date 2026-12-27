@@ -991,6 +991,31 @@ fn room_as_in_a_web_page() {
     let body = p("a") + &of("") + &of(" w:beforeAutospacing=\"0\"");
     let doc = opened(&body, &[("styles", &styles)]).document;
     assert_eq!(rooms(&doc.body), [(0, 0), (14, 14), (2, 14)]);
+    // Before Word 2000 it was 5 points, everywhere.
+    let settings = "<w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat>";
+    let body = [of(""), of(" w:beforeAutospacing=\"0\""), p("b")].concat();
+    let doc = opened(&body, &[("styles", &styles), ("settings", settings)]).document;
+    assert_eq!(rooms(&doc.body), [(5, 5), (2, 5), (0, 0)]);
+}
+
+/// The end of a paragraph after a page break stands before it, but on the new page in documents that began before
+/// Word 2007, which say so.
+#[test]
+fn the_end_of_a_paragraph_after_a_page_break() {
+    let page = "<w:r><w:br w:type=\"page\"/></w:r>";
+    let body = p("a").replace("</w:p>", &format!("{page}</w:p>"))
+        + &p("b")
+        + &format!("<w:p>{page}</w:p>")
+        + &p("c");
+    let shown = |settings: &str| -> Vec<_> {
+        let doc = opened(&body, &[("settings", settings)]).document;
+        let paragraphs = doc.body.paragraphs.iter();
+        paragraphs.map(|p| (p.break_before == Break::Page, p.text().to_owned())).collect()
+    };
+    let of = |breaks: bool, text: &str| (breaks, text.to_owned());
+    assert_eq!(shown(""), [of(false, "a"), of(true, "b"), of(true, "c")]);
+    let split = "<w:compat><w:splitPgBreakAndParaMark/></w:compat>";
+    assert_eq!(shown(split), [of(false, "a"), of(true, ""), of(false, "b"), of(true, ""), of(false, "c")]);
 }
 
 /// The text of a drawing that came from another program, in that program's words.

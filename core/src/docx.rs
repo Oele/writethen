@@ -435,11 +435,15 @@ fn settings(doc: &Document, has_notes: bool, origin: Edges) -> String {
         out.push_str("</w:footnotePr>");
     }
     // The way of Word 2013 and later; without a word on it the document is one for Word 2007.
-    out.push_str(
-        "<w:compat><w:compatSetting w:name=\"compatibilityMode\" \
-         w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat></w:settings>",
-    );
+    let mode = compat_setting("compatibilityMode", "15");
+    write!(out, "<w:compat>{}{mode}{}</w:compat></w:settings>", of_word.compat, of_word.newer).unwrap();
     out
+}
+
+/// A setting that the standard has not, for how Word lays out the document.
+pub(crate) fn compat_setting(name: &str, says: &str) -> String {
+    let uri = "http://schemas.microsoft.com/office/word";
+    format!("<w:compatSetting w:name=\"{name}\" w:uri=\"{uri}\" w:val=\"{says}\"/>")
 }
 
 /// The fonts, with what helps a program to find another one where a font is missing.

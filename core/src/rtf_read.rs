@@ -204,9 +204,12 @@ impl Default for Para {
     }
 }
 
+/// The room above and below a paragraph as in a web page.
+const IN_WEB: Twips = Twips::points(14);
+
 impl Para {
-    fn room(&self) -> Room {
-        let [above, below] = self.as_in_web.map(|web| web.then_some(Twips::points(14)));
+    fn room(&self, in_web: Twips) -> Room {
+        let [above, below] = self.as_in_web.map(|web| web.then_some(in_web));
         let Room { above: own_above, below: own_below, .. } = self.room;
         Room { above: above.unwrap_or(own_above), below: below.unwrap_or(own_below), ..self.room }
     }
@@ -459,6 +462,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) in_box: bool,
     pub(crate) default_font: i32,
     pub(crate) default_tab: i32,
+    /// The room above and below a paragraph as in a web page, where the file says that it is another than usual.
+    pub(crate) in_web: Twips,
     pub(crate) facing: bool,
     /// On even pages the margins change places.
     pub(crate) mirrored: bool,
@@ -561,6 +566,7 @@ impl<'a> Reader<'a> {
             in_box: false,
             default_font: 0,
             default_tab: 720,
+            in_web: IN_WEB,
             facing: false,
             mirrored: false,
             fractional: false,
@@ -1127,6 +1133,9 @@ impl<'a> Reader<'a> {
 
     /// There is no room in a web page above what a page or a cell begins with, and none between the items of a list.
     fn room_in_web(&mut self, para: &mut Para, in_cell: bool) {
+        if self.in_web != IN_WEB {
+            return;
+        }
         let builder = self.builder();
         let is_first = match in_cell {
             true => builder.cell.is_empty(),
@@ -1682,7 +1691,7 @@ impl<'a> Reader<'a> {
                 n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
             },
             tabs: Vec::new(),
-            room: p.room(),
+            room: p.room(self.in_web),
         };
         // The text needs some room.
         if !in_cell && !self.ours && width - format.left_margin - format.right_margin < Twips::points(36) {

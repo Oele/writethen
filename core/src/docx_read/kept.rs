@@ -5,8 +5,8 @@ use std::sync::Arc;
 use super::styles::Styles;
 use super::{Package, Walker, lists};
 use crate::document::Document;
-use crate::docx::margins;
 use crate::docx::xml::{Event, Ns, Xml};
+use crate::docx::{compat_setting, margins};
 use crate::of_word::{Page, Properties, Settings, WordFile};
 use crate::rtf_read::Reader;
 
@@ -106,6 +106,47 @@ fn settings(text: &str) -> Settings {
         ["trackRevisions", "doNotTrackMoves", "doNotTrackFormatting", "documentProtection"];
     const BEHIND: [&str; 4] =
         ["autoHyphenation", "consecutiveHyphenLimit", "hyphenationZone", "doNotHyphenateCaps"];
+    // What a document of an older Word says of lines and signs. Tables and page breaks have it in them here.
+    const COMPAT: [&str; 30] = [
+        "noTabHangInd",
+        "noLeading",
+        "spaceForUL",
+        "noColumnBalance",
+        "balanceSingleByteDoubleByteWidth",
+        "noExtraLineSpacing",
+        "doNotLeaveBackslashAlone",
+        "ulTrailSpace",
+        "doNotExpandShiftReturn",
+        "spacingInWholePoints",
+        "suppressBottomSpacing",
+        "suppressTopSpacing",
+        "suppressSpacingAtTopOfPage",
+        "suppressSpBfAfterPgBrk",
+        "usePrinterMetrics",
+        "doNotSuppressParagraphBorders",
+        "wrapTrailSpaces",
+        "footnoteLayoutLikeWW8",
+        "forgetLastTabAlignment",
+        "adjustLineHeightInTable",
+        "noSpaceRaiseLower",
+        "doNotUseHTMLParagraphAutoSpacing",
+        "useWord97LineBreakRules",
+        "applyBreakingRules",
+        "doNotWrapTextWithPunct",
+        "doNotUseEastAsianBreakRules",
+        "useFELayout",
+        "doNotUseIndentAsNumberingTabStop",
+        "useAltKinsokuLineBreakRules",
+        "useAnsiKerningPairs",
+    ];
+    // Without the second one, no letters that are one sign.
+    const NEWER: [&str; 5] = [
+        "overrideTableStyleFontSizeAndJustification",
+        "enableOpenTypeFeatures",
+        "doNotFlipMirrorIndents",
+        "useWord2013TrackBottomHyphenation",
+        "allowHyphenationAtTrackBottom",
+    ];
     let mut settings = Settings::default();
     let mut xml = Xml::new(text);
     while let Some(event) = xml.next() {
@@ -114,10 +155,18 @@ fn settings(text: &str) -> Settings {
         if e.ns != Ns::W || e.get("edit") == Some("forms") {
             continue;
         }
+        if let (Some(name), Some(says @ ("0" | "1"))) = (e.get("name"), e.val())
+            && e.name == "compatSetting"
+            && NEWER.contains(&name)
+            && !settings.newer.contains(&format!("\"{name}\""))
+        {
+            settings.newer.push_str(&compat_setting(name, says));
+        }
         let places = [
             (&FIRST[..], &mut settings.first),
             (&BEFORE, &mut settings.before),
             (&BEHIND, &mut settings.behind),
+            (&COMPAT, &mut settings.compat),
         ];
         for (names, out) in places {
             // Each is there once.

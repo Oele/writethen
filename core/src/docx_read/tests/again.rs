@@ -837,6 +837,26 @@ fn what_the_printer_and_other_computers_go_by() {
     assert!(!opened(&one, &[]).lost.has(Loss::Pages));
 }
 
+/// How lines are set in a document that an older Word began, and what newer ones do besides.
+#[test]
+fn what_an_older_word_went_by() {
+    let setting = |name: &str, says: &str| crate::docx::compat_setting(name, says);
+    let [ours, theirs] = ["15", "12"].map(|mode| setting("compatibilityMode", mode));
+    let older = "<w:ulTrailSpace/><w:doNotExpandShiftReturn/><w:doNotUseHTMLParagraphAutoSpacing/>";
+    let signs = setting("enableOpenTypeFeatures", "1");
+    let unknown = setting("somethingNew", "1");
+    let compat =
+        format!("{older}<w:growAutofit/><w:splitPgBreakAndParaMark/>{theirs}{signs}{unknown}{signs}");
+    let settings = format!("<w:compat>{compat}</w:compat>");
+    let mut doc = opened(&p("a"), &[("settings", &settings)]).document;
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        let settings = parts.part("word/settings.xml");
+        assert!(settings.contains(&format!("<w:compat>{older}{ours}{signs}</w:compat>")), "{settings}");
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}
+
 /// The page is as long and wide as it was, and its header and its footer are as far from the paper's edge: the empty
 /// lines that keep them from it here are not in the file.
 #[test]

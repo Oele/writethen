@@ -35,6 +35,7 @@ use crate::rtf_read::{
     tables::{MOST_COLUMNS, fill},
 };
 use crate::style::{FOOTNOTE_NUMBER, FOOTNOTE_REFERENCE};
+use crate::units::Twips;
 pub use left_out::LeftOut;
 use lists::{Label, Lists};
 pub use losses::{Loss, Losses};
@@ -573,6 +574,9 @@ struct Walker<'p> {
     notes: HashMap<(bool, String), Xml<'p>>,
     /// The sides of tables stand out by the room in their cells, as before Word 2013.
     old_tables: bool,
+    /// The end of a paragraph after a page break stands on the new page even if nothing else of it does, as before
+    /// Word 2007.
+    mark_after_break: bool,
     pictures: Pictures<'p>,
     drawing: Drawing,
     /// How many tables have begun.
@@ -627,6 +631,7 @@ impl<'p> Walker<'p> {
             ruby: None,
             notes: HashMap::new(),
             old_tables: true,
+            mark_after_break: false,
             pictures: Pictures::new(pictures),
             drawing: Drawing::default(),
             drawn: 0,
@@ -664,6 +669,11 @@ impl<'p> Walker<'p> {
                     let mode = |n: &Node| n.get("name") == Some("compatibilityMode");
                     let mode = node.children.iter().find(|n| mode(n)).and_then(|n| n.val()?.parse().ok());
                     self.old_tables = mode.unwrap_or(12) < 15;
+                    let has = |name| node.child(name).is_some_and(|n| on(n));
+                    self.mark_after_break = has("splitPgBreakAndParaMark");
+                    if has("doNotUseHTMLParagraphAutoSpacing") {
+                        r.in_web = Twips(100);
+                    }
                 }
                 _ => {}
             }
@@ -1293,6 +1303,10 @@ impl<'p> Walker<'p> {
         match breaks {
             // In WriteThen's own files it only has the section that ends.
             _ if r.ours && is_filler && r.builder().pieces.is_empty() => {}
+            Some(Break::Page) if self.mark_after_break => {
+                r.page_break(Break::Page);
+                r.end_paragraph();
+            }
             // The end of a paragraph after a break stands before it, and is nothing if nothing else does.
             Some(kind) => {
                 if !r.builder().pieces.is_empty() {
