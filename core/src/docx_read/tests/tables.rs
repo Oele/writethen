@@ -167,6 +167,7 @@ fn where_a_table_stands() {
     };
     assert_eq!(left("", 15), 0.0);
     assert_eq!(left("<w:tblInd w:w=\"400\" w:type=\"dxa\"/>", 15), 20.0);
+    assert_eq!(left("<w:tblInd w:w=\"100.0\" w:type=\"pct\"/>", 15), left("", 15));
     // In documents of before Word 2013 it is the cells' text that stands there.
     let margin = "<w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar>";
     assert_eq!(left(&format!("<w:tblInd w:w=\"400\" w:type=\"dxa\"/>{margin}"), 14), 15.0);

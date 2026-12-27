@@ -60,6 +60,7 @@ type Lines = [Option<Line>; 6];
 struct Look {
     lines: Lines,
     fill: Option<Fill>,
+    stands: Option<&'static str>,
     /// Of the text and its paragraphs.
     text: Words,
 }
@@ -98,13 +99,14 @@ impl TableStyles {
             style.looks[0].fill = table.child("shd").map(fill);
             style.room = room(table.child("tblCellMar"));
             style.is_fixed = is_fixed(table);
-            style.indent = table.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
+            style.indent = indent(table);
             style.alignment = alignment(table);
             let band = |name: &str| table.child(name)?.val()?.parse().ok().filter(|&n| n > 0);
             style.bands = [band("tblStyleRowBandSize"), band("tblStyleColBandSize")];
         }
         if let Some(cell) = node.child("tcPr") {
             style.looks[0].fill = cell.child("shd").map(fill).or(style.looks[0].fill);
+            style.looks[0].stands = stands(cell);
         }
         style.looks[0].text = props(node, names);
         for part in node.children.iter().filter(|n| n.is(Ns::W, "tblStylePr")) {
@@ -116,6 +118,7 @@ impl TableStyles {
                 let Some(of) = part.child(of) else { continue };
                 put_over(&mut look.lines, &lines(of.child(borders)));
                 look.fill = of.child("shd").map(fill).or(look.fill);
+                look.stands = stands(of).or(look.stands);
             }
             look.text.extend(props(part, names));
         }
@@ -141,6 +144,7 @@ impl TableStyles {
             for (look, over) in whole.looks.iter_mut().zip(&style.looks) {
                 put_over(&mut look.lines, &over.lines);
                 look.fill = over.fill.or(look.fill);
+                look.stands = over.stands.or(look.stands);
                 look.text.extend(&over.text);
             }
             whole.bands = [0, 1].map(|k| style.bands[k].or(whole.bands[k]));
@@ -216,19 +220,27 @@ fn room(node: Option<&Node>) -> [Option<i32>; 4] {
     [["top"; 2], ["right", "end"], ["bottom"; 2], ["left", "start"]].map(side)
 }
 
+/// How far a table stands to the right. As a part of something else it does not count, but Google Docs writes it so.
+fn indent(node: &Node) -> Option<i32> {
+    let indent = node.child("tblInd").filter(|n| matches!(n.get("type"), None | Some("dxa")))?;
+    twips(indent.get("w")?)
+}
+
 /// Whether the columns of a table stay as wide as they are.
 fn is_fixed(node: &Node) -> Option<bool> {
     Some(node.child("tblLayout")?.get("type") == Some("fixed"))
 }
 
-/// What a `w:tcPr` ends with, which is not seen here: where the text stands in the cell, and which way it runs.
-fn end_of_cell(node: &Node) -> String {
+/// Where the text stands in the height of a cell, by a `w:tcPr`.
+fn stands(node: &Node) -> Option<&'static str> {
+    let val = node.child("vAlign")?.val()?;
+    ["top", "center", "bottom", "both"].into_iter().find(|word| *word == val)
+}
+
+/// What a `w:tcPr` ends with, which is not seen here: which way the text runs, and what is behind [`stands`].
+fn end_of_cell(node: &Node) -> [String; 2] {
     let mut out = String::new();
     let is_on = |name: &str| node.child(name).is_some_and(|n| on(n));
-    let word = |name: &str, known: &[&'static str]| {
-        let val = node.child(name)?.val()?;
-        known.iter().find(|word| **word == val).map(|word| format!("<w:{name} w:val=\"{word}\"/>"))
-    };
     if is_on("noWrap") {
         out.push_str("<w:noWrap/>");
     }
@@ -242,18 +254,14 @@ fn end_of_cell(node: &Node) -> String {
         }
         out.push_str("</w:tcMar>");
     }
-    out.extend(word(
-        "textDirection",
-        &["btLr", "tbRl", "lrTbV", "tbRlV", "tbLrV", "rl", "lr", "tbV", "rlV", "lrV"],
-    ));
+    const WAYS: [&str; 10] = ["btLr", "tbRl", "lrTbV", "tbRlV", "tbLrV", "rl", "lr", "tbV", "rlV", "lrV"];
+    if let Some(way) = node.child("textDirection").and_then(|n| n.val()).filter(|way| WAYS.contains(way)) {
+        write!(out, "<w:textDirection w:val=\"{way}\"/>").unwrap();
+    }
     if is_on("tcFitText") {
         out.push_str("<w:tcFitText/>");
     }
-    out.extend(word("vAlign", &["center", "bottom", "both"]));
-    if is_on("hideMark") {
-        out.push_str("<w:hideMark/>");
-    }
-    out
+    [out, if is_on("hideMark") { "<w:hideMark/>".to_owned() } else { String::new() }]
 }
 
 fn alignment(node: &Node) -> Option<Alignment> {
@@ -288,7 +296,8 @@ struct RawCell {
     across: Option<bool>,
     lines: Lines,
     fill: Option<Fill>,
-    more: String,
+    stands: Option<&'static str>,
+    more: [String; 2],
 }
 
 #[derive(Default)]
@@ -354,7 +363,7 @@ pub(super) fn plan(
             own.looks[0].fill = node.child("shd").map(fill);
             own.room = room(node.child("tblCellMar"));
             own.is_fixed = is_fixed(&node);
-            own.indent = node.child("tblInd").and_then(|n| n.get("w")).and_then(twips);
+            own.indent = indent(&node);
             own.alignment = alignment(&node);
             for name in ["tblCaption", "tblDescription"] {
                 if let Some(text) = node.child(name).and_then(|n| n.val()).filter(|v| !v.trim().is_empty()) {
@@ -437,18 +446,25 @@ pub(super) fn plan(
             };
             let mut own_lines = [None; 4];
             let mut own_fill = None;
+            let mut stands = None;
             let mut mask = 0;
             for (k, of) in style.looks.iter().enumerate() {
                 let Some(sides) = place.sides(k) else { continue };
                 mask |= 1 << k;
                 own_lines = pick(&of.lines, sides, own_lines);
                 own_fill = of.fill.or(own_fill);
+                stands = of.stands.or(stands);
             }
             let whole = place.sides(0).expect("every cell is in the table");
             own_lines = pick(&own.looks[0].lines, whole, own_lines);
             own_lines = pick(&row.lines, whole, own_lines);
             let own_lines = [0, 1, 2, 3].map(|side| cell.lines[side].or(own_lines[side]));
             let fill = cell.fill.or(own.looks[0].fill).or(own_fill).unwrap_or_default();
+            let [mut more, end] = cell.more;
+            if let Some(stands) = cell.stands.or(stands).filter(|stands| *stands != "top") {
+                write!(more, "<w:vAlign w:val=\"{stands}\"/>").unwrap();
+            }
+            more.push_str(&end);
             def.cells.push(CellDef {
                 right: left + edges[to],
                 first_across: cell.across == Some(true),
@@ -458,7 +474,7 @@ pub(super) fn plan(
                 back: fill.back,
                 shade: fill.shade,
                 borders: own_lines.map(|line| Some(line.map_or(line::NONE, |(here, _)| here))),
-                of_word: Some((own_lines.map(|line| line.map(|(_, word)| word)), cell.more)),
+                of_word: Some((own_lines.map(|line| line.map(|(_, word)| word)), more)),
             });
             let text = texts.entry(mask).or_insert_with(|| {
                 let of = style.looks.iter().enumerate().filter(|(k, _)| mask & 1 << k != 0);
@@ -527,6 +543,7 @@ fn raw_cell(xml: &mut Xml, column: i32, mut new_page: Option<&mut bool>) -> RawC
             cell.across = node.child("hMerge").map(|n| n.val() == Some("restart"));
             cell.lines = lines(node.child("tcBorders"));
             cell.fill = node.child("shd").map(fill);
+            cell.stands = stands(&node);
             cell.more = end_of_cell(&node);
         }
         "p" => match new_page.take() {

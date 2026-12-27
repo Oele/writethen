@@ -506,6 +506,29 @@ fn a_stop_beyond_the_lines() {
     assert_eq!(back.body.paragraphs[0].format.tabs, own.body.paragraphs[0].format.tabs);
 }
 
+/// A style of tables may say where the text stands in the height of its cells, each of which may say otherwise.
+#[test]
+fn text_in_the_middle_of_cells_by_a_style() {
+    let styles = "<w:style w:type=\"table\" w:styleId=\"Mid\"><w:name w:val=\"Mid\"/><w:tcPr><w:vAlign w:val=\"center\"/>\
+        </w:tcPr><w:tblStylePr w:type=\"firstRow\"><w:tcPr><w:vAlign w:val=\"bottom\"/></w:tcPr></w:tblStylePr></w:style>";
+    let row = |props: &str| {
+        format!(
+            "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{props}</w:tcPr>{}</w:tc></w:tr>",
+            p("a")
+        )
+    };
+    let props = "<w:tblPr><w:tblStyle w:val=\"Mid\"/><w:tblLook w:val=\"0020\"/></w:tblPr>";
+    let own = row("<w:vAlign w:val=\"top\"/><w:hideMark/>");
+    let body = format!("<w:tbl>{props}{}{}{own}</w:tbl>{}", row(""), row("<w:hideMark/>"), p("b"));
+    let parts = saved(&opened(&body, &[("styles", styles)]).document);
+    let ends: Vec<_> = rows(&parts)
+        .iter()
+        .map(|row| row.split_once("</w:tcPr>").unwrap().0.rsplit_once(" w:type=\"dxa\"/>").unwrap().1)
+        .collect();
+    let middle = "<w:vAlign w:val=\"center\"/><w:hideMark/>";
+    assert_eq!(ends, ["<w:vAlign w:val=\"bottom\"/>", middle, "<w:hideMark/>"]);
+}
+
 /// WriteNow keeps the whole paragraph below a heading on its page, and Word only the first lines.
 #[test]
 fn a_page_may_end_where_it_did() {
