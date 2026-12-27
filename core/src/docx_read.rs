@@ -1024,8 +1024,12 @@ impl<'p> Walker<'p> {
             }
             (Ns::Diagram, "relIds") => {
                 let data = e.get_in(Ns::R, "dm").and_then(|id| self.package.text(&part.inside(id)?));
-                self.diagram(&data.unwrap_or_default());
+                self.diagram(drawn_text(&mut Xml::new(&data.unwrap_or_default())));
                 return Some(End::Nothing);
+            }
+            // Of a drawing that came from another program and is locked here.
+            (Ns::A, "txBody") => {
+                self.diagram(drawn_text(xml));
             }
             // Settings of objects, some of which are texts.
             (Ns::O, _) => xml.skip(),
@@ -1063,8 +1067,7 @@ impl<'p> Walker<'p> {
     }
 
     /// The text of a list that Word draws stands behind the paragraph that the drawing hangs on.
-    fn diagram(&mut self, data: &str) {
-        let paragraphs = drawn_text(data);
+    fn diagram(&mut self, paragraphs: Vec<String>) {
         if paragraphs.is_empty() || self.names.r.state.dest != Dest::Text {
             return;
         }
@@ -1699,14 +1702,16 @@ fn shows_something(text: &str) -> bool {
 }
 
 /// The paragraphs of text in a drawing's own vocabulary, but for the empty ones.
-fn drawn_text(text: &str) -> Vec<String> {
-    let mut xml = Xml::new(text);
+fn drawn_text(xml: &mut Xml) -> Vec<String> {
+    let depth = xml.depth();
     let mut paragraphs: Vec<String> = Vec::new();
-    while let Some(event) = xml.next() {
+    while xml.depth() >= depth
+        && let Some(event) = xml.next()
+    {
         match event {
             Event::Start(e) if e.is(Ns::A, "p") => paragraphs.push(String::new()),
             Event::Start(e) if e.is(Ns::A, "t") => {
-                let text = text_of(&mut xml);
+                let text = text_of(xml);
                 paragraphs.last_mut().into_iter().for_each(|p| p.push_str(&text));
             }
             Event::Start(e) if e.is(Ns::A, "br") => {

@@ -933,3 +933,26 @@ fn damaged_files_are_read() {
         }
     }
 }
+
+/// The text of a drawing that came from another program, in that program's words.
+#[test]
+fn text_in_a_locked_drawing() {
+    let drawing = "http://schemas.openxmlformats.org/drawingml/2006/";
+    let shape = |text: &str| {
+        let text = text.replace('|', "</a:t></a:r></a:p><a:p><a:r><a:t>");
+        format!("<a:sp><a:txSp><a:txBody><a:p><a:r><a:t>{text}</a:t></a:r></a:p></a:txBody></a:txSp></a:sp>")
+    };
+    let body = format!(
+        "<w:p><w:r><w:t>before</w:t></w:r><w:r><w:drawing><wp:inline xmlns:wp=\"{drawing}wordprocessingDrawing\">\
+         <a:graphic xmlns:a=\"{drawing}main\"><a:graphicData><lc:lockedCanvas xmlns:lc=\"{drawing}lockedCanvas\">\
+         {}<a:grpSp>{}</a:grpSp></lc:lockedCanvas></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>\
+         <w:r><w:t xml:space=\"preserve\"> it</w:t></w:r></w:p>{}",
+        shape("one|two"),
+        shape("three"),
+        p("after")
+    );
+    let read = opened(&body, &[]);
+    assert_eq!(lines(&read.document.body), "before it\none\ntwo\nthree\nafter");
+    assert!(read.lost.has(Loss::Boxes));
+    assert_eq!(read.left_out.said(Language::ENGLISH), None);
+}

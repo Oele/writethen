@@ -57,7 +57,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Numbered lists and bullets | Each number or bullet is typed, with a tab after it, as Word had it when the file was saved |
 | Tracked changes | As if all were accepted: what was put in is there, what was taken out is not, *and that is said* |
 | Comments | Left out, *and their number is said* |
-| Text boxes, and the text in drawings and diagrams | Paragraphs, behind the one they belong to |
+| Text boxes, and the text in drawings and diagrams, also in those of Office 2007 that cannot be changed | Paragraphs, behind the one they belong to |
 | Page number, date and time | They keep being up to date |
 | Other fields: a table of contents, references, form fields | The text that they showed last |
 | Links | Their text |
