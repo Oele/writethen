@@ -63,10 +63,15 @@ extension SelfTest {
         let place = window.frame
         let isOpen = Panels.find.isOpen
         Panels.find.open()
+        // The window says that it is as large as the screen before it is, and macOS does not turn it back on its way.
+        var arrived: [Notification.Name] = []
+        let watches = [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { _ in arrived.append(name) }
+        }
+        defer { watches.forEach { NotificationCenter.default.removeObserver($0) } }
         window.toggleFullScreen(nil)
-        wait { window.styleMask.contains(.fullScreen) }
-        // It takes about a second to get there.
-        for _ in 0..<4 { wait() }
+        wait { arrived == [NSWindow.didEnterFullScreenNotification] }
+        for _ in 0..<2 { wait() }
         guard window.styleMask.contains(.fullScreen) else { return print("      no full screen here") }
         print("      a panel that was open is there: \(Panels.find.panel.isOnActiveSpace)")
         Panels.find.open()
@@ -77,9 +82,8 @@ extension SelfTest {
         picture(controller, "windows-full-screen")
         if !isOpen { Panels.find.panel.close() }
         window.toggleFullScreen(nil)
-        wait { !window.styleMask.contains(.fullScreen) }
-        for _ in 0..<4 { wait() }
-        wait { window.frame == place }
+        wait { arrived.count == 2 && window.frame == place }
+        wait()
         expect(window.frame == place, "and back where it was: \(window.frame), \(place)")
     }
 }
