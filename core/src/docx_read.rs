@@ -1281,10 +1281,11 @@ impl<'p> Walker<'p> {
             // Not in the style of the first letters after it.
             r.state.chars =
                 Chars { hidden: false, underline: Underline::None, style: None, language: 0, ..chars };
-            let of_word = r.of_word.take();
+            // Text of its own, also behind what brings in a header, which gets the same looks.
+            let of_word = r.of_word.replace(Arc::default());
             label.text.chars().chain(label.after.chars()).for_each(|c| r.put_text(c));
             // What shows of it, which its signs decide too.
-            let is_own = |p: &&mut Piece| !p.text.starts_with([special::HEADER, special::FOOTER]);
+            let is_own = |p: &&mut Piece| p.of_word.is_some();
             let mut pieces = std::mem::take(&mut r.builder().pieces);
             let text: String = pieces.iter_mut().filter(is_own).map(|p| p.text.as_str()).collect();
             for piece in pieces.iter_mut().filter(is_own) {

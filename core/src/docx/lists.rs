@@ -9,7 +9,7 @@ use super::styles::Styles;
 use super::{HEAD, SPACES};
 use crate::document::{Document, Paragraph, special};
 use crate::docx_read::lists::{Level, Lists, Words};
-use crate::format::{CharFormat, Exact, Underline};
+use crate::format::{CharFormat, Exact, Underline, VerticalPosition};
 use crate::of_word::Label;
 
 /// A paragraph that is an item of a list.
@@ -54,7 +54,7 @@ impl Numbers {
         let only_marks = |text: &str| text.chars().all(|c| matches!(c, special::HEADER | special::FOOTER));
         let (mut offset, mut from) = (0, 0);
         let mut found: Option<&Label> = None;
-        let mut mark = p.mark.clone();
+        let mut mark = None;
         for run in p.runs() {
             let text = &p.text()[offset..offset + run.len];
             let label = run.of_word.as_ref().and_then(|of| of.label.as_ref());
@@ -66,7 +66,12 @@ impl Numbers {
             }
             if let Some(label) = label {
                 let words = &lists.level(&label.list, label.level)?.chars;
-                mark = Some(fit(mark.as_ref(), &run.format, &label.look, words)?);
+                let looks = fit(p.mark.as_ref(), &run.format, &label.look, words)?;
+                // It has one look in Word.
+                if mark.as_ref().is_some_and(|mark| *mark != looks) {
+                    return None;
+                }
+                mark = Some(looks);
             }
             offset += run.len;
         }
@@ -206,6 +211,10 @@ fn fit(mark: Option<&CharFormat>, now: &CharFormat, look: &CharFormat, words: &W
         };
     }
     let raised = &["up", "super", "sub", "nosupersub"];
+    // A mark is only raised in the file if the text before it is.
+    if now.vertical != look.vertical && now.vertical != VerticalPosition::Normal {
+        return None;
+    }
     // Word's number is not underlined here, whatever its paragraph's mark is, nor has it a style.
     let underline = if now.underline == look.underline { mark.underline } else { now.underline };
     let is_underlined = words.iter().any(|(word, _)| word.starts_with("ul"));

@@ -230,6 +230,15 @@ fn a_number_looks_as_it_does_here() {
     let parts = saved(&doc);
     assert_eq!((items(&parts).as_str(), numbers(&doc).as_str()), ("-#####", "10 b10 10 10 b10 10"));
     assert_eq!(parts.shown().join("\n"), lines(&doc.body));
+    // One that is raised is so in the file if it is text.
+    let doc = edited(list(), |s| {
+        choose(s, (1, 0), (1, 3));
+        s.style(crate::session::StyleCommand::Superscript);
+    });
+    let file = to_docx(&doc, &Even);
+    assert_eq!(items(&Parts::of(&file)), "#-####");
+    let raise = |doc: &Document| doc.body.paragraphs[1].format_after(0).vertical;
+    assert_eq!(raise(&read(&file, &[], &Even).unwrap().document), raise(&doc));
 }
 
 /// A heading that is numbered by its style.
@@ -1230,6 +1239,22 @@ fn the_room_in_cells_is_not_that_of_the_style() {
     }
 }
 
+/// An item under a new header, whose number looks as all text does, stays an item.
+#[test]
+fn an_item_where_a_header_begins() {
+    let body = item(7, 1, "first")
+        + &item(7, 1, "second")
+        + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/></w:sectPr>";
+    let relations =
+        "<Relationships><Relationship Id=\"h\" Type=\"x/header\" Target=\"header1.xml\"/></Relationships>";
+    let header = format!("<w:hdr {SPACES}>{}</w:hdr>", p("above"));
+    let parts =
+        [("numbering", NUMBERS), ("word/_rels/document.xml.rels", relations), ("word/header1.xml", &header)];
+    let doc = opened(&body, &parts).document;
+    assert_eq!(lines(&doc.body), "\u{e001}a.\tfirst\nb.\tsecond");
+    assert_eq!(items(&saved(&doc)), "##");
+}
+
 /// What WriteThen notes for itself has a name that each part says it has: without it no program can read the file.
 #[test]
 fn own_words_are_told_in_each_part() {
@@ -1254,6 +1279,20 @@ fn own_words_are_told_in_each_part() {
     // Also where the room for the header is another one, and the page is no longer like the file's.
     doc.paper.header += Twips::points(20);
     check(&doc);
+}
+
+/// A number of which a part looks otherwise is text: Word has one look for it.
+#[test]
+fn a_number_of_two_looks() {
+    let doc = edited(list(), |s| {
+        choose(s, (2, 0), (2, 2));
+        s.style(crate::session::StyleCommand::Color(crate::format::Rgb { red: 0xffff, green: 0, blue: 0 }));
+    });
+    let parts = saved(&doc);
+    assert_eq!(items(&parts), "##-###");
+    assert_eq!(parts.shown().join("\n"), lines(&doc.body));
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(differs(&doc, &back, &Even), None);
 }
 
 /// The page has the margins that most of the text has. A table stays where it is when these change, there and here.
