@@ -303,8 +303,7 @@ pageTest("a document of Word in a program", async (tab) => {
   await becomes("a window for the other", () => last("show")?.file, 2);
   // In an empty one it is the document's own file, which is not written over without a question, also not by Save As….
   await tab.menu("File", "New");
-  await page.reload();
-  await tab.ready();
+  await tab.reload();
   await tab.menu("File", "Open…");
   await tab.asked(TOLD);
   await tab.answer("OK");
