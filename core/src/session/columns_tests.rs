@@ -230,3 +230,21 @@ fn a_line_that_is_out_of_view_is_let_go() {
     assert_eq!((s.target, edges(&s)), (Part::Footnote(0), vec![0, 155, 310, 466]));
     assert!(s.document().footnotes[0].text().ends_with("note"));
 }
+
+/// Nor one in a header that Revert takes away while the button is down.
+#[test]
+fn a_line_goes_with_its_header() {
+    let mut s = Session::new(Tens);
+    s.set_habits(Habits::Today);
+    s.type_text("Alpha");
+    let saved = s.document();
+    s.insert_header_footer(false);
+    s.insert_table_with(1, 3, 2);
+    let line = s.view().columns[0];
+    s.click_view(line.x + 2.0, line.y + 5.0, 1);
+    s.extend_view(line.x + 42.0, line.y + 5.0);
+    s.revert(saved.clone(), Selection::caret(Position::new(0, 0)));
+    s.view();
+    s.release();
+    assert_eq!(s.document(), saved);
+}

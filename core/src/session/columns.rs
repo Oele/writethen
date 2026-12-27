@@ -89,7 +89,7 @@ impl<M: Metrics> Session<M> {
     /// Where the view has lines that can be dragged, and the line where a drag has brought it.
     pub(super) fn show_columns(&self, view: &mut crate::view::View, visible: &std::ops::Range<f64>) {
         view.columns = self.column_lines(visible).iter().map(|line| line.place).collect();
-        if let Some(Drag { line, .. }) = self.column.filter(|drag| drag.by != 0.0) {
+        if let Some(Drag { line, .. }) = self.dragged().filter(|drag| drag.by != 0.0) {
             let by = f64::from(self.dragged_to() - line.at);
             let x = line.place.x + REACH + if line.both { (by / 2.0).floor() } else { by };
             view.rules.push(Rect { x, y: line.table.0, width: 1.0, height: line.table.1 });
@@ -106,16 +106,15 @@ impl<M: Metrics> Session<M> {
         self.column.is_some()
     }
 
-    /// Lets go of a line that the window shows no more: a key can bring the notes while the button is down.
-    fn leave_line_out_of_view(&mut self) {
-        if self.column.is_some_and(|drag| !self.homes_of(self.view_kind).contains(&drag.line.home)) {
-            self.column = None;
-        }
+    /// The line that is being dragged, if the window still shows its text: a key can bring the notes, or take a header
+    /// back, while the button is down.
+    fn dragged(&self) -> Option<Drag> {
+        self.column.filter(|drag| self.homes_of(self.view_kind).contains(&drag.line.home))
     }
 
     /// Whether a line is being dragged, which is then moved on to there.
     pub(super) fn drag_column(&mut self, x: f64) -> bool {
-        self.leave_line_out_of_view();
+        self.column = self.dragged();
         if let Some(drag) = &mut self.column {
             drag.by = x - drag.from.0;
         }
@@ -124,7 +123,7 @@ impl<M: Metrics> Session<M> {
 
     /// Where the dragged line is now, as far as the columns beside it and the margins let it.
     fn dragged_to(&self) -> i16 {
-        let Some(Drag { line, by, .. }) = self.column else { return 0 };
+        let Some(Drag { line, by, .. }) = self.dragged() else { return 0 };
         let story = self.now(line.home);
         let paragraph = story.paragraphs.get(line.paragraph);
         let Some(t) = paragraph.and_then(|p| p.table_before.as_deref()) else { return line.at };
@@ -146,7 +145,7 @@ impl<M: Metrics> Session<M> {
     /// The end of a drag of a line is a step of its own. Where it was taken and let go at the same place, that
     /// was a click in the text.
     pub(super) fn finish_column(&mut self) {
-        self.leave_line_out_of_view();
+        self.column = self.dragged();
         let to = self.dragged_to();
         let Some(Drag { line, from, by }) = self.column.take() else { return };
         if by == 0.0 {

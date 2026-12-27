@@ -567,6 +567,8 @@ pub fn parted(a: &str, b: &str) -> Option<String> {
 pub struct Trail {
     past: Vec<Taken>,
     future: Vec<Taken>,
+    /// What could be redone before the last step. It can again once typing has taken that step's text out.
+    given_up: Vec<Taken>,
 }
 
 /// A step in a [`Trail`].
@@ -601,7 +603,10 @@ impl Trail {
         // A change after one Undo leaves as many steps as Redo does.
         let (again, back) = (done == "redo" && redo < redone, undo + 1 == undone && redo == redone + 1);
         let mut wrong = None;
-        if (again || back)
+        if done != "undo" && undo + 1 == undone && !self.given_up.is_empty() && redo == self.given_up.len() {
+            self.past.pop();
+            self.future = std::mem::take(&mut self.given_up);
+        } else if (again || back)
             && let Some(taken) = if again { self.future.pop() } else { self.past.pop() }
         {
             let doc = taken.doc.map(|doc| [doc, s.document()].map(|doc| format!("{:?}", doc.unchosen())));
@@ -633,6 +638,7 @@ impl Trail {
             }
             if undo > undone {
                 self.past.push(Taken { what: done.clone(), doc: known.then_some(was), place });
+                self.given_up = std::mem::take(&mut self.future);
             }
             self.past.resize_with(undo, Taken::default);
             if redo == 0 {

@@ -2856,8 +2856,9 @@ impl<M: Metrics> Session<M> {
             // Two styles of the source with one name are one here: no ring comes of that.
             let base = if self.rest.styles.can_base(here, base) { base } else { 0 };
             if let Some(t) = self.rest.styles.get_mut(here) {
-                // And what follows them (ST13 importnext).
-                (t.based_on, t.next) = (base, number_of(next, &old));
+                // And what follows them (ST13 importnext). Itself is none.
+                (t.based_on, t.next) =
+                    (base, Some(number_of(next, &old)).filter(|&n| n != here).unwrap_or(0));
             }
         }
         self.follow_styles(&old, &[]);
@@ -7845,6 +7846,14 @@ mod tests {
         assert_eq!(of(&s, "Own"), ("Par".into(), 18));
         s.import_styles(&sheet(&[("Kid", 0, 9), ("Kid", 10, 9), ("Par", 8, 9)]));
         assert_eq!(s.styles().paragraph_menu().len(), 9);
+        // Nor does one follow itself then, for which 0 stands.
+        let mut two = sheet(&[("Kid", 0, 9), ("Kid", 0, 9)]);
+        two.get_mut(8).unwrap().next = 9;
+        two.get_mut(9).unwrap().next = 8;
+        s.import_styles(&two);
+        let follows =
+            |(n, s): (usize, &Option<Style>)| s.as_ref().is_some_and(|s| usize::from(s.next) == n + 1);
+        assert!(!s.styles().0.iter().enumerate().any(follows));
     }
 
     /// Whatever the style sheet holds, all that can be done with styles ends. (The readers break a ring,
