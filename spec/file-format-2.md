@@ -163,6 +163,7 @@ WriteThen reads what WriteNow 4 made of these files (O1 and O2, 86 documents, an
 
 A user can hardly notice these: WriteThen reads the old documents at hand as WriteNow 4 does ("Opening").
 
+- The ruler of the first paragraph of the first header: WriteNow 4 gives it its own, centred, with single line spacing (16 points in Geneva 12) and margins of 1¼ inch, whatever the file says; all other paragraphs, headers and footers keep theirs (HB2 older: four documents, two boots each, and one that WriteThen wrote, once). With a return before it that has no records it keeps its ruler, and the return is what gets WriteNow's own (tried twice). Before a later header such a return takes the line height that holds where the text before it ends. WriteThen does not write one, as it would come back as a line that nobody typed.
 - How far down WriteNow 4 opens such a document when the place is on a later page. One of 80 lines that WriteThen wrote with 1087 points as its place, on the second of three pages, opened at 281, the end of the first page (WP1 ours-older, once); BatchPrint_Manual opened at its 2576. WriteThen goes to the place itself.
 - The words marked *unknown* above, the flag 0x08 of index entries before all.
 - Whether it is the number of columns or their width that gives headers without a ruler a margin of a sixteenth of the column: the documents with one column all had one of 530 points or more, those with more columns had 306 or less.
