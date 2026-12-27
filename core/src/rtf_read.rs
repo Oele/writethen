@@ -172,6 +172,10 @@ pub(crate) struct Para {
     pub(crate) new_page: bool,
     pub(crate) in_table: bool,
     pub(crate) room: Room,
+    /// The room above and below is as in a web page, whatever `room` says.
+    pub(crate) as_in_web: [bool; 2],
+    /// The number of the list that it is an item of, or 0.
+    pub(crate) list: i32,
 }
 
 impl Default for Para {
@@ -191,7 +195,17 @@ impl Default for Para {
             new_page: false,
             in_table: false,
             room: Room::default(),
+            as_in_web: [false; 2],
+            list: 0,
         }
+    }
+}
+
+impl Para {
+    fn room(&self) -> Room {
+        let [above, below] = self.as_in_web.map(|web| web.then_some(Twips::points(14)));
+        let Room { above: own_above, below: own_below, .. } = self.room;
+        Room { above: above.unwrap_or(own_above), below: below.unwrap_or(own_below), ..self.room }
     }
 }
 
@@ -297,6 +311,8 @@ pub(crate) struct Builder {
     break_before: Break,
     /// It goes on after a line break: its first line starts where the others do.
     goes_on: bool,
+    /// The list of the paragraph before it, or 0, if the room below that one is as in a web page.
+    list: Option<i32>,
     /// The table rows before it, the cells of the row being read, and the paragraphs of the cell.
     rows: Vec<Row>,
     cells: Vec<Story>,
@@ -1051,7 +1067,9 @@ impl<'a> Reader<'a> {
         let mut para = self.state.para.clone();
         if std::mem::take(&mut self.builder().goes_on) {
             para.first = 0;
+            (para.room.above, para.as_in_web[0]) = (Twips(0), false);
         }
+        self.room_in_web(&mut para, in_cell);
         let tallest = pieces.iter().map(|p| p.chars).max_by_key(|c| c.size).unwrap_or(chars);
         let paper = self.paper_here();
         let mark = self.format(self.readable(chars, paper));
@@ -1095,6 +1113,26 @@ impl<'a> Reader<'a> {
         }
         self.builder().done.push(Done { paragraph, keep: para.keep, keep_next: para.keep_next });
         self.put_boxes();
+    }
+
+    /// There is no room in a web page above what a page or a cell begins with, and none between the items of a list.
+    fn room_in_web(&mut self, para: &mut Para, in_cell: bool) {
+        let builder = self.builder();
+        let is_first = match in_cell {
+            true => builder.cell.is_empty(),
+            false => builder.done.is_empty() && builder.rows.is_empty(),
+        };
+        let before = builder.list.take().filter(|_| !is_first && (in_cell || builder.rows.is_empty()));
+        let is_next_item = para.list != 0 && before == Some(para.list);
+        if para.as_in_web[0] && (is_first || is_next_item) {
+            (para.room.above, para.as_in_web[0]) = (Twips(0), false);
+            let before = match in_cell {
+                true => builder.cell.last_mut(),
+                false => builder.done.last_mut().map(|done| &mut done.paragraph),
+            };
+            before.into_iter().for_each(|before| before.format.room.below = Twips(0));
+        }
+        builder.list = para.as_in_web[1].then_some(para.list);
     }
 
     /// The text of a box stands behind the paragraph that it hangs on, as in a .docx.
@@ -1375,7 +1413,13 @@ impl<'a> Reader<'a> {
     /// Ends a cell whose last paragraph has its end.
     pub(crate) fn close_cell(&mut self) {
         let builder = self.builder();
-        let paragraphs = std::mem::take(&mut builder.cell);
+        let mut paragraphs = std::mem::take(&mut builder.cell);
+        // Nor is there any below the last one.
+        if builder.list.take().is_some()
+            && let Some(last) = paragraphs.last_mut()
+        {
+            last.format.room.below = Twips(0);
+        }
         if !paragraphs.is_empty() {
             builder.cells.push(story_of(paragraphs));
         }
@@ -1619,7 +1663,7 @@ impl<'a> Reader<'a> {
                 n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
             },
             tabs: Vec::new(),
-            room: p.room,
+            room: p.room(),
         };
         // The text needs some room.
         if !in_cell && !self.ours && width - format.left_margin - format.right_margin < Twips::points(36) {
@@ -2681,9 +2725,8 @@ pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> 
         "sb" => p.room.above = Twips(value.clamp(0, Room::MOST.0)),
         "sa" => p.room.below = Twips(value.clamp(0, Room::MOST.0)),
         // As much as a web page has between its paragraphs.
-        "sbauto" if n == Some(1) => p.room.above = Twips::points(14),
-        "saauto" if n == Some(1) => p.room.below = Twips::points(14),
-        "sbauto" | "saauto" => {}
+        "sbauto" => p.as_in_web[0] = on,
+        "saauto" => p.as_in_web[1] = on,
         "contextualspace" => p.room.none_between = on,
         _ => return false,
     }

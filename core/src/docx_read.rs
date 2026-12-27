@@ -199,15 +199,16 @@ fn para_words(node: &Node) -> Words {
                     words.extend([("sl", Some(line)), ("slmult", Some(times))]);
                 }
                 // In hundredths of a line, or as a browser would have it, or in twips.
-                for (word, by_itself, lines, twips) in [
-                    ("sb", "beforeAutospacing", "beforeLines", "before"),
-                    ("sa", "afterAutospacing", "afterLines", "after"),
+                for (word, as_in_web, by_itself, lines, twips) in [
+                    ("sb", "sbauto", "beforeAutospacing", "beforeLines", "before"),
+                    ("sa", "saauto", "afterAutospacing", "afterLines", "after"),
                 ] {
-                    let auto = n.get(by_itself).filter(|v| matches!(*v, "1" | "true" | "on")).map(|_| 280);
+                    let auto = n.get(by_itself).map(|v| i32::from(matches!(v, "1" | "true" | "on")));
+                    words.extend(auto.map(|auto| (as_in_web, Some(auto))));
                     let lines = || {
                         n.get(lines)?.parse().ok().filter(|&v: &i32| v != 0).map(|v| v.saturating_mul(12) / 5)
                     };
-                    let room = auto.or_else(lines).or_else(|| measure(twips));
+                    let room = lines().or_else(|| measure(twips));
                     words.extend(room.map(|v| (word, Some(v))));
                 }
             }
@@ -1192,6 +1193,7 @@ impl<'p> Walker<'p> {
             {
                 level.para.iter().for_each(|&(word, n)| _ = apply(word, n, &mut chars, &mut para));
             }
+            para.list = list.parse().unwrap_or(0);
             if !self.flow.joined || is("numPr") {
                 self.flow.label = self.lists.next(list, level);
             }

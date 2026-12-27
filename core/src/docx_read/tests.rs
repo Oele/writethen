@@ -934,6 +934,39 @@ fn damaged_files_are_read() {
     }
 }
 
+/// As in a web page there is no room between the items of a list, above the first paragraph of a page or a cell, and
+/// below the last one of a cell.
+#[test]
+fn room_as_in_a_web_page() {
+    let web =
+        "<w:spacing w:before=\"100\" w:beforeAutospacing=\"1\" w:after=\"100\" w:afterAutospacing=\"1\"/>";
+    let of = |props: &str| p("a").replace("<w:p>", &format!("<w:p><w:pPr>{props}{web}</w:pPr>"));
+    let item = "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr>";
+    let body = [of(""), of(""), of(item), of(item), of(""), p("b")].concat();
+    let rooms = |story: &Story| -> Vec<_> {
+        let rooms = story.paragraphs.iter().map(|p| p.format.room);
+        rooms.map(|room| (room.above.0 / 20, room.below.0 / 20)).collect()
+    };
+    let doc = opened(&body, &[("numbering", again::NUMBERS)]).document;
+    assert_eq!(rooms(&doc.body), [(0, 14), (14, 14), (14, 0), (0, 14), (14, 14), (0, 0)]);
+    let cell = again::table("", 0..1).replace("<w:p>", &format!("<w:p><w:pPr>{web}</w:pPr>"));
+    let cell = cell.replacen("</w:tc>", &(of("") + "</w:tc>"), 1);
+    let doc = opened(&(cell + &p("")), &[]).document;
+    let story = &doc.body.paragraphs[0].table_before.as_ref().unwrap().cells[0].story;
+    assert_eq!(rooms(story), [(0, 14), (14, 0)]);
+    // What a paragraph says of the room in points does not count, unless it says that it is no web page's.
+    let styles = format!(
+        "<w:style w:type=\"paragraph\" w:styleId=\"Web\"><w:name w:val=\"Web\"/><w:pPr>{web}</w:pPr></w:style>"
+    );
+    let of = |says: &str| {
+        let props = format!("<w:pStyle w:val=\"Web\"/><w:spacing w:before=\"40\"{says}/>");
+        p("b").replace("<w:p>", &format!("<w:p><w:pPr>{props}</w:pPr>"))
+    };
+    let body = p("a") + &of("") + &of(" w:beforeAutospacing=\"0\"");
+    let doc = opened(&body, &[("styles", &styles)]).document;
+    assert_eq!(rooms(&doc.body), [(0, 0), (14, 14), (2, 14)]);
+}
+
 /// The text of a drawing that came from another program, in that program's words.
 #[test]
 fn text_in_a_locked_drawing() {
