@@ -64,6 +64,7 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
         return Err(format!("written and read: {:?} {:?}", doc.styles.0.get(at), back.styles.0.get(at)));
     }
     let mut said = doc.clone();
+    forget_word(&mut said);
     let window = paginate::PageFrame::of(&doc.paper).window();
     let blocks = writethen_core::wn::main_text_blocks(&bytes).map_err(|e| format!("blocks: {e:?}"))?;
     if blocks.iter().any(|(_, height, _)| f64::from(*height) > window) {
@@ -90,6 +91,18 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     }
     let second = older(&first)?.ok_or("too large for WriteNow 2.2 the second time")?;
     differ(&first, &second).map_or(Ok(()), |d| Err(format!("as WriteNow 2.2 again: {d}")))
+}
+
+/// Takes away what a document of Word says of keeping paragraphs: a file of WriteNow has no place for it.
+fn forget_word(doc: &mut Document) {
+    fn of(story: &mut Story) {
+        for p in &mut story.paragraphs {
+            p.keeps_in_word = None;
+            p.table_before.iter_mut().flat_map(|t| &mut t.cells).for_each(|cell| of(&mut cell.story));
+        }
+    }
+    let bands = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+    bands.chain([&mut doc.body]).for_each(of);
 }
 
 /// Takes Keep on Same Page off the runs that start with a table where the read document has none: files of
