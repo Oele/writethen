@@ -5,7 +5,7 @@ use std::fmt::Write;
 use std::sync::Arc;
 
 use super::Writer;
-use crate::document::{Cell, Table};
+use crate::document::{Cell, Paragraph, Table};
 use crate::format::{Alignment, Rgb, Room};
 use crate::of_word::table::{OfCell, OfLine, OfPlace};
 use crate::style;
@@ -254,10 +254,18 @@ impl Writer<'_> {
                 }
                 out.extend(of_cell.map(|of| of.more.as_str()));
                 out.push_str("</w:tcPr>");
-                if is_within {
+                let place = (crate::table::text_width(cell), self.origin.in_cell(self.doc, cell));
+                let last = cell.story.paragraphs.last().filter(|_| of_cell.is_some());
+                if let Some(last) = last.filter(|_| is_within) {
+                    // What goes on from the row above shows nothing, and needs no more room than the cell's text.
+                    let mut line =
+                        Paragraph::new("", last.format_at(last.text().len()).clone(), last.format.clone());
+                    line.format.tabs = Vec::new();
+                    let (keeps, room) = (super::keeps(&line, false, false, false), line.format.room);
+                    self.paragraph(&[line], room, style::TABLE, Some(place), keeps, "");
+                } else if is_within {
                     out.push_str("<w:p/>");
                 } else {
-                    let place = (crate::table::text_width(cell), self.origin.in_cell(self.doc, cell));
                     let mut left = &cell.story.paragraphs[..];
                     while let Some(p) = left.first() {
                         let lines = self.lines(left, style::TABLE, Some(place), |_| false);

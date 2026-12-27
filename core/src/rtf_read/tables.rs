@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use crate::document::{Cell, CellFormat, CellRect, Paragraph, Story, Table};
+use crate::document::{Cell, CellFormat, CellRect, Paragraph, Run, Story, Table};
 use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::of_word::OfCell;
@@ -204,9 +204,10 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
     Line { height, pieces }
 }
 
-/// The paragraphs of a cell that is joined to another, unless it is empty.
+/// The paragraphs of a cell that is joined to another, unless it is empty or has only the numbers and bullets of a list.
 fn worthy(story: Story) -> Vec<Paragraph> {
-    if story.paragraphs.iter().all(|p| p.text().is_empty()) {
+    let is_label = |run: &Run| run.of_word.as_ref().is_some_and(|of| of.label.is_some());
+    if story.paragraphs.iter().all(|p| p.runs().iter().all(|run| run.len == 0 || is_label(run))) {
         Vec::new()
     } else {
         story.paragraphs.into_vec()

@@ -1824,6 +1824,34 @@ fn styles_are_called_what_they_were() {
     assert!(saved(&doc).part("word/styles.xml").contains("<w:name w:val=\"Below\"/>"));
 }
 
+/// Word may give the part of a joined cell in the rows below its first the room of an empty line: that is as low there as
+/// the cell's own lines, and not as those of all text.
+#[test]
+fn the_lower_parts_of_a_joined_cell() {
+    let styles = "<w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after=\"160\"/></w:pPr></w:pPrDefault></w:docDefaults>";
+    let low = "<w:spacing w:after=\"0\"/><w:rPr><w:sz w:val=\"12\"/><w:szCs w:val=\"12\"/></w:rPr>";
+    let cell = |props: &str, text: &str| {
+        let text = p(text).replace("<w:p>", &format!("<w:p><w:pPr>{low}</w:pPr>"));
+        let text = text.replace("<w:r>", "<w:r><w:rPr><w:sz w:val=\"12\"/></w:rPr>");
+        format!("<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/>{props}</w:tcPr>{text}</w:tc>")
+    };
+    let row = |props: &str, text: &str| format!("<w:tr>{}{}</w:tr>", cell(props, text), cell("", "b"));
+    let grid = "<w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>";
+    let rows = row("<w:vMerge w:val=\"restart\"/>", "a") + &row("<w:vMerge/>", "");
+    let doc = opened(&format!("<w:tbl>{grid}{rows}</w:tbl>{}", p("")), &[("styles", styles)]).document;
+    let parts = saved(&doc);
+    let rest = after(after(parts.part("word/document.xml"), "<w:vMerge/>"), "</w:tcPr>");
+    assert!(rest.starts_with(&format!("<w:p><w:pPr>{low}</w:pPr></w:p></w:tc>")), "{rest}");
+    // A bullet alone in it does not show in Word either.
+    let list = "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr>";
+    let rows = rows.replacen(low, &format!("{list}{low}"), 3);
+    let parts = [("styles", styles), ("numbering", NUMBERS)];
+    let doc = opened(&format!("<w:tbl>{grid}{rows}</w:tbl>{}", p("")), &parts).document;
+    let cells = &doc.body.paragraphs[0].table_before.as_ref().unwrap().cells;
+    let joined: Vec<_> = cells[0].story.paragraphs.iter().map(|p| p.text().len()).collect();
+    assert!(joined.len() == 1 && joined[0] > 1, "{joined:?}");
+}
+
 /// Letters that stand closer to each other, or are one sign, make lines of another length in Word.
 #[test]
 fn letters_that_fit_together() {
