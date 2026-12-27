@@ -630,7 +630,7 @@ impl<'p> Walker<'p> {
             outer: Vec::new(),
             ruby: None,
             notes: HashMap::new(),
-            old_tables: true,
+            old_tables: kept::settings(&package.settings).has_old_tables(),
             mark_after_break: false,
             pictures: Pictures::new(pictures),
             drawing: Drawing::default(),
@@ -666,9 +666,6 @@ impl<'p> Walker<'p> {
                 "defaultTabStop" => r.default_tab = node.val().and_then(twips).unwrap_or(720),
                 "footnotePr" => r.first_note = start_of_notes(&node).unwrap_or(1),
                 "compat" => {
-                    let mode = |n: &Node| n.get("name") == Some("compatibilityMode");
-                    let mode = node.children.iter().find(|n| mode(n)).and_then(|n| n.val()?.parse().ok());
-                    self.old_tables = mode.unwrap_or(12) < 15;
                     let has = |name| node.child(name).is_some_and(|n| on(n));
                     self.mark_after_break = has("splitPgBreakAndParaMark");
                     if has("doNotUseHTMLParagraphAutoSpacing") {

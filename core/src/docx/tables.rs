@@ -127,7 +127,9 @@ impl Writer<'_> {
             write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
         }
         let mark = as_in_file(placed.is_some_and(|of| is_aligned || at(of) != here), here);
-        write!(out, "<w:tblInd w:w=\"{left}\" w:type=\"dxa\"{mark}/>").unwrap();
+        let is_old = self.doc.word.as_ref().is_some_and(|word| word.settings.has_old_tables());
+        let of_text = left + if is_old { beside_text[3] } else { 0 };
+        write!(out, "<w:tblInd w:w=\"{of_text}\" w:type=\"dxa\"{mark}/>").unwrap();
         if !of_word.as_ref().is_some_and(|of| of.grows) {
             out.push_str("<w:tblLayout w:type=\"fixed\"/>");
         }

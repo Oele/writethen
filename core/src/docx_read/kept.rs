@@ -107,7 +107,7 @@ fn names(styles: &Styles, number: impl Fn(i32) -> Option<(u8, String)>) -> Vec<(
 }
 
 /// The settings that say how the text is written on and set, in the order of the standard.
-fn settings(text: &str) -> Settings {
+pub(super) fn settings(text: &str) -> Settings {
     const FIRST: [&str; 3] = ["writeProtection", "removePersonalInformation", "removeDateAndTime"];
     const BEFORE: [&str; 4] =
         ["trackRevisions", "doNotTrackMoves", "doNotTrackFormatting", "documentProtection"];
@@ -154,13 +154,17 @@ fn settings(text: &str) -> Settings {
         "useWord2013TrackBottomHyphenation",
         "allowHyphenationAtTrackBottom",
     ];
-    let mut settings = Settings::default();
+    let mut settings = Settings { mode: Some(0), ..Settings::default() };
     let mut xml = Xml::new(text);
     while let Some(event) = xml.next() {
         let Event::Start(e) = event else { continue };
         // There are no fields to fill in any more that it could be about.
         if e.ns != Ns::W || e.get("edit") == Some("forms") {
             continue;
+        }
+        if e.name == "compatSetting" && e.get("name") == Some("compatibilityMode") && settings.mode == Some(0)
+        {
+            settings.mode = Some(e.val().and_then(|mode| mode.parse().ok()).unwrap_or(0));
         }
         if let (Some(name), Some(says @ ("0" | "1"))) = (e.get("name"), e.val())
             && e.name == "compatSetting"

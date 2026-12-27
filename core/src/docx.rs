@@ -443,8 +443,9 @@ fn settings(doc: &Document, has_notes: bool, origin: Edges) -> String {
         }
         out.push_str("</w:footnotePr>");
     }
-    // The way of Word 2013 and later; without a word on it the document is one for Word 2007.
-    let mode = compat_setting("compatibilityMode", "15");
+    // What WriteThen makes is laid out as Word 2013 and later do it.
+    let mode = Some(of_word.mode.unwrap_or(15)).filter(|mode| *mode > 0);
+    let mode = mode.map(|mode| compat_setting("compatibilityMode", &mode.to_string())).unwrap_or_default();
     write!(out, "<w:compat>{}{mode}{}</w:compat></w:settings>", of_word.compat, of_word.newer).unwrap();
     out
 }

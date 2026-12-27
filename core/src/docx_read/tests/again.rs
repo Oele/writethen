@@ -921,9 +921,34 @@ fn what_an_older_word_went_by() {
     for _ in 0..2 {
         let parts = saved(&doc);
         let settings = parts.part("word/settings.xml");
-        assert!(settings.contains(&format!("<w:compat>{older}{ours}{signs}</w:compat>")), "{settings}");
+        assert!(settings.contains(&format!("<w:compat>{older}{theirs}{signs}</w:compat>")), "{settings}");
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
+
+    // A document stays one of the Word that it was made for. In an older one the text in a table is as far from the
+    // margin as the table is in a newer one.
+    let place = "<w:tblInd w:w=\"400\" w:type=\"dxa\"/>";
+    let body = format!(
+        "<w:tbl><w:tblPr>{place}</w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr><w:tc>{}</w:tc></w:tr>\
+         </w:tbl>{}",
+        p("a"),
+        p("b")
+    );
+    let places = ["", &theirs, &ours].map(|mode| {
+        let settings = format!("<w:compat>{mode}</w:compat>");
+        let mut doc = opened(&body, &[("settings", &settings)]).document;
+        for _ in 0..2 {
+            let parts = saved(&doc);
+            assert!(parts.part("word/settings.xml").contains(&settings));
+            assert!(parts.part("word/document.xml").contains(place), "{mode}");
+            doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        }
+        let table = doc.body.paragraphs[0].table_before.as_ref().unwrap();
+        table.left(doc.paper.column_width().as_points())
+    });
+    assert_eq!(places, [92.0 - 5.75, 92.0 - 5.75, 92.0]);
+    let made_here = Document::default();
+    assert!(saved(&made_here).part("word/settings.xml").contains(&ours));
 }
 
 /// The page is as long and wide as it was, and its header and its footer are as far from the paper's edge: the empty
@@ -1454,12 +1479,12 @@ fn a_table_while_the_margins_change() {
     for (place, here) in [(203, 1528), (63, 1440)] {
         let props = format!("<w:tblInd w:w=\"{place}\" w:type=\"dxa\"/>");
         let mut doc = opened(&(table(&props, 0..2) + &p("one") + &p("two") + &p("three")), &[]).document;
-        assert_eq!((left(&doc), of(&doc)), (Twips(here), place - 115));
+        assert_eq!((left(&doc), of(&doc)), (Twips(here), place));
         for p in &mut doc.body.paragraphs {
             (p.format.left_margin, p.format.first_line) = (Twips(2880), Twips(2880));
         }
         let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
-        let then = place - 115 - 1440;
+        let then = place - 1440;
         assert_eq!((left(&back), of(&doc), of(&back)), (Twips(here), then, then));
     }
 }

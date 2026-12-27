@@ -298,6 +298,16 @@ pub(crate) struct Settings {
     /// How an older Word set lines, and what newer ones do.
     pub(crate) compat: String,
     pub(crate) newer: String,
+    /// The Word that the document is laid out for, as the file says it: 15 is 2013 and all after it, and 0 stands for a
+    /// file without a word on it, which is one for 2007.
+    pub(crate) mode: Option<u8>,
+}
+
+impl Settings {
+    /// The sides of tables stand out by the room in their cells, as before Word 2013.
+    pub(crate) fn has_old_tables(&self) -> bool {
+        self.mode.is_some_and(|mode| mode < 15)
+    }
 }
 
 /// What File ▸ Properties shows in Word.
