@@ -1267,6 +1267,14 @@ mod tests {
 
     /// Reads the F2 corpus in the private lab, if there is one: each variant changes the ruler of
     /// the one paragraph "Alpha bravo charlie." in one way.
+    /// The size of the sheet in a file's print record.
+    fn sheet(data: &[u8]) -> [u8; 4] {
+        let root = block(data, root_offset(data).unwrap(), kind::ROOT).unwrap();
+        let table = slot_block(data, root, slot::SETTINGS, kind::SETTINGS).unwrap().unwrap();
+        let record = block(data, u32_at(table, 12).unwrap() as usize, kind::PRINT_RECORD).unwrap();
+        record[8 + 26..8 + 30].try_into().unwrap()
+    }
+
     /// F5: one Page Setup setting changed per document. Read as set, and the same after our
     /// writer wrote it.
     #[test]
@@ -1313,8 +1321,10 @@ mod tests {
             }
             assert_eq!((doc.paper, doc.numbering), (paper, numbering), "{name}");
             let metrics = crate::layout::ScreenMetrics::default();
-            let again = read(&crate::wn_write::write(&doc, &metrics)).unwrap();
+            let written = crate::wn_write::write(&doc, &metrics);
+            let again = read(&written).unwrap();
             assert_eq!((again.paper, again.numbering), (paper, numbering), "{name} written");
+            assert_eq!(sheet(&written), sheet(&std::fs::read(&path).unwrap()), "{name}'s sheet");
             seen += 1;
         }
         assert!(seen >= 17, "{seen} documents in {}", dir.display());

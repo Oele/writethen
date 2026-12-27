@@ -1001,6 +1001,21 @@ impl Paper {
         (499, 708, [3, 17, 705, 482]),
     ];
 
+    /// The sheet's height and width in 120ths of an inch, upright and before Reduce or Enlarge, as a Mac's
+    /// printer driver has them (F5: 1320 by 1020 for US Letter, also turned and at 75 %, 1403 by 992 for A4).
+    pub(crate) fn sheet(&self) -> [i16; 2] {
+        let points = |n: Twips| (n.as_points() * f64::from(self.scale) / 100.0).round();
+        let sides = [points(self.full_width()), points(self.height)];
+        let (across, down) = (sides[0].min(sides[1]), sides[0].max(sides[1]));
+        // At 80 % US Letter is 766 points wide, not 765 (D3 reduced), which gives 613 here.
+        let known = Self::SIZES
+            .iter()
+            .map(|(w, h, _)| (f64::from(*w), f64::from(*h)))
+            .find(|(w, h)| (across - w).abs() <= 1.0 && (down - h).abs() <= 1.0);
+        let (across, down) = known.unwrap_or((across, down));
+        [down, across].map(|n| (n * 120.0 / 72.0).round() as i16)
+    }
+
     /// Paper of `width` by `height` points, wider than high for landscape, printed at `scale`
     /// percent: at 75 % US Letter holds 816 by 1056 points (F5 reduce75). A size that was not
     /// measured gets US Letter's unprintable edges (assumed). `None` for sizes no page can have.

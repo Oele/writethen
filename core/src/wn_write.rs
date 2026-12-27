@@ -1004,12 +1004,14 @@ fn style_sheet(styles: &StyleSheet, tables: &mut Tables) -> Coded {
 }
 
 /// The settings block of type 15: 8 zero bytes and a Print Manager print record (`TPrint`,
-/// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %, with the paper's rectangles.
+/// 120 bytes) as LaserWriter 8 makes it for US Letter at 100 %, with the paper's rectangles and size. With
+/// another size than the paper's WriteNow neither prints nor previews before Page Setup is chosen (HB2).
 pub(crate) fn print_record(paper: &Paper) -> Vec<u8> {
     let mut v = vec![0; 8];
     let [top, left, bottom, right] = paper.reach;
     // Landscape changes a bit of wDev (F5).
     let device = if paper.full_width() > paper.height { 0x0345 } else { 0x0347 };
+    let [high, wide] = paper.sheet();
     let words: &[i16] = &[
         3, // iPrVersion
         // prInfo: iDev, iVRes, iHRes, rPage (top, left, bottom, right): as far from the paper's
@@ -1028,8 +1030,8 @@ pub(crate) fn print_record(paper: &Paper) -> Vec<u8> {
         right,
         // prStl: wDev, iPageV, iPageH, then bPort and feed as bytes
         device,
-        1320,
-        1020,
+        high,
+        wide,
         0x0002, //
         // prInfoPT
         0,
@@ -1221,6 +1223,29 @@ mod tests {
         for data in [&new, &text, &opened, &cured] {
             assert_eq!(flags(data), [[0, 0]; 2]);
         }
+    }
+
+    /// HB2: WriteNow asks for Page Setup before it prints a document whose print record has another sheet.
+    #[test]
+    fn the_print_record_has_the_papers_own_sheet() {
+        let sheet = |width, height, scale| {
+            let record = print_record(&Paper::of_size(width, height, scale).unwrap());
+            [26, 28].map(|at| i16::from_be_bytes([record[8 + at], record[9 + at]]))
+        };
+        for (paper, down, across) in
+            [([612.0, 792.0], 1320, 1020), ([595.0, 842.0], 1403, 992), ([420.0, 595.0], 992, 700)]
+        {
+            for scale in [100, 80, 75] {
+                assert_eq!(sheet(paper[0], paper[1], scale), [down, across], "{paper:?} at {scale} %");
+                assert_eq!(sheet(paper[1], paper[0], scale), [down, across], "{paper:?} turned at {scale} %");
+            }
+        }
+        let bound = Paper {
+            width: Twips::points(558),
+            binding: [Twips::points(36), Twips::points(18)],
+            ..Paper::LETTER
+        };
+        assert_eq!(bound.sheet(), [1320, 1020]);
     }
 
     /// HB2: WriteNow takes the height of a header and a footer that is set in Page Setup from 0x152 and 0x14e.
