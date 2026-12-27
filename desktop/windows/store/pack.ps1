@@ -62,4 +62,3 @@ Kit makepri new /pr $tree /cf "$PSScriptRoot\priconfig.xml" /mn "$tree\AppxManif
 Remove-Item -Recurse "$tree\strings"
 Kit makeappx pack /o /d $tree /p $To
 Remove-Item -Recurse $tree
-if ($known.Name -like 'PLACEHOLDER*') { Write-Output "${To}: with placeholders for its name, which the Store refuses" }

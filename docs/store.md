@@ -1,6 +1,6 @@
 # Microsoft's Store
 
-Who installs WriteThen from Microsoft's Store gets no warning, and gets new versions by itself. **It is not there yet**: the package is made and tried out with every change, and waits for a name in the Store.
+Who installs WriteThen from Microsoft's Store gets no warning, and gets new versions by itself. **It is not there yet**: the name is reserved, and the package is made and tried out with every change. What is left is to hand it in.
 
 What is said here of Microsoft's rules and screens was read at Microsoft on 26 December 2026; the page is behind each, with the day that it was last changed. Read it again before you rely on it.
 
@@ -8,7 +8,7 @@ What is said here of Microsoft's rules and screens was read at Microsoft on 26 D
 
 `desktop/windows/store/pack.ps1`, the last step of `desktop/windows/build.sh`, puts the very program of the zip and the installer in `target/desktop/WriteThen-windows-x64.msix`. In `desktop/windows/store/` are:
 
-- `identity.txt`: who WriteThen is in the Store. **It has placeholders now**, with which the Store refuses the package.
+- `identity.txt`: who WriteThen is in the Store. The Store refuses a package that has it otherwise.
 - `AppxManifest.xml`: what Windows is to know. WriteThen is an ordinary program there, with the rights of its user (`runFullTrust`), for Windows 10 version 2004 and later. It opens `.wn`, `.mw`, `.rtf` and `.docx`, as the installer has it. It takes no type from another program; Windows 11 may ask once which of the two is to open a `.docx` or `.rtf`, as after the installer.
 - `strings/`: what Windows shows of it, in English and Dutch.
 
@@ -36,7 +36,7 @@ The owner does this, once. An AI agent must not make the account ([opening an ac
 
 1. **An account** at <https://storedeveloper.microsoft.com>, as an individual developer. That is free if one begins there, takes a personal Microsoft account, and asks for an identity document and a photograph of one's face ([what is new](https://learn.microsoft.com/en-us/windows/apps/publish/whats-new-individual-developer), 2026-04-18). It is for people who do this beside their work; it cannot become a company's account later. For customers there is a *publisher display name*, which one chooses, and the address for support.
 2. **The name**: *New product* ▸ *MSIX or PWA app* ▸ `WriteThen`. It stays reserved for three months without a package.
-3. **The identity**: *Product management* ▸ *Product identity* shows the three lines for `desktop/windows/store/identity.txt`. They are public, as they are in every package. Once they are on main, the next build has them.
+3. **The identity**: *Product management* ▸ *Product identity* shows the three lines that are in `desktop/windows/store/identity.txt`. They are public, as they are in every package.
 4. **The submission**, with a page for each part:
    - *Pricing and availability*: all markets, free.
    - *Properties*: category *Productivity*. It does access personal information, as the Store counts every program with the rights of its user ([10.5.1](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)); the policy is [privacy.md](privacy.md). Website and support: this repository and its issues.
