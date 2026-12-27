@@ -91,7 +91,14 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 
 ## Files of today's programs
 
-As Word, LibreOffice and TextEdit write them (word, libre, cocoa), WriteNow opens all three. In Word's it shows parts that are not text, such as the settings for formulas; accented letters and quotation marks written as codes come out as others. WriteThen leaves out every group that RTF marks as not to be shown when unknown, and the ones it knows to hold no text.
+As Word, LibreOffice and TextEdit write them (word, libre, cocoa), WriteNow opens all three. In Word's it shows parts that are not text, such as the settings for formulas; accented letters and quotation marks written as codes come out as others. WriteThen leaves out every group that RTF marks as not to be shown when unknown, and the ones it knows to hold no text. What else it does was found with some 1,800 files of other people, beside what LibreOffice makes of them:
+
+- The text of a box (`\shptxt`, and `\dptxbxtext` of Word 6) stands behind the paragraph that the box hangs on, as with a .docx.
+- Tracked changes are read as if they were accepted: `\deleted` is left out.
+- The box of a form (FORMCHECKBOX), which its field does not show, is ☐ or ☒, and a formula of Word 2007 (`\moMath`) is text in a line, both as with a .docx.
+- WordPerfect marks the text of a character style as if it were not to be shown when unknown (`{\*\cs3 …}`). It is shown.
+- WordPerfect's fonts of signs ("WP TypographicSymbols" and others) have its quotation marks, dashes, bullets and arrows at codes of their own. They become what they are.
+- Text as light as the paper, which stood on a dark paragraph or box, is black, as with a .docx.
 
 ## What WriteThen does
 

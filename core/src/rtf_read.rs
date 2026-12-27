@@ -22,6 +22,7 @@ use crate::format::{
     Alignment, CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
     VerticalPosition,
 };
+use crate::formula;
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
@@ -132,6 +133,8 @@ pub(crate) struct Chars {
     pub(crate) shadow: bool,
     pub(crate) strike: bool,
     pub(crate) hidden: bool,
+    /// Taken out while changes were tracked: it is not there, as if the change were accepted.
+    pub(crate) deleted: bool,
     pub(crate) capitals: bool,
     pub(crate) small_capitals: bool,
     pub(crate) underline: Underline,
@@ -208,7 +211,7 @@ pub(crate) enum Dest {
     Styles,
     Style,
     Picture,
-    /// A drawn object, of which only a picture is read, and the name of one of its properties.
+    /// A drawn object, of which only a picture and text are read, and the name of one of its properties.
     Shape,
     ShapeName,
     /// What a field is to show, and what it showed last.
@@ -216,6 +219,10 @@ pub(crate) enum Dest {
     Result,
     /// Text for old programs, with the same in Unicode in it.
     Upr,
+    /// What a field of a form has been filled in with.
+    Form,
+    /// A formula of Word 2007 or later, whose parts are groups within groups.
+    Formula,
 }
 
 /// What ends with a group.
@@ -226,7 +233,17 @@ pub(crate) enum Ends {
     Field,
     Instruction,
     Note,
-    Band { footer: bool, pages: Pages, first: bool },
+    /// Text in a drawn object.
+    Box,
+    /// The number before an item of a list.
+    ListNumber,
+    /// A formula or a part of one.
+    Formula,
+    Band {
+        footer: bool,
+        pages: Pages,
+        first: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -272,6 +289,8 @@ pub(crate) struct Builder {
     done: Vec<Done>,
     /// The paragraph being read.
     pub(crate) pieces: Vec<Piece>,
+    /// What stands in the text boxes that hang on it.
+    boxes: Vec<Paragraph>,
     break_before: Break,
     /// It goes on after a line break: its first line starts where the others do.
     goes_on: bool,
@@ -281,6 +300,16 @@ pub(crate) struct Builder {
     cell: Vec<Paragraph>,
     /// What is said of the row that the story hangs on, as a note in a cell does: a table of its own has other ones.
     around: RowDef,
+}
+
+/// A part of a formula while it is read: its name, its own text, what its parts say, and the signs that its settings
+/// name.
+#[derive(Default)]
+struct Part<'a> {
+    name: &'a str,
+    text: String,
+    parts: Vec<(&'a str, String)>,
+    signs: Vec<(&'a str, String)>,
 }
 
 /// A picture while it is read.
@@ -451,7 +480,13 @@ pub(crate) struct Reader<'a> {
     reference: Option<Chars>,
     pub(crate) fields: Vec<Option<char>>,
     instruction: String,
+    /// What its first letter looks like.
+    looks: Chars,
+    /// Whether the box of a form is ticked, 1 if it is.
+    ticked: Option<i32>,
     shape_name: String,
+    /// The parts of a formula that are open, the outermost first.
+    formula: Vec<Part<'a>>,
     picture: Option<Picture>,
     pub(crate) row: RowDef,
     cell: CellDef,
@@ -530,7 +565,10 @@ impl<'a> Reader<'a> {
             reference: None,
             fields: Vec::new(),
             instruction: String::new(),
+            looks: chars,
+            ticked: None,
             shape_name: String::new(),
+            formula: Vec::new(),
             picture: None,
             row: RowDef::default(),
             cell: CellDef::default(),
@@ -599,6 +637,7 @@ impl<'a> Reader<'a> {
             Ends::Nothing => {}
             Ends::Picture => self.end_picture(),
             Ends::Instruction => self.end_instruction(),
+            Ends::Formula => self.end_formula(),
             Ends::Field => {
                 if let Some(Some(c)) = self.fields.pop() {
                     // There was no result to take its place.
@@ -609,6 +648,13 @@ impl<'a> Reader<'a> {
             Ends::Note => {
                 let story = self.end_story();
                 self.notes.push(story);
+            }
+            Ends::ListNumber => self.end_list_number(),
+            Ends::Box => {
+                let story = self.end_story();
+                if story.shows() {
+                    self.builder().boxes.extend(story.paragraphs);
+                }
             }
             Ends::Band { footer, pages, first } => self.end_band(footer, pages, first),
         }
@@ -746,8 +792,19 @@ impl<'a> Reader<'a> {
                 }
                 return;
             }
-            Dest::Instruction => return push_some(&mut self.instruction, c),
+            Dest::Instruction => {
+                if self.instruction.trim_start().is_empty() {
+                    self.looks = chars;
+                }
+                return push_some(&mut self.instruction, c);
+            }
             Dest::ShapeName => return push_some(&mut self.shape_name, c),
+            Dest::Formula => {
+                if let Some(part) = self.formula.last_mut() {
+                    push_some(&mut part.text, c);
+                }
+                return;
+            }
             Dest::Result => {
                 // The field stands where its last result did, and looks the same.
                 if let Some(c) = self.fields.last_mut().and_then(Option::take) {
@@ -909,6 +966,10 @@ impl<'a> Reader<'a> {
         if self.state.dest == Dest::Skip || self.reads == Reads::Images {
             return;
         }
+        // A note whose mark was taken out has a place all the same.
+        if chars.deleted && c != special::FOOTNOTE {
+            return;
+        }
         let chars = Chars { capitals: false, small_capitals: false, ..chars };
         self.begin(chars);
         let of_word = self.of_word.clone();
@@ -1007,7 +1068,8 @@ impl<'a> Reader<'a> {
         if in_cell {
             let keeps = [para.keep_next, para.keep];
             paragraph.keeps_in_word = (self.literal && keeps != [false; 2]).then_some(keeps);
-            return self.builder().cell.push(paragraph);
+            self.builder().cell.push(paragraph);
+            return self.put_boxes();
         }
         // The table stays on its page if the text below it begins another one.
         if self.literal && para.new_page && self.in_body() && !self.builder().rows.is_empty() {
@@ -1024,6 +1086,14 @@ impl<'a> Reader<'a> {
             paragraph.break_before = if breaks == Break::None && new_page { Break::Page } else { breaks };
         }
         self.builder().done.push(Done { paragraph, keep: para.keep, keep_next: para.keep_next });
+        self.put_boxes();
+    }
+
+    /// The text of a box stands behind the paragraph that it hangs on, as in a .docx.
+    fn put_boxes(&mut self) {
+        for paragraph in std::mem::take(&mut self.builder().boxes) {
+            self.put_paragraph(paragraph);
+        }
     }
 
     /// In RTF a leader belongs to a tab stop, in a WriteNow document to a tab (LD1): each tab gets the
@@ -1232,7 +1302,7 @@ impl<'a> Reader<'a> {
         // One that a new section starts with, too.
         let another = self.new_section && self.section.starts != Break::None;
         let builder = self.builder();
-        if !builder.pieces.is_empty() {
+        if !builder.pieces.is_empty() || !builder.boxes.is_empty() {
             self.end_paragraph();
             self.builder().goes_on = true;
         } else if another || !builder.rows.is_empty() || builder.break_before != Break::None {
@@ -1263,7 +1333,7 @@ impl<'a> Reader<'a> {
         if !self.in_body() {
             return;
         }
-        if !self.builder().pieces.is_empty() {
+        if !self.builder().pieces.is_empty() || !self.builder().boxes.is_empty() {
             self.end_paragraph();
         }
         self.new_section = true;
@@ -1363,6 +1433,7 @@ impl<'a> Reader<'a> {
         }
         let builder = self.builder();
         let open = !builder.pieces.is_empty()
+            || !builder.boxes.is_empty()
             || !builder.rows.is_empty()
             || builder.break_before != Break::None
             || builder.done.is_empty();
@@ -1691,18 +1762,54 @@ impl<'a> Reader<'a> {
             return;
         }
         let mut words = instruction.split_whitespace();
-        if words.next().is_some_and(|kind| kind.eq_ignore_ascii_case("SYMBOL"))
+        let kind = words.next().unwrap_or_default();
+        self.state.chars = self.looks;
+        if kind.eq_ignore_ascii_case("FORMCHECKBOX") {
+            self.state.dest = Dest::Text;
+            self.put(if self.ticked == Some(1) { '☒' } else { '☐' });
+        }
+        if kind.eq_ignore_ascii_case("SYMBOL")
             && let Some(code) = words.next().and_then(|n| n.parse::<u8>().ok())
         {
             // Unless it is another font's.
-            let signs = !instruction.contains("\\f") || instruction.contains("Symbol");
-            let chars = Chars { font: self.default_font, ..self.state.chars };
+            let font = instruction.split_once("\\f").map(|(_, font)| font.trim_start());
+            let font = font.map(|font| match font.strip_prefix('"') {
+                Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+                None => font.split_whitespace().next().unwrap_or_default(),
+            });
             self.state.dest = Dest::Text;
-            match signs {
-                true => self.piece(mac_roman::decode_byte(code), Chars { font: SYMBOL, ..chars }),
-                false => self.letter(code_page::sign_in("Wingdings", code).unwrap_or('•'), chars),
-            }
+            self.sign_of(code, font.unwrap_or("Symbol"));
         }
+    }
+
+    // Formulas.
+
+    fn begin_formula(&mut self, word: &'a str) {
+        self.state.dest = Dest::Formula;
+        self.state.ends = Ends::Formula;
+        // RTF has an m before the names of a .docx.
+        self.formula.push(Part { name: &word[1..], ..Part::default() });
+    }
+
+    fn end_formula(&mut self) {
+        let Some(mut part) = self.formula.pop() else { return };
+        if !part.text.is_empty() {
+            part.parts.push(("t", part.text));
+        }
+        let settings = part.name.ends_with("Pr");
+        if let (Some(around), true) = (self.formula.last_mut(), settings) {
+            return around.signs.append(&mut part.parts);
+        }
+        let said = formula::in_a_line(part.name, part.parts, &part.signs);
+        if let Some(around) = self.formula.last_mut() {
+            // What came before it.
+            let text = std::mem::take(&mut around.text);
+            around.parts.extend((!text.is_empty()).then_some(("t", text)));
+            return around.parts.push((part.name, said));
+        }
+        let chars = self.stack.last().map_or(self.state.chars, |s| s.chars);
+        self.state.dest = Dest::Text;
+        said.chars().for_each(|c| self.put_in(c, chars));
     }
 
     // Pictures.
@@ -1834,8 +1941,11 @@ impl<'a> Reader<'a> {
                 }
             }
             (Dest::Picture, _) => self.picture_word(word, n),
+            // 25 stands for nothing: then it is as the form had it.
+            (Dest::Form, "ffres") => self.ticked = n.filter(|&n| n != 25).or(self.ticked),
+            (Dest::Form, "ffdefres") => self.ticked = self.ticked.or(n),
             // The first formats of what a field showed last are the field's.
-            (Dest::Text | Dest::Result, _) if self.format_word(word, n) => {}
+            (Dest::Text | Dest::Result | Dest::Instruction, _) if self.format_word(word, n) => {}
             (Dest::Text, _) if self.table_word(word, n) || self.page_word(word, n) => {}
             (Dest::Text, "deff") => self.set_default_font(n.unwrap_or(0)),
             (Dest::Text, "ansi") => self.page = 1252,
@@ -1843,6 +1953,7 @@ impl<'a> Reader<'a> {
             (Dest::Text, "pc") => self.page = 437,
             (Dest::Text, "pca") => self.page = 850,
             (Dest::Text, "ansicpg") => self.page = code_page::of_number(n.filter(|&n| n > 0).unwrap_or(1252)),
+            (Dest::Text, "par" | "line") if self.state.chars.deleted => {}
             (Dest::Text, "par") if self.in_cell() => {
                 self.state.para.in_table = true;
                 self.end_paragraph();
@@ -1896,9 +2007,16 @@ impl<'a> Reader<'a> {
     }
 
     /// A word that says what its group is.
-    fn destination(&mut self, word: &str, starred: bool) -> bool {
+    fn destination(&mut self, word: &'a str, starred: bool) -> bool {
         let both = Pages::Both;
         match word {
+            "moMath" | "moMathPara" if self.state.dest == Dest::Text => self.begin_formula(word),
+            _ if self.state.dest == Dest::Formula
+                && self.state.ends == Ends::Nothing
+                && word.starts_with('m') =>
+            {
+                self.begin_formula(word);
+            }
             "fonttbl" => self.to(Dest::Fonts),
             "colortbl" => self.to(Dest::Colors),
             "stylesheet" => self.to(Dest::Styles),
@@ -1919,8 +2037,10 @@ impl<'a> Reader<'a> {
             "fldinst" if self.state.dest == Dest::Text && !self.fields.is_empty() => {
                 self.state.ends = Ends::Instruction;
                 self.instruction.clear();
+                self.ticked = None;
                 self.to(Dest::Instruction);
             }
+            "formfield" if self.state.dest == Dest::Instruction => self.to(Dest::Form),
             "fldrslt" => {
                 if self.fields.last().is_some_and(Option::is_some) {
                     self.to(Dest::Result);
@@ -1931,8 +2051,10 @@ impl<'a> Reader<'a> {
             "shppict" if self.ours => self.to(Dest::Skip),
             "nonshppict" if self.ours => {}
             // Text, though programs of today know better where it comes from.
-            "listtext" | "pntext" | "shppict" | "result" | "ud" => {}
-            "shpinst" if self.state.dest == Dest::Text => {
+            "listtext" | "pntext" => self.state.ends = Ends::ListNumber,
+            "shppict" | "result" | "ud" => {}
+            // The second is how Word 6 has them; for programs that know no other it stands in \shprslt too.
+            "shpinst" | "do" if matches!(self.state.dest, Dest::Text | Dest::Shape) => {
                 self.shape_name.clear();
                 self.to(Dest::Shape);
             }
@@ -1940,12 +2062,24 @@ impl<'a> Reader<'a> {
                 self.shape_name.clear();
                 self.to(Dest::ShapeName);
             }
-            // A style's own words may be starred too.
-            "cs" | "ds" | "ts" | "tsrowd" if self.state.dest == Dest::Style => return false,
+            "shptxt" | "dptxbxtext" if self.state.dest == Dest::Shape => self.begin_story(Ends::Box),
+            // A style's own words may be starred too, and WordPerfect does it in the text.
+            "cs" | "ds" | "ts" | "tsrowd" if matches!(self.state.dest, Dest::Style | Dest::Text) => {
+                return false;
+            }
             _ if starred || skipped(word) => self.to(Dest::Skip),
             _ => return false,
         }
         true
+    }
+
+    /// WordPerfect ends the number with a tab and the letters "ab", where it means `\tab`.
+    fn end_list_number(&mut self) {
+        if let Some(last) = self.builder().pieces.last_mut()
+            && last.text.ends_with("\tab")
+        {
+            last.text.truncate(last.text.len() - 2);
+        }
     }
 
     fn set_default_font(&mut self, n: i32) {
@@ -2352,6 +2486,7 @@ pub(crate) fn plain(font: i32) -> Chars {
         shadow: false,
         strike: false,
         hidden: false,
+        deleted: false,
         capitals: false,
         small_capitals: false,
         underline: Underline::None,
@@ -2379,7 +2514,7 @@ fn push_some(text: &mut String, c: char) {
 
 /// The groups that hold no text of the document though nothing at their start says so.
 fn skipped(word: &str) -> bool {
-    const SKIPPED: [&str; 41] = [
+    const SKIPPED: [&str; 47] = [
         "info",
         "author",
         "title",
@@ -2412,6 +2547,7 @@ fn skipped(word: &str) -> bool {
         "aftnsep",
         "aftnsepc",
         "aftncn",
+        "list",
         "listtable",
         "listoverridetable",
         "revtbl",
@@ -2421,8 +2557,15 @@ fn skipped(word: &str) -> bool {
         "objclass",
         "annotation",
         "do",
+        // Of Word since 2003 and 2007, for itself: some files have lost the sign that says so.
+        "xmlnstbl",
+        "themedata",
+        "colorschememapping",
+        "latentstyles",
+        "datastore",
     ];
-    SKIPPED.contains(&word) || matches!(word, "mmathPr" | "shprslt" | "generator" | "falt" | "panose" | "sv")
+    SKIPPED.contains(&word)
+        || matches!(word, "mmathPr" | "mmathPict" | "shprslt" | "generator" | "falt" | "panose" | "sv")
 }
 
 /// The words for characters and paragraphs that do not depend on anything else, in the text and in a
@@ -2440,6 +2583,7 @@ pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> 
         "shad" => c.shadow = on,
         "strike" | "striked" => c.strike = on,
         "v" => c.hidden = on,
+        "deleted" | "mvf" => c.deleted = on,
         "caps" => c.capitals = on,
         "scaps" => c.small_capitals = on,
         "ul" | "ulw" | "ulwave" | "ululdbwave" => c.underline = underline(Underline::Single),

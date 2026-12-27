@@ -13,6 +13,7 @@ pub mod docx_read;
 pub mod find;
 pub mod foreign;
 pub mod format;
+mod formula;
 pub mod graphic;
 pub mod layout;
 pub mod line_breaks;

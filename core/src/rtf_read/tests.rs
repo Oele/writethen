@@ -124,6 +124,27 @@ fn signs() {
     assert_eq!(text(&to_rtf(&doc, &Even)), "\u{11}\u{14}\u{3}");
 }
 
+/// WordPerfect's own fonts have its quotation marks and signs, and it writes some words in ways of its own.
+#[test]
+fn word_perfect() {
+    let font = |rtf: &str| {
+        let fonts =
+            "{\\rtf1\\ansi{\\fonttbl{\\f0 Courier;}{\\f1 Times;}{\\f2\\fcharset2 WP TypographicSymbols;}
+            {\\f3 WP TypographicSymbols;}{\\f4\\fcharset2 WP MathA;}{\\f5\\fcharset2 Arial Special;}}\\f1 ";
+        runs(&format!("{fonts}{rtf}}}"), |f| f.font.to_string())
+    };
+    let times = |s: &str| vec![run(s, "Times".to_owned())];
+    assert_eq!(font("it{\\f2 =}s {\\f2 A}a{\\f2 @}{\\f3\\u-4029?}b"), times("it’s “a”—b"));
+    assert_eq!(
+        font("it{\\field{\\*\\fldinst SYMBOL 61 \\\\f \"WP TypographicSymbols\"}{\\fldrslt\\f2}}s"),
+        times("it’s")
+    );
+    assert_eq!(font("20{\\f4 E}F, 4 {\\f4 F}g"), times("20°F, 4 µg"));
+    // One of letters, whatever it is said to be.
+    assert_eq!(font("\\f5 ab"), [run("ab", "Arial Special".to_owned())]);
+    assert_eq!(text("{\\rtf1{\\pntext\\pard 1.\tab}a \\*\\cs1 b{\\plain \\*\\cs2\\b c}}"), "1.\ta bc");
+}
+
 /// What a reader sees as one character though it is several, some of them signs that have a font of
 /// their own by themselves.
 #[test]
@@ -342,6 +363,96 @@ fn notes_headers_and_fields() {
     assert_eq!(bands, ["\n\nR \u{e010}", "F\n\n"]);
     let reference = doc.body.paragraphs[0].runs().iter().find(|r| r.format.vertical.shift() == 3);
     assert_eq!(reference.map(|r| r.len), Some(3));
+}
+
+/// The text of a drawn box stands behind the paragraph that it hangs on, once, whichever way it is written.
+#[test]
+fn text_boxes() {
+    let word_6 = |inside: &str| format!("{{\\*\\do\\dobxpage\\dptxbx{{\\dptxbxtext {inside}}}\\dpx1}}");
+    let shape = |inside: &str| {
+        format!(
+            "{{\\shp{{\\*\\shpinst\\shpleft1{{\\sp{{\\sn shapeType}}{{\\sv 202}}}}{{\\shptxt {inside}}}}}
+            {{\\shprslt{}}}}}",
+            word_6(inside)
+        )
+    };
+    let inside = "\\pard\\qc in {\\b box}\\par\\pard two\\par ";
+    let group = |inside: &str| format!("{{\\shpgrp{{\\*\\shpinst{}}}}}", shape(inside));
+    for boxed in [shape(inside), word_6(inside), group(inside)] {
+        let doc = opened(&format!("{{\\rtf1\\ql a{boxed}b\\par c}}"));
+        assert_eq!(lines(&doc.body), "ab\nin box\ntwo\nc");
+        let alignments: Vec<_> = doc.body.paragraphs.iter().map(|p| p.format.alignment).collect();
+        use Alignment::{Center, Left};
+        assert_eq!(alignments, [Left, Center, Left, Left]);
+    }
+    // Where there is no paragraph after it, before a break, in a cell and in a header; one without text is none.
+    let boxed = shape("x");
+    assert_eq!(text(&format!("{{\\rtf1 {boxed}}}")), "\nx");
+    assert_eq!(text(&format!("{{\\rtf1 {boxed}\\page a}}")), "\nx\na");
+    assert_eq!(text(&format!("{{\\rtf1 a{}b}}", shape("\\par"))), "ab");
+    let doc =
+        opened(&format!("{{\\rtf1{{\\header h{boxed}}}\\trowd\\cellx3000\\intbl a{boxed}\\cell\\row b}}"));
+    assert_eq!(lines(&doc.headers[1]).trim(), "h\nx");
+    assert_eq!(cells(&doc)[0].1, "\u{e001}a\nx");
+}
+
+/// What Word keeps for itself is no text, also when the sign that says so has been lost.
+#[test]
+fn not_text() {
+    for word in ["themedata 504b", "colorschememapping 3c3f", "datastore 0105", "list{\\listname ;}"] {
+        assert_eq!(text(&format!("{{\\rtf1 a{{\\*\\{word}}}{{\\{word}}}b}}")), "ab", "{word}");
+    }
+    let styles = "{\\latentstyles\\lsdstimax376{\\lsdlockedexcept \\lsdqformat1 Normal;}}";
+    assert_eq!(text(&format!("{{\\rtf1 a{styles}b}}")), "ab");
+}
+
+/// Tracked changes are read as if they were accepted, as those of a .docx.
+#[test]
+fn tracked_changes() {
+    let rtf =
+        "{\\rtf1 one{\\deleted\\revauthdel1  two\\par three\\tab}{\\revised  four}\\par{\\deleted0 five}}";
+    assert_eq!(text(rtf), "one four\nfive");
+}
+
+/// Word draws the boxes of a form itself, so that their field shows nothing.
+#[test]
+fn boxes_of_a_form() {
+    let field = |form: &str| {
+        format!(
+            "{{\\field{{\\*\\fldinst{{\\b\\fs30 FORMCHECKBOX }}{{{{\\*\\datafield 00}}{form}}}}}{{\\fldrslt }}}}"
+        )
+    };
+    let ticked = field("{\\*\\formfield{\\fftype1\\ffres25{\\*\\ffname A}\\ffdefres1}}");
+    let not = field("{\\*\\formfield{\\fftype1\\ffres0\\ffdefres1}}");
+    let runs = runs(&format!("{{\\rtf1 {ticked} yes{not} no{}}}", field("")), |f| (f.bold, f.size));
+    let (box_of, plain) = ((true, 15), (false, 12));
+    let all = [("☒", box_of), (" yes", plain), ("☐", box_of), (" no", plain), ("☐", box_of)];
+    assert_eq!(runs, all.map(|(s, f)| (s.to_owned(), f)));
+}
+
+/// Word 2007 has a formula in groups, and a picture of it for older programs.
+#[test]
+fn formulas() {
+    let of = |inside: &str| {
+        text(&format!(
+            "{{\\rtf1 a {{\\mmath{{\\*\\moMath{inside}}}{{\\mmathPict{{\\pict\\pngblip 01}}x}}}} b}}"
+        ))
+    };
+    let run = |text: &str| format!("{{\\mr\\mscr0\\msty2 {{\\f3\\i {text}}}}}");
+    let settings = "{\\mctrlPr\\i\\f3 }";
+    assert_eq!(of(&(run("E=m") + &run("\\u178?"))), "a E=m² b");
+    let (top, low) = (run("a+b"), run("2"));
+    assert_eq!(of(&format!("{{\\mf{{\\mfPr{settings}}}{{\\mnum{top}}}{{\\mden{low}}}}}")), "a (a+b)/2 b");
+    let sum = format!(
+        "{{\\mnary{{\\mnaryPr{{\\mchr \\u8721?}}{{\\mlimLoc undOvr}}{settings}}}{{\\msub{low}}}{{\\msup}}"
+    );
+    assert_eq!(of(&format!("{sum}{{\\me{top}}}}}")), "a ∑_2 a+b b");
+    assert_eq!(
+        text(&format!(
+            "{{\\rtf1{{\\mmath{{\\*\\moMathPara{{\\moMathParaPr{{\\mjc left}}}}{{\\*\\moMath{low}}}}}}}}}"
+        )),
+        "2"
+    );
 }
 
 /// A note's number that was pasted into the text, or a header, stays one, also beside a reference.
