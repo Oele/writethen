@@ -1117,16 +1117,20 @@ impl<'a> Reader<'a> {
             }
         }
         format.style = self.paragraph_style(para.style, in_cell);
+        if !in_cell && let Some(beyond) = self.beyond_the_lines(&mut format, &para) {
+            let unseen = para.unseen.get_or_insert_default();
+            Arc::make_mut(unseen).1 = Some(beyond);
+        }
         let mut made = Vec::with_capacity(pieces.len());
         for piece in pieces {
             let format = self.format(self.readable(piece.chars, paper));
             made.push((piece.text, format, piece.graphic, piece.of_word));
         }
         let mut paragraph = Paragraph::from_word(made, mark, format);
+        paragraph.unseen = para.unseen.take();
         if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
             self.fill_tabs(&mut paragraph, &para, in_cell);
         }
-        paragraph.unseen = para.unseen;
         paragraph.same_in_word = std::mem::take(&mut self.builder().after_line) && self.literal;
         if in_cell {
             let keeps = [para.keep_next, para.keep];
@@ -1150,6 +1154,24 @@ impl<'a> Reader<'a> {
         }
         self.builder().done.push(Done { paragraph, keep: para.keep, keep_next: para.keep_next });
         self.put_boxes();
+    }
+
+    /// Word puts what stands at the right of a tab stop beyond the end of the lines out there, as often in headers whose
+    /// page has other margins than the usual ones. In a document here a tab does not go so far: the stop is at the end
+    /// of the lines. Returns where that is, and where the file has it.
+    fn beyond_the_lines(&self, format: &mut ParaFormat, para: &Para) -> Option<(Twips, i32)> {
+        if !self.literal || self.has_own_bands() {
+            return None;
+        }
+        let ((left, _), width) = self.width(false);
+        let end = Twips((width - format.right_margin).0.div_euclid(5) * 5);
+        let near = format.tabs.iter().take_while(|tab| tab.position < end).count();
+        let stop =
+            format.tabs.get_mut(near).filter(|tab| tab.position > end && tab.kind == TabKind::Right)?;
+        let there =
+            para.tabs.iter().map(|t| t.at).find(|at| quarter(left.saturating_add(*at)) == stop.position)?;
+        stop.position = end;
+        Some((end, there))
     }
 
     /// There is no room in a web page above what a page or a cell begins with, and none between the items of a list.
@@ -1198,8 +1220,12 @@ impl<'a> Reader<'a> {
         let (origin, width) = self.width(in_cell);
         let width = if in_cell { self.cell_width().unwrap_or(width) } else { width };
         let stops = layout::stops(paragraph, self.metrics, width);
+        let beyond = paragraph.unseen.as_ref().and_then(|unseen| unseen.1);
         let leader = |stop: Twips| {
-            let to = para.tabs.iter().find(|t| quarter(origin.0.saturating_add(t.at)) == stop);
+            let to = para.tabs.iter().find(|t| match beyond {
+                Some((here, there)) if stop == here => t.at == there,
+                _ => quarter(origin.0.saturating_add(t.at)) == stop,
+            });
             to.and_then(|t| t.leader)
         };
         let filled = stops.into_iter().filter_map(|(at, stop)| Some((at, leader(stop?)?)));

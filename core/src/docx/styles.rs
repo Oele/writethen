@@ -563,7 +563,7 @@ impl<'a> Styles<'a> {
                 );
             }
             let n = self.number(if p.format.style == 0 { own } else { p.format.style }, own);
-            let tabs = Ruler::new(&p.format, origin).tabs;
+            let tabs = Ruler::of(p, &p.format, origin).tabs;
             match &mut common[usize::from(n)] {
                 Some(common) => common.retain(|tab| tabs.contains(tab)),
                 none => *none = Some(tabs),

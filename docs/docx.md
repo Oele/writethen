@@ -61,6 +61,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Styles, of paragraphs and characters, on others and followed by others | Those in use and those that Word offers in its list, under the names that Word shows, with what they take from the ones they are based on |
 | Alignment, indents, tabs with leaders, line spacing, space between paragraphs, keeping with the next paragraph | The same. All of the text below a heading stays with it. Space as in a web page is 14 points, but none between the items of a list, above the first paragraph of the text or of a cell and below the last one of a cell. |
 | A line that ends within a paragraph | A paragraph, without the space that there is between paragraphs |
+| A tab to a stop beyond the end of the lines, as in headers on a page with wider margins than usual | One to the end of the lines, for text at the right of the stop. In the file it stays where it was. |
 | A page break at the end of a paragraph | The next paragraph begins the page. In a document that began before Word 2007 an empty line does, as there |
 | Numbered lists and bullets | Each number or bullet is typed, with a tab after it, as Word had it when the file was saved |
 | Tracked changes | As if all were accepted: what was put in is there, what was taken out is not, *and that is said* |

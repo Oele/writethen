@@ -462,6 +462,50 @@ fn a_table_as_it_was() {
     assert_eq!(rows.len(), 4);
 }
 
+/// A tab stop beyond the end of the lines, as in the headers that Word offers once a page has wider margins.
+#[test]
+fn a_stop_beyond_the_lines() {
+    let sect = "<w:sectPr><w:pgSz w:w=\"11900\" w:h=\"16840\"/><w:pgMar w:top=\"1440\" w:right=\"1800\" w:bottom=\"1440\" \
+                w:left=\"1800\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>";
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"Far\"><w:name w:val=\"Far\"/><w:pPr><w:tabs>\
+        <w:tab w:val=\"center\" w:pos=\"4513\"/><w:tab w:val=\"right\" w:pos=\"9026\"/></w:tabs></w:pPr></w:style>";
+    let text = "<w:r><w:t>a</w:t><w:tab/><w:t>b</w:t><w:tab/><w:t>c</w:t></w:r></w:p>";
+    let of_style = format!("<w:p><w:pPr><w:pStyle w:val=\"Far\"/></w:pPr>{text}");
+    let own = format!(
+        "<w:p><w:pPr><w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9001\"/></w:tabs></w:pPr>{}",
+        text.replacen("<w:tab/>", "", 1)
+    );
+    let mut doc = opened(&(of_style + &own + sect), &[("styles", styles)]).document;
+    let ends = |doc: &Document| -> Vec<Vec<i32>> {
+        let of =
+            |p: &Paragraph| p.format.tabs.iter().map(|tab| tab.position.0 - p.format.left_margin.0).collect();
+        doc.body.paragraphs.iter().map(of).collect()
+    };
+    // The text is 8300 twips wide.
+    assert_eq!(ends(&doc), [vec![4515, 8300], vec![8300]]);
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        let of = |k: usize| parts.paragraphs()[k].split_once("</w:pPr>").unwrap().0.to_owned();
+        assert_eq!(of(0), "<w:pPr><w:pStyle w:val=\"Far\"/>");
+        assert!(
+            of(1).ends_with("<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9001\"/></w:tabs>"),
+            "{}",
+            of(1)
+        );
+        assert!(parts.part("word/styles.xml").contains("<w:tab w:val=\"right\" w:pos=\"9026\"/></w:tabs>"));
+        let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(ends(&back), ends(&doc));
+        doc = back;
+    }
+    // One of a document that WriteThen made is where it is.
+    let mut own = Document::from_text("a\tb", false);
+    let format = &mut own.body.paragraphs[0].format;
+    format.right_margin = Twips::points(150);
+    format.tabs = vec![Tab { position: Twips::points(500), kind: crate::format::TabKind::Right }];
+    let back = read(&to_docx(&own, &Even), &[], &Even).unwrap().document;
+    assert_eq!(back.body.paragraphs[0].format.tabs, own.body.paragraphs[0].format.tabs);
+}
+
 /// WriteNow keeps the whole paragraph below a heading on its page, and Word only the first lines.
 #[test]
 fn a_page_may_end_where_it_did() {

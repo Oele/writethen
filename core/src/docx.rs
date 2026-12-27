@@ -815,7 +815,7 @@ impl Writer<'_> {
         let origin = cell.map_or(self.origin, |(_, edges)| edges);
         let ruler = |p: &Paragraph| {
             let spacing = self.styles.spacing(&p.format, tallest(p), style(p));
-            Ruler { spacing, ..Ruler::new(&p.format, origin) }
+            Ruler { spacing, ..Ruler::of(p, &p.format, origin) }
         };
         let is_like = |n: usize| {
             let [before, p] = [&paragraphs[n - 1], &paragraphs[n]];
@@ -886,10 +886,12 @@ impl Writer<'_> {
             None => Edges { every: None, ..self.origin },
         };
         let format = ParaFormat { room, ..p.format.clone() };
-        let leaders: Vec<_> =
-            leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c)).collect();
+        let beyond =
+            |at: i32| beyond(p, origin).filter(|(here, _)| *here == at).map_or(at, |(_, there)| there);
+        let leaders = leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c));
+        let leaders: Vec<_> = leaders.map(|(at, c)| (beyond(at), c)).collect();
         let spacing = self.styles.spacing(&format, tallest(&lines[0]), n);
-        let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
+        let ruler = Ruler { spacing, ..Ruler::of(p, &format, origin) };
         paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full, unseen);
         // The mark's own format, which an empty line is as high as and the next text may go on with.
         let of_item = item.as_ref().and_then(|item| item.mark.as_ref());
@@ -1250,7 +1252,25 @@ pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
     p.text().rfind(shows).map(|at| p.format_after(at))
 }
 
+/// Where a tab stop at the end of the lines of a paragraph is by the file's measure, and where the file had it.
+fn beyond(p: &Paragraph, edges: Edges) -> Option<(i32, i32)> {
+    let (here, there) = p.unseen.as_ref()?.1?;
+    Some((edges.place(edges.exact[0], here - edges.left), there))
+}
+
 impl Ruler {
+    /// That of a paragraph, whose format is this one.
+    fn of(p: &Paragraph, format: &ParaFormat, edges: Edges) -> Ruler {
+        let mut ruler = Ruler::new(format, edges);
+        if let Some((here, there)) = beyond(p, edges)
+            && let Some(stop) = ruler.tabs.iter_mut().find(|stop| **stop == (here, TabKind::Right))
+        {
+            stop.0 = there;
+            ruler.tabs.sort_unstable_by_key(|(at, _)| *at);
+        }
+        ruler
+    }
+
     fn new(f: &ParaFormat, edges: Edges) -> Ruler {
         let Edges { left, right, exact, .. } = edges;
         let tabs = f.tabs[..edges.own_tabs(f)].iter().map(|t| (t.position - left, t.kind));

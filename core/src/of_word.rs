@@ -28,8 +28,9 @@ pub struct OfWord {
 
 /// What the file says of a paragraph or a style that shows nowhere here: how it stands in the outline, whether its words
 /// are hyphenated, and the like. The words are in the order in which they stand there, by their place among others.
+/// And a tab stop beyond the end of the lines: where it is here, which is at their end, and where it is in the file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Unseen([String; 5]);
+pub struct Unseen([String; 5], pub(crate) Option<(Twips, i32)>);
 
 impl Unseen {
     /// Behind how the paragraph is kept with others.
@@ -46,7 +47,7 @@ impl Unseen {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.0.iter().all(String::is_empty)
+        self.0.iter().all(String::is_empty) && self.1.is_none()
     }
 
     /// Takes a word, with what it says, if it is one of these.
