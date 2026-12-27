@@ -451,10 +451,16 @@ fn fonts(doc: &Document) -> String {
     names.sort_unstable();
     names.dedup();
     let mut out = format!("{HEAD}<w:fonts {SPACES}>");
+    let of_word = doc.word.as_ref().map_or(&[][..], |word| &word.fonts);
     for name in names {
         out.push_str("<w:font w:name=\"");
         escape(name, &mut out);
         out.push_str("\">");
+        if let Some((_, looks)) = of_word.iter().find(|(font, _)| font == name) {
+            out.push_str(looks);
+            out.push_str("</w:font>");
+            continue;
+        }
         // The old Mac's fonts, which other computers lack.
         let (set, family, pitch) = match name {
             "Symbol" | "Zapf Dingbats" => ("02", "auto", "variable"),
@@ -656,6 +662,15 @@ impl Writer<'_> {
             left + inside - gutter,
         )
         .unwrap();
+        if of_word.trays != [None; 2] {
+            out.push_str("<w:paperSrc");
+            for (pages, tray) in ["first", "other"].iter().zip(of_word.trays) {
+                if let Some(tray) = tray {
+                    write!(out, " w:{pages}=\"{tray}\"").unwrap();
+                }
+            }
+            out.push_str("/>");
+        }
         if first && self.doc.numbering.first_page != 1 {
             write!(out, "<w:pgNumType w:start=\"{}\"/>", self.doc.numbering.first_page).unwrap();
         }

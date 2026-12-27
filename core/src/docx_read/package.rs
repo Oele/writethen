@@ -3,12 +3,14 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
-use super::Refusal;
+use super::{Refusal, lists};
 use crate::docx::xml::{Event, Ns, Xml, decode};
 use crate::docx::zip::{Zip, is_zip, plain_name};
 
 /// The headers and footers that are read.
 const MOST_BANDS: usize = 2000;
+/// The fonts whose looks are kept.
+const MOST_FONTS: usize = 1000;
 
 /// A file that has to do with Word, by what is in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +212,30 @@ impl<'d> Package<'d> {
                 }
             }
         }
+        fonts
+    }
+
+    /// What the file says of each font for a program that has not got it: whether it has serifs, whether all of its
+    /// letters are as wide and which other one is like it.
+    pub(super) fn looks_of_fonts(&self) -> Vec<(String, String)> {
+        const LOOKS: [&str; 7] = ["altName", "panose1", "charset", "family", "notTrueType", "pitch", "sig"];
+        let mut fonts: Vec<(String, String)> = Vec::new();
+        let mut xml = Xml::new(&self.fonts);
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.is(Ns::W, "font") {
+                if fonts.len() == MOST_FONTS {
+                    break;
+                }
+                fonts.push((e.get("name").unwrap_or_default().to_owned(), String::new()));
+            } else if e.ns == Ns::W
+                && LOOKS.contains(&e.name)
+                && let Some((_, looks)) = fonts.last_mut().filter(|(_, looks)| looks.len() < 1000)
+            {
+                lists::element(&e, &[], looks);
+            }
+        }
+        fonts.retain(|(_, looks)| !looks.is_empty());
         fonts
     }
 

@@ -806,6 +806,42 @@ fn what_nobody_sees_comes_back() {
     assert!(!saved(&doc).paragraphs()[0].contains("w:sz"));
 }
 
+/// Where the printer finds the paper, what another computer needs to know of a font that it has not got, and that Word
+/// is to write no names into the file: nothing of it shows here.
+#[test]
+fn what_the_printer_and_other_computers_go_by() {
+    let font = "<w:panose1 w:val=\"020B0604030504040204\"/><w:charset w:val=\"00\"/><w:family w:val=\"swiss\"/>\
+                <w:pitch w:val=\"variable\"/>";
+    let fonts = format!(
+        "<w:font w:name=\"Made Up\">{font}<w:embedRegular r:id=\"a\"/></w:font><w:font w:name=\"Unused\">{font}</w:font>"
+    );
+    let privacy = "<w:removePersonalInformation/><w:removeDateAndTime/>";
+    let settings = format!("<w:zoom w:percent=\"90\"/>{privacy}<w:mirrorMargins/>");
+    let margins = "<w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" \
+                   w:footer=\"708\" w:gutter=\"0\"";
+    let trays = "<w:paperSrc w:first=\"15\" w:other=\"4\"/>";
+    let text = "<w:r><w:rPr><w:rFonts w:ascii=\"Made Up\" w:hAnsi=\"Made Up\"/></w:rPr><w:t>a</w:t></w:r>";
+    let section = |trays: &str| format!("<w:sectPr>{margins}/>{trays}</w:sectPr>");
+    let body = format!("<w:p>{text}</w:p>{}", section(trays));
+    let parts = [("settings", settings.as_str()), ("fontTable", &fonts)];
+    let mut doc = opened(&body, &parts).document;
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        assert!(parts.part("word/settings.xml").contains(&format!("{privacy}<w:mirrorMargins/>")));
+        let table = parts.part("word/fonttable.xml");
+        assert!(table.contains(&format!("<w:font w:name=\"Made Up\">{font}</w:font>")), "{table}");
+        assert!(!table.contains("Unused"), "{table}");
+        let text = parts.part("word/document.xml");
+        assert!(text.contains(&format!(" o:word=\"1\"/>{trays}")), "{text}");
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+    // Sections with paper from different trays are asked about.
+    let two = format!("<w:p><w:pPr>{}</w:pPr>{text}</w:p>{}", section(trays), section(""));
+    assert!(opened(&two, &[]).lost.has(Loss::Pages));
+    let one = format!("<w:p><w:pPr>{}</w:pPr>{text}</w:p>{}", section(trays), section(trays));
+    assert!(!opened(&one, &[]).lost.has(Loss::Pages));
+}
+
 /// The page is as long and wide as it was, and its header and its footer are as far from the paper's edge: the empty
 /// lines that keep them from it here are not in the file.
 #[test]

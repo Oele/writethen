@@ -239,6 +239,8 @@ pub struct WordFile {
     pub(crate) keeps: Vec<(u8, String, [bool; 3])>,
     /// What the styles say besides that shows nowhere, by number and name.
     pub(crate) unseen: Vec<(u8, String, Arc<Unseen>)>,
+    /// What the file says of a font that helps a program to find another one where it is missing.
+    pub(crate) fonts: Vec<(String, String)>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
 }
@@ -250,6 +252,8 @@ pub(crate) struct Page {
     /// The margins at the top and at the bottom, and how far the header and the footer are from the paper's edge, which
     /// empty lines keep them from here.
     pub(crate) margins: Option<[[i32; 2]; 2]>,
+    /// Which tray of the printer the paper of the first page comes from, and that of the others.
+    pub(crate) trays: [Option<u16>; 2],
 }
 
 /// What of the settings goes back as it is, by its place among the others: at their start, and before and behind the

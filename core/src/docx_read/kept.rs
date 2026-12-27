@@ -52,6 +52,7 @@ impl WordFile {
                     [page.top.unwrap_or(1440), page.bottom.unwrap_or(1440)],
                     [page.header, page.footer],
                 ]),
+                trays: page.trays,
             },
             default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
             widow_control: styles.widow_control,
@@ -59,6 +60,7 @@ impl WordFile {
             lines: lines(r),
             keeps: keeps.collect(),
             unseen: unseen.collect(),
+            fonts: walker.package.looks_of_fonts(),
             settings: settings(&walker.package.settings),
             properties: properties(walker.package),
         }
@@ -91,7 +93,7 @@ fn names(styles: &Styles, number: impl Fn(i32) -> Option<(u8, String)>) -> Vec<(
 
 /// The settings that say how the text is written on and set, in the order of the standard.
 fn settings(text: &str) -> Settings {
-    const FIRST: [&str; 1] = ["writeProtection"];
+    const FIRST: [&str; 3] = ["writeProtection", "removePersonalInformation", "removeDateAndTime"];
     const BEFORE: [&str; 4] =
         ["trackRevisions", "doNotTrackMoves", "doNotTrackFormatting", "documentProtection"];
     const BEHIND: [&str; 4] =

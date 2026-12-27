@@ -1661,6 +1661,7 @@ fn sect(node: &Node, before: Option<&Sect>) -> Sect {
                 page.outer = Some(n.get_in(Ns::Own, "outer").and_then(twips).unwrap_or(0).max(0));
                 page.like_word = n.get_in(Ns::Own, "word").is_some();
             }
+            "paperSrc" => page.trays = ["first", "other"].map(|pages| n.get(pages)?.parse().ok()),
             "cols" => {
                 let each = n.children.iter().filter(|c| c.is(Ns::W, "col")).count() as i32;
                 let count = n.get("num").and_then(|n| n.parse().ok()).unwrap_or(1);

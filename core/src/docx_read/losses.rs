@@ -935,6 +935,7 @@ fn page(node: &Node) -> Vec<String> {
     [
         says("pgSz", &[("w", ""), ("h", "")]),
         says("pgMar", &[("left", ""), ("right", ""), ("top", ""), ("bottom", ""), ("gutter", "0")]),
+        says("paperSrc", &[("first", "0"), ("other", "0")]),
         says("cols", &[("num", "1")]),
         if columns { says("cols", &[("space", "720")]) } else { Vec::new() },
     ]

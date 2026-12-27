@@ -390,6 +390,8 @@ pub(crate) struct Section {
     pub(crate) title_page: bool,
     pub(crate) starts: Break,
     pub(crate) first_page: i32,
+    /// Which of the printer's trays has the paper of the first page, and that of the others.
+    pub(crate) trays: [Option<u16>; 2],
 }
 
 impl Default for Section {
@@ -411,6 +413,7 @@ impl Default for Section {
             title_page: false,
             starts: Break::Page,
             first_page: 1,
+            trays: [None; 2],
         }
     }
 }
