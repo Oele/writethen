@@ -1545,8 +1545,9 @@ impl<'a> Reader<'a> {
         let given = |margin: Option<i32>| margin.map(i32::saturating_abs).filter(|&n| n > 0);
         let margins = [page.top, page.bottom].map(given);
         if margins != [None, None] {
-            let most = paper.height.0 / 3;
-            let least = if self.has_own_bands() { 0 } else { LEAST_ROOM };
+            // WriteThen's own can be of any height.
+            let [least, most] =
+                if self.has_own_bands() { [0, FAR] } else { [LEAST_ROOM, paper.height.0 / 3] };
             let band = |margin: Option<i32>| band_room(margin.unwrap_or(1440), least, most);
             (paper.header, paper.footer) = (band(margins[0]), band(margins[1]));
             paper.fixed_bands = true;

@@ -430,7 +430,10 @@ pub(crate) fn escape(text: &str, out: &mut String) {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\t' | '\n' | '\r' => out.push(' '),
+            // As they are they would be read as spaces.
+            '\t' => out.push_str("&#9;"),
+            '\n' => out.push_str("&#10;"),
+            '\r' => out.push_str("&#13;"),
             '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => {}
             c => out.push(c),
         }
@@ -530,6 +533,6 @@ mod tests {
         assert_eq!(decode(b"\0<\0a"), "<a");
         let mut out = String::new();
         escape("a<b> & \"c\"\u{1}\t", &mut out);
-        assert_eq!(out, "a&lt;b&gt; &amp; &quot;c&quot; ");
+        assert_eq!(out, "a&lt;b&gt; &amp; &quot;c&quot;&#9;");
     }
 }

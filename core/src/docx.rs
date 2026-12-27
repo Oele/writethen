@@ -633,7 +633,7 @@ impl Writer<'_> {
         if self.margins.is_some() {
             own.push_str(" o:word=\"1\"");
         }
-        let here = [paper.header, paper.footer].map(|room| room.0 + BELOW_BAND);
+        let here = [paper.header, paper.footer].map(|room| (room.0 + BELOW_BAND).min(FARTHEST));
         let [[top, bottom], [header, footer]] = self.margins.unwrap_or([here, [0, self.below_footer]]);
         write!(
             out,

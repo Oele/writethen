@@ -768,9 +768,10 @@ pub(crate) fn number(n: u8) -> CharFormat {
     CharFormat { size, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() }
 }
 
-/// Whether it looks like the name of a language, "nl" or "en-US".
+/// Whether it looks like the name of a language, "nl", "en-US" or "es-ES_tradnl".
 pub(super) fn is_language(name: &str) -> bool {
-    (2..=20).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    (2..=20).contains(&name.len())
+        && name.bytes().all(|b| matches!(b, b'-' | b'_') || b.is_ascii_alphanumeric())
 }
 
 /// A name without what means something else in Word: a comma stands between two names of the same style.

@@ -263,7 +263,8 @@ impl<'a> Reader<'a> {
         // Word puts other names of the style after a comma.
         let name = if self.ours { None } else { entry.name.split(',').next() };
         let name = name.unwrap_or(&entry.name).trim();
-        let name = if name.is_empty() { format!("Style {number}") } else { name.chars().take(31).collect() };
+        let name: String = name.chars().take(31).collect();
+        let name = if name.is_empty() { format!("Style {number}") } else { name.trim_end().to_owned() };
         let mut made = if entry.has("cs") {
             Style::character(&name, &chars)
         } else {
@@ -283,7 +284,7 @@ impl<'a> Reader<'a> {
     /// What the styles are based on and what follows them, and with that what each sets itself.
     fn relate(&self, sheet: &mut StyleSheet) {
         for entry in &self.entries {
-            let Some(n) = entry.number.filter(|&n| n > style::BODY) else { continue };
+            let Some(n) = entry.number.filter(|&n| n >= style::BODY) else { continue };
             if entry.has("cs") {
                 let base = self.number_of(entry.value("sbasedon"), true);
                 let Some(under) = sheet.get(base).filter(|_| sheet.can_base(n, base)).cloned() else {
@@ -297,10 +298,11 @@ impl<'a> Reader<'a> {
             if !sheet.get(n).is_some_and(|s| s.kind == StyleKind::Paragraph) {
                 continue;
             }
-            // RT2 styles: one that names none is based on Body Style too.
-            let none = if self.ours { 0 } else { style::BODY };
+            // RT2 styles: one that names none is based on Body Style too, which is based on none itself.
+            let none = if self.ours || n == style::BODY { 0 } else { style::BODY };
             let base = self.number_of(entry.value("sbasedon"), false);
-            let base = if base == 0 || !sheet.can_base(n, base) { none } else { base };
+            let has_none = n == style::BODY || base == 0 || !sheet.can_base(n, base);
+            let base = if has_none { none } else { base };
             let next = self.number_of(entry.value("snext"), false);
             if let Some(own) = sheet.get_mut(n) {
                 own.based_on = base;

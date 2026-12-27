@@ -1597,3 +1597,34 @@ fn a_row_of_headings_with_the_room_of_an_own_table() {
     let parts = saved(&back);
     assert!(rows(&parts)[0].starts_with("<w:trPr><w:cantSplit/><w:tblHeader/>"), "{}", rows(&parts)[0]);
 }
+
+/// Names with a space or a sign where they are cut, and headers of half a page.
+#[test]
+fn names_and_heights_come_back() {
+    let long = "A name that has thirty letters and more";
+    let styles = format!(
+        "<w:style w:type=\"paragraph\" w:styleId=\"a\"><w:name w:val=\"{long}\"/><w:qFormat/></w:style>\
+         <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+    );
+    let body = "<w:p><w:pPr><w:pStyle w:val=\"a\"/></w:pPr><w:r><w:rPr><w:lang w:val=\"es-ES_tradnl\"/></w:rPr>\
+                <w:t>uno</w:t></w:r></w:p>";
+    let mut doc = opened(body, &[("styles", &styles)]).document;
+    doc.paper.header = doc.paper.height / 2;
+    // The one that follows the style of ordinary text is another one.
+    let next = doc.body.paragraphs[0].format.style;
+    doc.styles.get_mut(crate::style::BODY).unwrap().next = next;
+    let again = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let of = |doc: &Document| {
+        let p = &doc.body.paragraphs[0];
+        let language = p.runs()[0].format.exact.language.clone();
+        let next = doc.styles.get(crate::style::BODY).unwrap().next;
+        (
+            doc.styles.get(p.format.style).unwrap().name.clone(),
+            language,
+            doc.paper.header,
+            next == p.format.style,
+        )
+    };
+    assert_eq!(of(&again), of(&doc));
+    assert_eq!(of(&doc).1.as_deref(), Some("es-ES_tradnl"));
+}
