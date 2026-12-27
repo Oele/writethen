@@ -981,6 +981,14 @@ fn what_is_lost_is_known() {
     ] {
         assert_eq!(said(&body, &[]), "", "{body}");
     }
+    const FIELDS: &str = "fields that Word brings up to date, such as a table of contents";
+    let signs = |all: &[&str]| {
+        let of = |sign: &&str| match *sign {
+            "TITLE" => "<w:r><w:instrText>TITLE</w:instrText></w:r>".to_owned(),
+            sign => format!("<w:r><w:fldChar w:fldCharType=\"{sign}\"/></w:r><w:r><w:t>a</w:t></w:r>"),
+        };
+        all.iter().map(of).collect::<String>()
+    };
     let hebrew = "<w:p><w:r><w:rPr><w:rtl/></w:rPr><w:t>\u{5e9}\u{5dc}\u{5d5}\u{5dd}</w:t></w:r><w:r><w:t>a</w:t></w:r></w:p>";
     let guarded = "<w:documentProtection w:edit=\"readOnly\" w:enforcement=\"1\"/>";
     let parted = p("a") + "<w:permStart w:id=\"1\"/><w:permEnd w:id=\"1\"/>";
@@ -997,6 +1005,7 @@ fn what_is_lost_is_known() {
         (hebrew.into(), "text that runs from right to left or upright"),
         (para("<w:bidi/>"), "text that runs from right to left or upright"),
         (run("<w:w w:val=\"80\"/>"), "text effects"),
+        (run("<w:dstrike/>"), "text effects"),
         (para("<w:rPr><w:del w:id=\"1\"/></w:rPr>"), "the tracked changes"),
         (para("<w:rPr><w:vanish/></w:rPr>"), "hidden text, which is hidden no more"),
         ("<w:background w:color=\"FFFF00\"/>".into(), "borders and background colours"),
@@ -1007,6 +1016,9 @@ fn what_is_lost_is_known() {
         (para("<w:framePr w:dropCap=\"drop\"/>"), "drop caps"),
         ("<w:p><w:hyperlink w:anchor=\"x\"><w:r><w:t>a</w:t></w:r></w:hyperlink></w:p>".into(), "links within the document"),
         ("<w:something/>".into(), "something that WriteThen does not know"),
+        // One without a text is nowhere here, and one with paragraphs in it is what it shows.
+        ("<w:p><w:fldSimple w:instr=\"SEQ a \\h\"/></w:p>".into(), FIELDS),
+        (format!("<w:p>{}</w:p><w:p>{}</w:p>", signs(&["begin", "TITLE", "separate"]), signs(&["end"])), FIELDS),
         (
             "<w:sdt><w:sdtPr><w:date/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>".into(),
             "fields to fill in",

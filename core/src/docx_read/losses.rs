@@ -242,12 +242,17 @@ struct Drawn {
 }
 
 /// A field while it is read.
+#[derive(Default)]
 struct Instruction {
     text: String,
     /// It is whole, and what comes now is what the field shows.
     shows: bool,
     /// Another field is a part of it.
     is_nested: bool,
+    /// It goes back into the file with what it shows: if there is something, all in one paragraph.
+    is_kept: bool,
+    has_text: bool,
+    has_paragraphs: bool,
     simple: bool,
 }
 
@@ -302,6 +307,8 @@ impl Scan {
                     let is_instruction = matches!(ends.last(), Some(Open::Instruction));
                     if let Some(field) = self.fields.last_mut().filter(|f| is_instruction && !f.shows) {
                         field.text.push_str(&text);
+                    } else if !text.trim().is_empty() {
+                        self.show_in_fields();
                     }
                     if self.is_leftward && text.contains(runs_left) {
                         self.is_leftward = false;
@@ -387,6 +394,13 @@ impl Scan {
     }
 
     fn word(&mut self, e: &Element, part: &Text, tables: &mut usize) -> Open {
+        match e.name {
+            "tab" | "ptab" | "br" | "cr" | "sym" | "noBreakHyphen" | "drawing" | "pict" | "object" => {
+                self.show_in_fields();
+            }
+            "p" => self.fields.iter_mut().for_each(|field| field.has_paragraphs = true),
+            _ => {}
+        }
         match e.name {
             "r" => self.is_leftward = false,
             "permStart" => self.has_exceptions = true,
@@ -505,7 +519,7 @@ impl Scan {
         if let Some(around) = self.fields.last_mut().filter(|f| !f.shows) {
             around.is_nested = true;
         }
-        self.fields.push(Instruction { text, shows: false, is_nested: false, simple });
+        self.fields.push(Instruction { text, simple, ..Instruction::default() });
     }
 
     fn show_field(&mut self) {
@@ -523,13 +537,22 @@ impl Scan {
             // These are counted as formulas, or are the sign itself.
             "EQ" | "SYMBOL" => {}
             "" => {}
-            _ if !is_nested && (is_kept(&text) || field_kind(&text).is_some()) => {}
+            _ if !is_nested && field_kind(&text).is_some() => {}
+            _ if !is_nested && is_kept(&text) && !self.fields.iter().any(|field| field.is_kept) => {
+                self.fields.last_mut().expect("it was there").is_kept = true;
+            }
             _ => self.lose(Loss::Fields),
         }
     }
 
     fn end_field(&mut self) {
-        self.fields.pop();
+        let Some(field) = self.fields.pop() else { return };
+        self.lose_if(Loss::Fields, field.is_kept && (!field.has_text || field.has_paragraphs));
+    }
+
+    /// There is something in the fields that show what comes now.
+    fn show_in_fields(&mut self) {
+        self.fields.iter_mut().filter(|field| field.shows).for_each(|field| field.has_text = true);
     }
 
     fn is_in_contents(&self) -> bool {
@@ -614,7 +637,8 @@ impl Scan {
                 (Ns::W, "highlight") if !matches!(val, "none" | "white") => Loss::Highlight,
                 (Ns::W, "shd") if has_color(n) => Loss::Highlight,
                 (Ns::W, "bdr") if is_line(n) => Loss::Borders,
-                (Ns::W, "emboss" | "imprint") if is_on => Loss::Effects,
+                // Two lines through the text are one here.
+                (Ns::W, "emboss" | "imprint" | "dstrike") if is_on => Loss::Effects,
                 (Ns::W, "effect" | "em") if val != "none" => Loss::Effects,
                 (Ns::W, "w") if !is_as_wide(val) => Loss::Effects,
                 (Ns::W, "fitText" | "eastAsianLayout") => Loss::Effects,
