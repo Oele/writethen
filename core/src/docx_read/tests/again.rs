@@ -2,7 +2,7 @@
 //! said of that.
 
 use super::*;
-use crate::document::{Break, Document, Paper, Position, Run};
+use crate::document::{Break, Document, Paper, Position, Run, Table};
 use crate::docx_read::{Loss, Losses};
 use crate::format::Tab;
 use crate::session::Session;
@@ -1244,6 +1244,101 @@ fn own_words_are_told_in_each_part() {
     check(&doc);
 }
 
+/// The page has the margins that most of the text has. A table stays where it is when these change, there and here.
+#[test]
+fn a_table_while_the_margins_change() {
+    let left = |doc: &Document| doc.body.paragraphs[0].table_before.as_ref().unwrap().ruler.left_margin;
+    let of = |doc: &Document| twips_of(after(saved(doc).part("word/document.xml"), "<w:tblInd w:w=\""));
+    for (place, here) in [(203, 1528), (63, 1440)] {
+        let props = format!("<w:tblInd w:w=\"{place}\" w:type=\"dxa\"/>");
+        let mut doc = opened(&(table(&props, 0..2) + &p("one") + &p("two") + &p("three")), &[]).document;
+        assert_eq!((left(&doc), of(&doc)), (Twips(here), place - 115));
+        for p in &mut doc.body.paragraphs {
+            (p.format.left_margin, p.format.first_line) = (Twips(2880), Twips(2880));
+        }
+        let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        let then = place - 115 - 1440;
+        assert_eq!((left(&back), of(&doc), of(&back)), (Twips(here), then, then));
+    }
+}
+
+/// A table of Word's that was too wide for the text is no narrower when the file is opened again than it was, also
+/// where the text has got columns.
+#[test]
+fn a_table_wider_than_a_column() {
+    let wide = table("", 0..2).replace("3000", "9000");
+    let mut doc = opened(&(wide + &p("end")), &[]).document;
+    let width = |doc: &Document| doc.body.paragraphs[0].table_before.as_ref().unwrap().rect.right;
+    let here = width(&doc);
+    assert!(here < 600);
+    doc.paper.columns = 3;
+    let bytes = to_docx(&doc, &Even);
+    assert_eq!(width(&read(&bytes, &[], &Even).unwrap().document), here);
+    assert!(saved(&doc).part("word/document.xml").contains("<w:tblW w:w=\"18000\""));
+}
+
+/// A table on a page with other margins than the first one stays where it is, however often it is saved.
+#[test]
+fn a_table_on_another_page() {
+    let page = |right: i32| {
+        format!(
+            "<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"{right}\" w:bottom=\"1440\" w:left=\"{right}\"/>"
+        )
+    };
+    let first = format!("<w:p><w:pPr><w:sectPr>{}</w:sectPr></w:pPr></w:p>", page(1077));
+    let body = first + &table("", 0..1) + &p("end") + &format!("<w:sectPr>{}</w:sectPr>", page(1134));
+    let mut doc = opened(&body, &[]).document;
+    let left = |doc: &Document| {
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_ref()).unwrap();
+        table.ruler.left_margin
+    };
+    let here = left(&doc);
+    for _ in 0..3 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(left(&doc), here);
+    }
+}
+
+/// A row that somebody has made higher stays so, also beside a cell with more text that goes on in the next one.
+#[test]
+fn a_higher_row_beside_a_joined_cell() {
+    let joined = |word: &str| format!("<w:vMerge{word}/>");
+    let more = "line</w:t><w:br/><w:t>".repeat(4);
+    let body =
+        table("", 0..2).replacen(CENTRED, &joined(" w:val=\"restart\""), 1).replacen(CENTRED, &joined(""), 1);
+    let mut doc = opened(&(body.replace("a0", &more) + &p("end")), &[]).document;
+    let table = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+    assert_eq!(table.cells.len(), 3);
+    table.cells[1].rect.bottom += 20;
+    table.cells[2].rect.top += 20;
+    let table = table.clone();
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let rects = |table: &Table| table.cells.iter().map(|cell| cell.rect).collect::<Vec<_>>();
+    assert_eq!(rects(back.body.paragraphs[0].table_before.as_ref().unwrap()), rects(&table));
+}
+
+/// A row that somebody has filled with more than a page is still one when the file is opened again.
+#[test]
+fn a_row_longer_than_a_page() {
+    let doc = opened(&(table("", 0..3) + &p("end")), &[]).document;
+    let doc = edited(doc, |s| {
+        let start = crate::place::WindowPlace::start(&s.document().paper);
+        let part = crate::print::Part::Cell(crate::print::Home::Body, 0, 2);
+        s.go_to(&crate::place::WindowPlace { part, ..start });
+        (0..80).for_each(|_| s.type_text("line\n"));
+    });
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap();
+    assert_eq!(back.left_out, LeftOut::default());
+    let cells = |doc: &Document| {
+        let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+        tables.flat_map(|table| &table.cells).map(|cell| lines(&cell.story)).collect::<Vec<_>>()
+    };
+    assert_eq!(cells(&back.document), cells(&doc));
+    // In a file of another program it is text, and that is said.
+    let long = table("", 0..3).replace("a1", &"line</w:t><w:br/><w:t>".repeat(80));
+    assert_eq!(opened(&(long + &p("end")), &[]).left_out.tall_rows, 1);
+}
+
 /// The room that binds the pages is not added to the margins once more each time that the document is saved.
 #[test]
 fn margins_that_bind_the_pages() {
@@ -1263,4 +1358,24 @@ fn margins_that_bind_the_pages() {
         }
         assert_eq!(files, vec![files[0].clone(); 3]);
     }
+}
+
+/// A table of Word with the room of WriteThen's own in its cells keeps its rows of headings, also when somebody has
+/// divided a cell of it.
+#[test]
+fn a_row_of_headings_with_the_room_of_an_own_table() {
+    let room = "<w:tblCellMar><w:left w:w=\"60\" w:type=\"dxa\"/><w:bottom w:w=\"40\" w:type=\"dxa\"/>\
+                <w:right w:w=\"40\" w:type=\"dxa\"/></w:tblCellMar>";
+    let mut doc = opened(&(table(room, 0..2) + &p("end")), &[]).document;
+    let made = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+    made.ruler.left_margin += Twips(200);
+    for cell in &mut made.cells {
+        [&mut cell.rect.left, &mut cell.rect.right]
+            .into_iter()
+            .filter(|x| **x > 100 && **x < 200)
+            .for_each(|x| *x += 9);
+    }
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let parts = saved(&back);
+    assert!(rows(&parts)[0].starts_with("<w:trPr><w:cantSplit/><w:tblHeader/>"), "{}", rows(&parts)[0]);
 }

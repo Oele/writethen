@@ -10,7 +10,6 @@ use crate::format::{Alignment, Rgb};
 use crate::of_word::table::{OfCell, OfLine, OfPlace};
 use crate::style;
 use crate::table::{INSET, line};
-use crate::units::Twips;
 
 /// From the line that a cell shares with the next one to its text: at the top and the left the line belongs to the
 /// cell, at the bottom and the right it does not.
@@ -96,14 +95,26 @@ impl Writer<'_> {
         let near = NEAR - 20 * above.max().unwrap_or(0);
         let beside_text = of_word.as_ref().map_or([near, FAR, FAR, NEAR], |of| of.room);
 
-        let left = table.left(self.doc.paper.column_width().as_points());
-        let left = Twips((left * 20.0).round() as i32) - self.origin.left;
-        let left = stands.map_or(left.0, |of| of.place.indent) + twips(first);
+        // The page can have other margins in the file by now, if most of the text has.
+        let margins = self.doc.word.as_ref().and_then(|word| word.margins).map(|(of_page, _)| of_page);
+        let margins = margins.unwrap_or(self.of_page);
+        let at = |of: &OfCell| margins[0] + of.place.indent;
+        let is_aligned = matches!(table.ruler.alignment, Alignment::Center | Alignment::Right);
+        let here = table.ruler.left_margin.0;
+        let column = self.doc.paper.column_width();
+        let placed = stands.filter(|_| margins == self.of_page || !is_aligned);
+
+        let left = table.left(column.as_points());
+        let left = placed.map_or((left * 20.0).round() as i32, at) - self.of_page[0] + twips(first);
         let wide = twips(last) - twips(first);
         let out = &mut self.part.text;
-        let as_in_file = |is: bool| if is { " o:word=\"1\"" } else { "" };
+        // Only where Word's own table is another one here: how wide that is, and where. One that somebody has put
+        // there is to be read as it is.
+        let as_in_file = |is: bool, here: i32| if is { format!(" o:word=\"{here}\"") } else { String::new() };
         let floats = stands.map_or("", |of| &of.table.floats);
-        let mark = as_in_file(is_as_wide);
+        let is_other = |at: &i16| (twips(*at) + 10).div_euclid(20) != i32::from(*at);
+        let is_like_own = of_word.as_ref().is_some_and(|of| of.room[1..] == OWN_ROOM);
+        let mark = as_in_file(is_as_wide && (is_like_own || edges.iter().any(is_other)), i32::from(last) + 1);
         write!(out, "<w:tbl><w:tblPr>{floats}<w:tblW w:w=\"{wide}\" w:type=\"dxa\"{mark}/>").unwrap();
         // Word puts one between the margins of the page. A ruler can have others.
         let room = self.doc.paper.column_width().0 - self.origin.left.0 - self.origin.right.0 - wide;
@@ -112,10 +123,10 @@ impl Writer<'_> {
             Alignment::Right => Some(("right", room)),
             _ => None,
         };
-        if let Some((word, _)) = aligned.filter(|(_, at)| stands.is_some() || (at - left).abs() <= 20) {
+        if let Some((word, _)) = aligned.filter(|(_, at)| placed.is_some() || (at - left).abs() <= 20) {
             write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
         }
-        let mark = as_in_file(stands.is_some());
+        let mark = as_in_file(placed.is_some_and(|of| is_aligned || at(of) != here), here);
         write!(out, "<w:tblInd w:w=\"{left}\" w:type=\"dxa\"{mark}/>").unwrap();
         if !of_word.as_ref().is_some_and(|of| of.grows) {
             out.push_str("<w:tblLayout w:type=\"fixed\"/>");
@@ -164,7 +175,10 @@ impl Writer<'_> {
                 (Some(of), _) => {
                     let table = parts[part];
                     let needs = needs[part].get_or_insert_with(|| crate::table::needs(table, self.metrics));
-                    let of_text = table.cells.iter().zip(needs).filter(|(c, _)| c.rect.top == top);
+                    // A cell that goes on in the next row needs nothing in this one.
+                    let is_in_it =
+                        |c: &Cell| c.rect.top == top && below.is_none_or(|below| c.rect.bottom - 1 <= below);
+                    let of_text = table.cells.iter().zip(needs).filter(|(c, _)| is_in_it(c));
                     let need = of_text.map(|(_, need)| *need).max().unwrap_or(0);
                     let beside = of.room[0] + of.room[2];
                     (height > need).then(|| ((height * 20 - beside).clamp(0, super::FARTHEST), "atLeast"))

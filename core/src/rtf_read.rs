@@ -1050,20 +1050,26 @@ impl<'a> Reader<'a> {
         let paper = self.paper();
         // Its own are as the document had them.
         let is_own = self.ours && rows.iter().all(|r| r.def.of_word.is_none());
-        let like_word = rows.first().map_or([false; 2], |r| r.def.like_word);
-        let [has_own_width, has_own_place] = like_word.map(|like_word| self.ours && !like_word);
-        let width = if has_own_width { 30_000 } else { (paper.column_width().0 - 2 * self.origin().0) / 20 };
-        let window = if is_own { 30_000 } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
-        let parts = tables::build(rows, width, window, !self.ours, self.metrics);
+        let like_word = rows.first().map_or([None; 2], |r| r.def.like_word);
+        let [has_own_width, has_own_place] = like_word.map(|like_word| self.ours && like_word.is_none());
+        let [width_here, place_here] = like_word.map(|here| here.filter(|here| *here != 1));
+        let width = match width_here {
+            _ if has_own_width => tables::LONGEST,
+            Some(width) => width.clamp(1, tables::LONGEST),
+            None => (paper.column_width().0 - 2 * self.origin().0) / 20,
+        };
+        let window =
+            if is_own { tables::LONGEST } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
+        let parts = tables::build(rows, width, window, self.ours, self.metrics);
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
                 tables::Part::Table(mut table) if parts.peek().is_none() => {
-                    self.place(&mut table, left, alignment, has_own_place);
+                    self.place(&mut table, left, alignment, has_own_place, place_here);
                     paragraph.table_before = Some(Box::new(table));
                 }
                 tables::Part::Table(mut table) => {
-                    self.place(&mut table, left, alignment, has_own_place);
+                    self.place(&mut table, left, alignment, has_own_place, place_here);
                     let mut between = self.between();
                     between.table_before = Some(Box::new(table));
                     self.done(between);
@@ -1108,9 +1114,20 @@ impl<'a> Reader<'a> {
         self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
     }
 
-    /// Puts a table where its rows start, `left` twips from the text's margin.
-    fn place(&self, table: &mut Table, left: i32, alignment: Option<Alignment>, is_own: bool) {
+    /// Puts a table where its rows start, `left` twips from the text's margin, or `here` in the column.
+    fn place(
+        &self,
+        table: &mut Table,
+        left: i32,
+        alignment: Option<Alignment>,
+        is_own: bool,
+        here: Option<i32>,
+    ) {
         table.ruler = self.table_ruler(left, alignment, table, is_own);
+        if let Some(here) = here.filter(|_| alignment.is_none()) {
+            table.ruler.left_margin = Twips(here.clamp(0, FAR));
+            table.ruler.first_line = table.ruler.left_margin;
+        }
         // All pages are as wide here as the first section's, and so is what is saved.
         let of = |page: &Section| (page.size[0], page.left, page.right);
         let is_on_its_page = of(&self.first_section.unwrap_or(self.section)) == of(&self.section);

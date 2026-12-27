@@ -340,7 +340,7 @@ pub(super) fn plan(
     let mut rows: Vec<RawRow> = Vec::new();
     let mut new_page = false;
     let [mut about, mut floats] = [const { String::new() }; 2];
-    let mut like_word = [false; 2];
+    let mut like_word = [None; 2];
     let mut style = styles.whole(None);
     let mut own = Style::default();
     let (mut wanted, mut look) = (None, [false, false, false, false, true, true]);
@@ -369,7 +369,7 @@ pub(super) fn plan(
                 }
             }
             like_word = ["tblW", "tblInd"]
-                .map(|name| node.child(name).is_some_and(|n| n.get_in(Ns::Own, "word").is_some()));
+                .map(|name| node.child(name).and_then(|n| n.get_in(Ns::Own, "word")?.parse().ok()));
             wanted = node.child("tblW").and_then(|n| width(n, column));
             look = node.child("tblLook").map_or(look, |n| which(n));
         }
@@ -393,8 +393,9 @@ pub(super) fn plan(
     let room = [(0, 0), (1, MARGIN), (2, 0), (3, MARGIN)]
         .map(|(side, usual)| own.room[side].or(style.room[side]).unwrap_or(usual));
     let margin = room[3];
-    // One that WriteThen made, with the room that all of its cells have.
-    let is_own = ours && room[1..] == OWN_ROOM && about.is_empty() && like_word == [false; 2];
+    // One that WriteThen made, with the room that all of its cells have, and rows that a page keeps whole.
+    let are_own = rows.iter().all(|row| row.whole && !row.heads);
+    let is_own = ours && room[1..] == OWN_ROOM && about.is_empty() && like_word == [None; 2] && are_own;
     let of_word = (!is_own).then(|| {
         let grows = !own.is_fixed.or(style.is_fixed).unwrap_or(false);
         Arc::new(OfTable { number, room, grows, about, floats })

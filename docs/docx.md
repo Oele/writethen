@@ -64,7 +64,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Footnotes | Footnotes, with their numbers or marks |
 | Endnotes | Footnotes |
 | Formulas | Text on one line: `(a+b)/(2)` |
-| Tables, also in headers and notes | Tables: columns, heights, joined cells, lines and shades, also those that a table style gives. All lines are black, and a shade in colour stays. One that is wider than the text is as wide as the text. One that is longer than a page is several, and a row that is longer than a page is paragraphs. |
+| Tables, also in headers and notes | Tables: columns, heights, joined cells, lines and shades, also those that a table style gives. All lines are black, and a shade in colour stays. One that is wider than the text is as wide as the text. One that is longer than a page is several, and a row that is longer than a page is paragraphs, except in a file that WriteThen wrote. |
 | Tables in tables and in text boxes | The paragraphs of their cells, one after the other |
 | PNG, JPEG, GIF, BMP and TIFF pictures, those that the system or the browser can read, and QuickDraw's | The same, in the size and with the parts cut off that the file says. One with text around it stands in the line. |
 | Windows' own drawings (EMF, WMF), charts, spreadsheets in the text | Words in their place, such as `[Picture: Our house]`, `[Chart: Sales]` and `[Object: Excel]`, *and their number is said* |

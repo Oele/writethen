@@ -11,6 +11,9 @@ use crate::of_word::table::{OfLine, OfPlace, OfRow, OfTable};
 use crate::table::{INSET, line, needs, refit};
 
 pub(crate) const MOST_COLUMNS: usize = 200;
+/// The highest that a table is, in points: more than any that WriteThen has.
+pub(super) const LONGEST: i32 = 30_000;
+
 /// The narrowest a cell gets, in points: some letters of its text.
 const NARROWEST: i32 = 12;
 /// How far a table may reach beyond its column, in points: Word's stand out by as much as their cells
@@ -49,8 +52,9 @@ pub(crate) struct RowDef {
     pub(crate) cells: Vec<CellDef>,
     /// What a document of Word says of the table and of the row.
     pub(crate) of_word: Option<(Arc<OfTable>, OfRow)>,
-    /// How wide the table is, and where it stands, are as Word has them, though WriteThen wrote the file.
-    pub(crate) like_word: [bool; 2],
+    /// How wide the table is, and where it stands, are as Word has them, though WriteThen wrote the file. It says what
+    /// they are here, in points and in twips; files of before the first version say 1.
+    pub(crate) like_word: [Option<i32>; 2],
 }
 
 pub(super) struct Row {
@@ -84,19 +88,14 @@ struct Line {
 
 /// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. A table
 /// stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
-/// white on dark cells, as other programs show it.
-pub(super) fn build(
-    rows: Vec<Row>,
-    width: i32,
-    window: i32,
-    lighten: bool,
-    metrics: &dyn Metrics,
-) -> Vec<Part> {
+/// white on dark cells, as other programs show it. A row that is longer than a page is one in WriteThen's own files
+/// (`ours`), where somebody has made it so, and text in others.
+pub(super) fn build(rows: Vec<Row>, width: i32, window: i32, ours: bool, metrics: &dyn Metrics) -> Vec<Part> {
     let origin = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
     let last = rows.len().saturating_sub(1);
     let mut lines: Vec<Line> =
         rows.into_iter().enumerate().map(|(i, row)| line_of(row, origin, width, i == 0, i == last)).collect();
-    if lighten {
+    if !ours {
         lines.iter_mut().flat_map(|l| &mut l.pieces).for_each(Piece::lighten);
     }
     narrow(&mut lines, width);
@@ -110,6 +109,7 @@ pub(super) fn build(
         }
     }
 
+    let longest = if ours { LONGEST } else { window };
     let mut parts = Vec::new();
     let mut page: Vec<Line> = Vec::new();
     let mut used = 0;
@@ -117,13 +117,13 @@ pub(super) fn build(
         let need = line.pieces.iter().map(|p| need(p, metrics)).max().unwrap_or(1);
         line.height = line.height.clamp(1, (window - 1).max(1)).max(need);
         if used + line.height >= window && !page.is_empty() {
-            finish(std::mem::take(&mut page), window, metrics, &mut parts);
+            finish(std::mem::take(&mut page), [window, longest], metrics, &mut parts);
             used = 0;
         }
         used += line.height;
         page.push(line);
     }
-    finish(page, window, metrics, &mut parts);
+    finish(page, [window, longest], metrics, &mut parts);
     for (part, table) in (0..).zip(&mut parts) {
         let Part::Table(table) = table else { continue };
         for of_word in table.cells.iter_mut().filter_map(|cell| cell.of_word.as_mut()) {
@@ -171,7 +171,9 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             left = before.right;
             continue;
         }
-        let right = right.max(left + NARROWEST);
+        // In WriteThen's own files a cell is as narrow as somebody has made it.
+        let narrowest = if width < LONGEST { NARROWEST } else { 2 * INSET as i32 };
+        let right = right.max(left + narrowest);
         let mut paragraphs = story.map(|s| s.paragraphs).unwrap_or_default();
         if paragraphs.is_empty() {
             paragraphs.push(empty(pieces.last()));
@@ -305,18 +307,19 @@ fn end_story(paragraphs: &mut [Paragraph]) {
     }
 }
 
-/// Makes one table of the rows, or more if they take more than a page.
-fn finish(mut lines: Vec<Line>, window: i32, metrics: &dyn Metrics, parts: &mut Vec<Part>) {
+/// Makes one table of the rows, or more if they take more than a page. One row can be as high as `longest`.
+fn finish(mut lines: Vec<Line>, [window, longest]: [i32; 2], metrics: &dyn Metrics, parts: &mut Vec<Part>) {
     if lines.is_empty() {
         return;
     }
-    if let Some(table) = table(&lines, window, metrics) {
+    let most = if lines.len() > 1 { window } else { longest };
+    if let Some(table) = table(&lines, most, metrics) {
         return parts.push(Part::Table(table));
     }
     if lines.len() > 1 {
         let rest = lines.split_off(lines.len() / 2);
-        finish(lines, window, metrics, parts);
-        return finish(rest, window, metrics, parts);
+        finish(lines, [window, longest], metrics, parts);
+        return finish(rest, [window, longest], metrics, parts);
     }
     let pieces = lines.into_iter().flat_map(|l| l.pieces);
     let mut text: Vec<Paragraph> = pieces.flat_map(|p| p.paragraphs).collect();
