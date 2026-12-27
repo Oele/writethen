@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::Writer;
 use crate::document::{Cell, Table};
-use crate::format::{Alignment, Rgb};
+use crate::format::{Alignment, Rgb, Room};
 use crate::of_word::table::{OfCell, OfLine, OfPlace};
 use crate::style;
 use crate::table::{INSET, line};
@@ -258,9 +258,13 @@ impl Writer<'_> {
                     out.push_str("<w:p/>");
                 } else {
                     let place = (crate::table::text_width(cell), self.origin.in_cell(self.doc, cell));
-                    for p in &cell.story.paragraphs {
+                    let mut left = &cell.story.paragraphs[..];
+                    while let Some(p) = left.first() {
+                        let lines = self.lines(left, style::TABLE, Some(place), |_| false);
+                        left = &left[lines.len()..];
                         let keeps = super::keeps(p, false, std::mem::take(&mut new_page), false);
-                        self.paragraph(p, p.format.room, style::TABLE, Some(place), keeps, "");
+                        let room = Room { below: lines[lines.len() - 1].format.room.below, ..p.format.room };
+                        self.paragraph(lines, room, style::TABLE, Some(place), keeps, "");
                     }
                 }
                 self.part.text.push_str("</w:tc>");

@@ -135,6 +135,8 @@ pub struct Content {
     /// What its Word file says of keeping it with the next paragraph and all of it on one page, where that is not
     /// the same: Word keeps only the first lines of the text below a heading with that.
     pub keeps_in_word: Option<[bool; 2]>,
+    /// In its Word file it is the same paragraph as the one before it, and only a line break is between them.
+    pub same_in_word: bool,
     /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
     /// text only).
     pub table_before: Option<Box<Table>>,
@@ -319,6 +321,7 @@ impl Paragraph {
             keep: false,
             keep_anew: false,
             keeps_in_word: None,
+            same_in_word: false,
             table_before: None,
         })
     }
@@ -828,6 +831,7 @@ impl Content {
             keep: self.keep && !empty,
             keep_anew: false,
             keeps_in_word: self.keeps_in_word.filter(|_| !empty),
+            same_in_word: false,
             table_before: None,
         };
         tail.normalize();

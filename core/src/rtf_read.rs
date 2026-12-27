@@ -311,6 +311,8 @@ pub(crate) struct Builder {
     break_before: Break,
     /// It goes on after a line break: its first line starts where the others do.
     goes_on: bool,
+    /// The same, and it is no page that ended.
+    after_line: bool,
     /// The list of the paragraph before it, or 0, if the room below that one is as in a web page.
     list: Option<i32>,
     /// The table rows before it, the cells of the row being read, and the paragraphs of the cell.
@@ -1091,6 +1093,7 @@ impl<'a> Reader<'a> {
         if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
             self.fill_tabs(&mut paragraph, &para, in_cell);
         }
+        paragraph.same_in_word = std::mem::take(&mut self.builder().after_line) && self.literal;
         if in_cell {
             let keeps = [para.keep_next, para.keep];
             paragraph.keeps_in_word = (self.literal && keeps != [false; 2]).then_some(keeps);
@@ -1133,6 +1136,16 @@ impl<'a> Reader<'a> {
             before.into_iter().for_each(|before| before.format.room.below = Twips(0));
         }
         builder.list = para.as_in_web[1].then_some(para.list);
+    }
+
+    /// Ends a paragraph that goes on below: there is no room between its parts.
+    fn end_line(&mut self) {
+        let para = &mut self.state.para;
+        let below = (std::mem::take(&mut para.room.below), std::mem::take(&mut para.as_in_web[1]));
+        self.end_paragraph();
+        let para = &mut self.state.para;
+        (para.room.below, para.as_in_web[1]) = below;
+        self.builder().goes_on = true;
     }
 
     /// The text of a box stands behind the paragraph that it hangs on, as in a .docx.
@@ -1349,8 +1362,7 @@ impl<'a> Reader<'a> {
         let another = self.new_section && self.section.starts != Break::None;
         let builder = self.builder();
         if !builder.pieces.is_empty() || !builder.boxes.is_empty() {
-            self.end_paragraph();
-            self.builder().goes_on = true;
+            self.end_line();
         } else if another || !builder.rows.is_empty() || builder.break_before != Break::None {
             self.end_nothing();
         }
@@ -2042,8 +2054,8 @@ impl<'a> Reader<'a> {
             (Dest::Text, "par") => self.end_paragraph(),
             // A document has no lines that end within a paragraph (RT2 breaks).
             (Dest::Text, "line") => {
-                self.end_paragraph();
-                self.builder().goes_on = true;
+                self.end_line();
+                self.builder().after_line = true;
             }
             (Dest::Text, "page") => self.page_break(Break::Page),
             (Dest::Text, "column") => self.page_break(Break::Column),

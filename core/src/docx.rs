@@ -31,6 +31,7 @@ use crate::format::{
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
+use crate::of_word::OfWord;
 use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, FILLER, MARGIN, Pngs, room_beside_tables};
 use crate::rtf_read::{BLANK, blanks, quarter, rooms_of_word};
 use crate::sections::{self, Section, has_facing_pages};
@@ -57,6 +58,8 @@ const FARTHEST: i32 = 31_680;
 /// How many stretches of text beside a raised one are looked at for the size of the text around it.
 const BESIDE: usize = 8;
 
+/// Stands for a line break in a paragraph that is put together for the file.
+const LINE: char = '\u{2028}';
 const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
 const SPACES: &str = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
                       xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" \
@@ -687,7 +690,12 @@ impl Writer<'_> {
     /// Writes a story's paragraphs. Those that name no style have `own`.
     fn story(&mut self, story: &Story, own: u8) {
         let mut within = 0;
+        // Those that were written with one before them.
+        let mut written = 0;
         for (i, p) in story.paragraphs.iter().enumerate() {
+            if i < written {
+                continue;
+            }
             // It stands between two parts of a table.
             if within > 1 {
                 within -= 1;
@@ -732,35 +740,93 @@ impl Writer<'_> {
                     self.begin_section(&next, Break::None);
                 }
             }
-            let next = story.paragraphs.get(i + 1);
-            let together = next.is_some_and(|next| next.keep && !next.keep_anew);
-            let ends_section = self.section_at((i + 1, false)).is_some();
+            let starts_section = |i: usize| self.section_at((i, false)).is_some();
+            let lines = self.lines(&story.paragraphs[i..], own, None, |n| starts_section(i + n));
+            let last = i + lines.len() - 1;
+            written = last + 1;
+            let together =
+                |i: usize| story.paragraphs.get(i + 1).is_some_and(|next| next.keep && !next.keep_anew);
+            let [_, whole, starts] = keeps(p, together(i), on_new_page, i == 0);
+            let [next, ..] = keeps(&story.paragraphs[last], together(last), false, false);
+            let ends_section = starts_section(last + 1);
             let section = if ends_section { std::mem::take(&mut self.section) } else { String::new() };
-            let room = room_beside_tables(story, i);
-            self.paragraph(p, room, own, None, keeps(p, together, on_new_page, i == 0), &section);
+            let room = Room { below: room_beside_tables(story, last).below, ..room_beside_tables(story, i) };
+            self.paragraph(lines, room, own, None, [next, whole, starts], &section);
         }
     }
 
-    /// Writes a paragraph, in a cell this wide or on the page. `keeps` are those of [`keeps`]; `room` is that above and below it; `section` is the section that ends with it.
+    /// The first of these paragraphs, and those behind it that are one with it in the document's Word file, where
+    /// line breaks are between them: as long as all of them look as one does there.
+    fn lines<'a>(
+        &self,
+        paragraphs: &'a [Paragraph],
+        own: u8,
+        cell: Option<(Twips, Edges<'_>)>,
+        starts_section: impl Fn(usize) -> bool,
+    ) -> &'a [Paragraph] {
+        let goes_on = |(n, p): &(usize, &Paragraph)| {
+            let has_label = |run: &Run| run.of_word.as_ref().is_some_and(|of| of.label.is_some());
+            p.same_in_word
+                && p.break_before == Break::None
+                && p.table_before.is_none()
+                && !p.runs().iter().any(has_label)
+                && !starts_section(*n)
+        };
+        let more = paragraphs.iter().enumerate().skip(1).take_while(goes_on).count();
+        let whole = |p: &Paragraph| p.keeps_in_word.map_or(p.keep, |[_, whole]| whole);
+        let style =
+            |p: &Paragraph| self.styles.number(if p.format.style == 0 { own } else { p.format.style }, own);
+        let origin = cell.map_or(self.origin, |(_, edges)| edges);
+        let ruler = |p: &Paragraph| {
+            let spacing = self.styles.spacing(&p.format, tallest(p), style(p));
+            Ruler { spacing, ..Ruler::new(&p.format, origin) }
+        };
+        let is_like = |n: usize| {
+            let [before, p] = [&paragraphs[n - 1], &paragraphs[n]];
+            let [one, mut other] = [ruler(&paragraphs[0]), ruler(p)];
+            let level = other.first == 0 && other.room.above == Twips(0);
+            (other.first, other.room.above, other.room.below) = (one.first, one.room.above, one.room.below);
+            level
+                && before.format.room.below == Twips(0)
+                && one == other
+                && (style(before), whole(before)) == (style(p), whole(p))
+        };
+        let more = if more > 0 { (1..=more).take_while(|n| is_like(*n)).count() } else { 0 };
+        &paragraphs[..=more]
+    }
+
+    /// Writes a paragraph, in a cell this wide or on the page, with line breaks between its `lines` if there are
+    /// several. `keeps` are those of [`keeps`]; `room` is that above and below it; `section` is the section that ends
+    /// with it.
     fn paragraph(
         &mut self,
-        p: &Paragraph,
+        lines: &[Paragraph],
         room: Room,
         own: u8,
         cell: Option<(Twips, Edges<'_>)>,
         keeps: [Option<bool>; 3],
         section: &str,
     ) {
+        let all;
+        let p = match lines {
+            [p] => p,
+            _ => {
+                all = in_one(lines);
+                &all
+            }
+        };
         let n = self.styles.number(if p.format.style == 0 { own } else { p.format.style }, own);
         // A leader is a tab stop's, in a document a tab's own (LD1).
         let mut leaders = Vec::new();
-        if p.runs().iter().any(|r| r.leader.is_some()) {
+        if lines.iter().any(|p| p.runs().iter().any(|r| r.leader.is_some())) {
             let width = cell.map_or(self.doc.paper.column_width(), |(width, _)| width);
-            let stops = layout::stops(p, self.metrics, width);
             // The indent of the lines below the first one is not one of its own, and has no leader in Word.
             let own = |stop: &Twips| p.format.tabs.iter().any(|tab| tab.position == *stop);
-            let tabs: Vec<_> =
-                stops.into_iter().map(|(at, stop)| (stop.filter(own), p.leader_at(at))).collect();
+            let mut tabs = Vec::new();
+            for p in lines {
+                let stops = layout::stops(p, self.metrics, width);
+                tabs.extend(stops.into_iter().map(|(at, stop)| (stop.filter(own), p.leader_at(at))));
+            }
             self.own |= has_own_leaders(&tabs);
             leaders.extend(tabs.into_iter().filter_map(|(stop, leader)| stop.zip(leader)));
         }
@@ -782,17 +848,7 @@ impl Writer<'_> {
         let format = ParaFormat { room, ..p.format.clone() };
         let leaders: Vec<_> =
             leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c)).collect();
-        // What brings in a header is no text there, and a line without any is as high as its mark.
-        let mut from = 0;
-        let has_text = |run: &&Run| {
-            from += run.len;
-            let is_band = |c: char| matches!(c, special::HEADER | special::FOOTER);
-            !p.text()[from - run.len..from].chars().all(is_band)
-        };
-        let formats = p.runs().iter().filter(has_text).map(|run| &run.format);
-        let tallest = formats.max_by_key(|f| f.half_points()).or(p.mark.as_ref());
-        let tallest = tallest.unwrap_or_else(|| p.format_at(0));
-        let spacing = self.styles.spacing(&format, tallest, n);
+        let spacing = self.styles.spacing(&format, tallest(&lines[0]), n);
         let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
         paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full);
         // The mark's own format, which an empty line is as high as and the next text may go on with.
@@ -932,6 +988,7 @@ impl Writer<'_> {
             }
             let sign = match c {
                 '\t' => tab.map_or("<w:tab/>".to_owned(), |says| format!("<w:ptab{says}/>")),
+                LINE => "<w:br/>".to_owned(),
                 special::SOFT_HYPHEN => "<w:softHyphen/>".to_owned(),
                 '\u{2011}' => "<w:noBreakHyphen/>".to_owned(),
                 special::FOOTNOTE_NUMBER => "<w:footnoteRef/>".to_owned(),
@@ -971,6 +1028,42 @@ impl Writer<'_> {
             self.part.text.push_str("</w:r>");
         }
     }
+}
+
+/// Paragraphs that are one in Word, with line breaks between them.
+fn in_one(lines: &[Paragraph]) -> Paragraph {
+    let mut pieces = Vec::new();
+    for (i, p) in lines.iter().enumerate() {
+        if let Some(before) = i.checked_sub(1).map(|i| &lines[i]) {
+            let mark = before.mark.as_ref().unwrap_or_else(|| before.format_at(before.text().len()));
+            // A link goes on over it.
+            let beside = [before.runs().last(), p.runs().first()].map(|run| run?.of_word.as_ref());
+            let of_word = OfWord::link_only(beside[0]).filter(|_| OfWord::is_same_link(beside[0], beside[1]));
+            pieces.push((LINE.to_string(), mark.clone(), None, of_word));
+        }
+        let mut offset = 0;
+        for run in p.runs().iter().filter(|run| run.len > 0) {
+            let text = p.text()[offset..offset + run.len].to_owned();
+            offset += run.len;
+            pieces.push((text, run.format.clone(), run.graphic.clone(), run.of_word.clone()));
+        }
+    }
+    let last = &lines[lines.len() - 1];
+    let mark = last.mark.as_ref().unwrap_or_else(|| last.format_at(last.text().len()));
+    Paragraph::from_word(pieces, mark.clone(), lines[0].format.clone())
+}
+
+/// The tallest format of a paragraph's text. What brings in a header is no text in Word, and a line without any is as
+/// high as its mark.
+fn tallest(p: &Paragraph) -> &CharFormat {
+    let mut from = 0;
+    let has_text = |run: &&Run| {
+        from += run.len;
+        let is_band = |c: char| matches!(c, special::HEADER | special::FOOTER);
+        !p.text()[from - run.len..from].chars().all(is_band)
+    };
+    let formats = p.runs().iter().filter(has_text).map(|run| &run.format);
+    formats.max_by_key(|f| f.half_points()).or(p.mark.as_ref()).unwrap_or_else(|| p.format_at(0))
 }
 
 /// How far the Style menu raises and lowers text in this format, in points (L9).

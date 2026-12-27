@@ -59,6 +59,7 @@ fn has_of_word(story: &Story) -> bool {
     story.paragraphs.iter().any(|p| {
         let mut cells = p.table_before.iter().flat_map(|table| &table.cells);
         p.keeps_in_word.is_some()
+            || p.same_in_word
             || p.runs().iter().any(|run| run.of_word.is_some() || run.format.exact != Exact::default())
             || cells.any(|cell| cell.of_word.is_some() || has_of_word(&cell.story))
     })
@@ -186,6 +187,7 @@ fn give(doc: &mut Document, mut from: Document) {
         };
         rule(&mut p.format, &other.format);
         p.keeps_in_word = other.keeps_in_word;
+        p.same_in_word = other.same_in_word;
         p.take_of_word(other, is_in_file);
     });
     say_keeps(doc, true);

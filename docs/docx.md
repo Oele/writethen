@@ -29,6 +29,7 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - The titles and descriptions of pictures and tables, for a screen reader.
 - Tabs that go to the middle or the end of the line by themselves, as in the headers that Word offers, for as long as the paragraph has the tab stops that it had.
 - Line spacing in lines, such as Word's 1.08 or 1.5, for as long as it is as high here.
+- Lines that end within a paragraph, as with Shift-Return in Word. A document here has none, so each is a paragraph of its own, without room between them, and in the file they are one paragraph again. One of them that somebody gives another style, ruler or spacing is a paragraph there too.
 - What is kept with the next paragraph, is all on one page or begins one, of paragraphs and of styles. *Keep on Same Page* keeps all of the text below a heading with it, where Word does so with its first lines; Word goes on doing that, unless somebody chooses *Keep on Same Page* or *Allow to Cross Page* there.
 - Tables that are longer than a page, which are several here, are one again if nobody has typed between their parts. The colour, kind and width of lines come back where nobody has chosen another line; so do the height of rows that are as high as they were, rows that are repeated on each page or may go on over its end, columns that grow with their text, the room between lines and text, and the place of the text in a cell's height and the way it runs.
 - How wide tables and their columns are, also a table that is wider than the text, which is as wide as that here, for as long as nobody makes a column wider or narrower; and where a table stands, also one with the text beside it, which is between two paragraphs here, for as long as nobody moves it.
@@ -54,6 +55,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Fonts, sizes, bold, italic, underlines, strikethrough, colours, superscript and subscript, shadow, outline, spacing | The same. Half a point is not shown. Small and full capitals are typed as capitals. Hidden text shows, with a dotted underline. |
 | Styles, of paragraphs and characters, on others and followed by others | Those in use and those that Word offers in its list, under the names that Word shows, with what they take from the ones they are based on |
 | Alignment, indents, tabs with leaders, line spacing, space between paragraphs, keeping with the next paragraph | The same. All of the text below a heading stays with it. Space as in a web page is 14 points, but none between the items of a list, above the first paragraph of the text or of a cell and below the last one of a cell. |
+| A line that ends within a paragraph | A paragraph, without the space that there is between paragraphs |
 | Numbered lists and bullets | Each number or bullet is typed, with a tab after it, as Word had it when the file was saved |
 | Tracked changes | As if all were accepted: what was put in is there, what was taken out is not, *and that is said* |
 | Comments | Left out, *and their number is said* |

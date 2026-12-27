@@ -1195,7 +1195,7 @@ fn a_copy_for_a_crash() {
         item(8, 0, "sign"),
         long,
         heading,
-        p("end"),
+        p("end").replace("</w:r>", "<w:br/><w:t>of all</w:t></w:r>"),
     ]
     .concat();
     let core =
@@ -1630,4 +1630,71 @@ fn names_and_heights_come_back() {
     };
     assert_eq!(of(&again), of(&doc));
     assert_eq!(of(&doc).1.as_deref(), Some("es-ES_tradnl"));
+}
+
+/// A line break in a paragraph is one again, and the lines have no room between them that only paragraphs have.
+#[test]
+fn a_line_break_is_no_new_paragraph() {
+    let ruler = "<w:pPr><w:spacing w:before=\"200\" w:after=\"160\"/><w:ind w:left=\"700\" w:hanging=\"300\"/></w:pPr>";
+    let body = format!(
+        "{}<w:p>{ruler}<w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:cr/>\
+         <w:t>three</w:t></w:r></w:p>{}",
+        p("before"),
+        p("after")
+    );
+    let doc = opened(&body, &[]).document;
+    assert_eq!(lines(&doc.body), "before\none\ntwo\nthree\nafter");
+    let rooms = doc.body.paragraphs.iter().map(|p| (p.format.room.above.0, p.format.room.below.0));
+    assert_eq!(rooms.collect::<Vec<_>>(), [(0, 0), (200, 0), (0, 0), (0, 160), (0, 0)]);
+    let parts = saved(&doc);
+    let paragraphs = parts.paragraphs();
+    assert_eq!(paragraphs.len(), 3, "{paragraphs:?}");
+    assert_eq!(paragraphs[1].matches("<w:br/>").count(), 2);
+    assert!(paragraphs[1].contains("w:before=\"200\" w:after=\"160\""), "{}", paragraphs[1]);
+    assert!(paragraphs[1].contains("w:left=\"700\" w:hanging=\"300\""), "{}", paragraphs[1]);
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(differs(&doc, &back, &Even), None);
+    assert_eq!(saved(&back).paragraphs(), paragraphs);
+
+    let breaks = |edit: &dyn Fn(&mut Session<Even>)| {
+        let doc = edited(doc.clone(), edit);
+        let parts = saved(&doc);
+        let paragraphs = parts.paragraphs();
+        // It shows what the document shows.
+        assert_eq!(parts.shown().join("\n"), lines(&doc.body));
+        paragraphs.iter().map(|p| p.matches("<w:br/>").count()).collect::<Vec<_>>()
+    };
+    assert_eq!(breaks(&|s| s.caret(Position::new(2, 1))), [0, 2, 0]);
+    // Typed over, and with another paragraph typed between them.
+    let typed = |s: &mut Session<Even>| {
+        s.caret(Position::new(2, 1));
+        s.type_text("w\nx");
+    };
+    assert_eq!(breaks(&typed), [0, 1, 1, 0]);
+    // A line that looks as no line of one paragraph can is one of its own.
+    let centred = |s: &mut Session<Even>| {
+        s.caret(Position::new(2, 1));
+        let centred = crate::ruler::Change::Align(crate::format::Alignment::Center);
+        s.change_ruler(centred, crate::ruler::DragKey::None);
+    };
+    assert_eq!(breaks(&centred), [0, 0, 0, 0, 0]);
+    let deleted = |s: &mut Session<Even>| {
+        choose(s, (1, 1), (2, 1));
+        s.type_text("w");
+    };
+    assert_eq!(breaks(&deleted), [0, 1, 0]);
+
+    // The same in a cell, also at its end, and within a link.
+    let cell = table("", 0..1).replace("<w:p>", &format!("<w:p>{ruler}"));
+    let cell = cell.replacen("</w:r>", "<w:br/><w:t>b</w:t><w:br/></w:r>", 1);
+    let doc = opened(&(cell + &p("")), &[]).document;
+    let story = &doc.body.paragraphs[0].table_before.as_ref().unwrap().cells[0].story;
+    assert_eq!(story.paragraphs.len(), 3, "{story:?}");
+    assert_eq!(saved(&doc).part("word/document.xml").matches("<w:br/>").count(), 2);
+    let links = "<Relationships><Relationship Id=\"a\" Type=\"x/hyperlink\" Target=\"https://example.org\" \
+                 TargetMode=\"External\"/></Relationships>";
+    let body =
+        "<w:p><w:hyperlink r:id=\"a\"><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:hyperlink></w:p>";
+    let parts = saved(&opened(body, &[("word/_rels/document.xml.rels", links)]).document);
+    assert_eq!(parts.part("word/document.xml").matches("<w:hyperlink").count(), 1);
 }
