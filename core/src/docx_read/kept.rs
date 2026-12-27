@@ -1,5 +1,7 @@
 //! What a file has beside its text and goes back into it (`of_word.rs`).
 
+use std::sync::Arc;
+
 use super::styles::Styles;
 use super::{Package, Walker, lists};
 use crate::document::Document;
@@ -34,6 +36,10 @@ impl WordFile {
         let of_page = [page.left.min(between), (page.right - outer).max(0).min(between)];
         let keeps = r.keeps_of_styles.iter().filter(|(_, keeps)| **keeps != [false; 3]);
         let keeps = keeps.filter_map(|(&n, &keeps)| Some((n, document.styles.get(n)?.name.clone(), keeps)));
+        let unseen = styles.unseen.iter().filter_map(|(&n, unseen)| {
+            let (number, name) = number(n)?;
+            Some((number, name, Arc::clone(unseen)))
+        });
         WordFile {
             lists,
             items: items.collect(),
@@ -52,6 +58,7 @@ impl WordFile {
             places: places(r),
             lines: lines(r),
             keeps: keeps.collect(),
+            unseen: unseen.collect(),
             settings: settings(&walker.package.settings),
             properties: properties(walker.package),
         }

@@ -2,16 +2,19 @@
 
 use std::collections::HashSet;
 use std::fmt::Write;
+use std::sync::Arc;
 
 use super::lists::Numbers;
 use super::{
     Edges, HEAD, IN_CELL, Ruler, SPACES, Spacing, escape, paragraph_format, raise_of, tab_word, underline,
 };
 use crate::document::{Document, Paragraph, Story};
+use crate::docx_read::ligatures;
 use crate::format::{
-    CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
+    CharFormat, Exact, FontName, Kerning, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::layout::Metrics;
+use crate::of_word::Unseen;
 use crate::rtf_read::spaced;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
@@ -115,6 +118,9 @@ struct Says {
     spacing: Option<i16>,
     underline: Option<Underline>,
     vertical: Option<VerticalPosition>,
+    /// From which size on its letters stand closer, and which are one sign ([`Kerning`]).
+    kerning: Option<u16>,
+    ligatures: Option<u8>,
 }
 
 impl Says {
@@ -132,6 +138,8 @@ impl Says {
             spacing: Some(f.spacing()),
             underline: Some(f.underline),
             vertical: Some(f.vertical),
+            kerning: Some(f.exact.kerning.from),
+            ligatures: Some(f.exact.kerning.ligatures),
         }
     }
 
@@ -152,6 +160,8 @@ impl Says {
             spacing: new(self.spacing, &known.spacing),
             underline: new(self.underline, &known.underline),
             vertical: new(self.vertical, &known.vertical),
+            kerning: new(self.kerning, &known.kerning),
+            ligatures: new(self.ligatures, &known.ligatures),
         }
     }
 
@@ -169,6 +179,8 @@ impl Says {
             spacing: self.spacing.or(base.spacing),
             underline: self.underline.or(base.underline),
             vertical: self.vertical.or(base.vertical),
+            kerning: self.kerning.or(base.kerning),
+            ligatures: self.ligatures.or(base.ligatures),
         }
     }
 
@@ -182,6 +194,8 @@ impl Says {
             size: all.size.filter(|_| defines(affects::SIZE)),
             color: all.color.filter(|_| defines(affects::COLOR)),
             vertical: all.vertical.filter(|_| defines(affects::SUPER_SUB)),
+            kerning: all.kerning.filter(|&own| own != base.kerning.unwrap_or_default()),
+            ligatures: all.ligatures.filter(|&own| own != base.ligatures.unwrap_or_default()),
             ..Says::default()
         };
         let others = others.beside(base);
@@ -245,7 +259,13 @@ impl Says {
             underline: self.underline.unwrap_or(under.underline),
             vertical: self.vertical.unwrap_or(under.vertical),
             style: 0,
-            exact: Exact::of(size, apart),
+            exact: Exact {
+                kerning: Kerning {
+                    from: self.kerning.unwrap_or(under.exact.kerning.from),
+                    ligatures: self.ligatures.unwrap_or(under.exact.kerning.ligatures),
+                },
+                ..Exact::of(size, apart)
+            },
         }
     }
 
@@ -277,6 +297,9 @@ impl Says {
         if let Some(n) = self.spacing {
             write!(out, "<w:spacing w:val=\"{n}\"/>").unwrap();
         }
+        if let Some(from) = self.kerning {
+            write!(out, "<w:kern w:val=\"{from}\"/>").unwrap();
+        }
         if let Some(vertical) = self.vertical {
             write!(out, "<w:position w:val=\"{}\"/>", 2 * vertical.shift()).unwrap();
         }
@@ -287,6 +310,9 @@ impl Says {
         }
         if let Some(word) = by_name {
             write!(out, "<w:vertAlign w:val=\"{word}\"/>").unwrap();
+        }
+        if let Some(kinds) = self.ligatures {
+            write!(out, "<w14:ligatures w14:val=\"{}\"/>", ligatures(kinds)).unwrap();
         }
     }
 }
@@ -325,6 +351,8 @@ pub(super) struct Styles<'a> {
     lines: Vec<(u8, i32)>,
     /// What the styles of its file keep together: [`crate::of_word::WordFile::keeps`].
     keeps: Vec<(u8, [bool; 3])>,
+    /// What else they say there: [`crate::of_word::WordFile::unseen`].
+    unseen: Vec<(u8, Arc<Unseen>)>,
     /// Text of which no style says anything.
     default: CharFormat,
     /// The rulers of the paragraph styles as other programs see them.
@@ -394,7 +422,7 @@ impl<'a> Styles<'a> {
         let default = sheet.get(style::BODY).map(|s| CharFormat {
             font: s.chars.font.clone(),
             size: s.chars.size,
-            exact: Exact::of(s.chars.half_points(), 0),
+            exact: Exact { kerning: s.chars.exact.kerning, ..Exact::of(s.chars.half_points(), 0) },
             ..CharFormat::default()
         });
         let default = default.unwrap_or_default();
@@ -403,6 +431,9 @@ impl<'a> Styles<'a> {
         let keeps = doc.word.iter().flat_map(|word| &word.keeps);
         let keeps = keeps.filter(|(n, name, _)| doc.styles.get(*n).is_some_and(|s| s.name == *name));
         let keeps = keeps.map(|(n, _, keeps)| (*n, *keeps)).collect();
+        let unseen = doc.word.iter().flat_map(|word| &word.unseen);
+        let unseen = unseen.filter(|(n, name, _)| doc.styles.get(*n).is_some_and(|s| s.name == *name));
+        let unseen = unseen.map(|(n, _, unseen)| (*n, Arc::clone(unseen))).collect();
         let mut styles = Styles {
             metrics,
             names,
@@ -410,6 +441,7 @@ impl<'a> Styles<'a> {
             sheet: sheet.clone(),
             lines,
             keeps,
+            unseen,
             default,
             rulers,
             tabs,
@@ -662,10 +694,20 @@ impl<'a> Styles<'a> {
     /// The part with the styles.
     pub(super) fn part(&self, doc: &Document, language: Option<&str>, numbers: &Numbers) -> String {
         let mut out = format!("{HEAD}<w:styles {SPACES}><w:docDefaults><w:rPrDefault><w:rPr>");
-        fonts_and_sizes(&mut out, Some(&self.default.font), Some(self.default.half_points()));
+        let Kerning { from, ligatures: kinds } = self.default.exact.kerning;
+        let own = Says {
+            font: Some(self.default.font.clone()),
+            size: Some(self.default.half_points()),
+            kerning: Some(from).filter(|&from| from != 0),
+            ligatures: Some(kinds).filter(|&kinds| kinds != 0),
+            ..Says::default()
+        };
+        let mut says = String::new();
+        own.write(&mut says, None);
         if let Some(language) = language.filter(|l| is_language(l)) {
-            write!(out, "<w:lang w:val=\"{language}\"/>").unwrap();
+            add_language(&mut says, language);
         }
+        out.push_str(&says);
         // WriteNow lets a page end after a paragraph's first line.
         let alone = !doc.word.as_ref().is_some_and(|word| word.widow_control);
         let alone = if alone { "<w:pPr><w:widowControl w:val=\"0\"/></w:pPr>" } else { "" };
@@ -711,12 +753,18 @@ impl<'a> Styles<'a> {
         if let Some(ruler) = self.ruler(n).filter(|_| !character) {
             let under = base.map(|base| self.keeps(base)).unwrap_or_default();
             super::keep_words(&mut says, self.keeps(n).map(Some), under);
-            says.push_str(&numbers.words_of_style(n));
-            let in_full = numbers.has_indents(None, n, self);
-            paragraph_format(&mut says, ruler, &[], base.and_then(|base| self.ruler(base)), in_full);
+            let unseen = self.unseen.iter().find(|(style, _)| *style == n).map(|(_, unseen)| &**unseen);
+            let mut unseen = unseen.cloned().unwrap_or_default();
+            // Of the headings that Word knows it is known.
             if let Some(level) = named.outline {
-                write!(says, "<w:outlineLvl w:val=\"{level}\"/>").unwrap();
+                unseen.take("outlineLvl", Some(&level.to_string()));
             }
+            says.push_str(unseen.at(Unseen::KEEPS));
+            says.push_str(&numbers.words_of_style(n));
+            says.push_str(unseen.at(Unseen::NUMBER));
+            let in_full = numbers.has_indents(None, n, self);
+            let under = base.and_then(|base| self.ruler(base));
+            paragraph_format(&mut says, ruler, &[], under, in_full, &unseen);
             if !says.is_empty() {
                 write!(out, "<w:pPr>{says}</w:pPr>").unwrap();
             }
@@ -766,6 +814,12 @@ fn is_character(n: u8) -> bool {
 pub(crate) fn number(n: u8) -> CharFormat {
     let size = if n == style::FOOTNOTE_NUMBER { 9 } else { 10 };
     CharFormat { size, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() }
+}
+
+/// Says of text in which language it is, before what only newer versions of Word say.
+pub(super) fn add_language(props: &mut String, language: &str) {
+    let at = props.find("<w14:").unwrap_or(props.len());
+    props.insert_str(at, &format!("<w:lang w:val=\"{language}\"/>"));
 }
 
 /// Whether it looks like the name of a language, "nl", "en-US" or "es-ES_tradnl".

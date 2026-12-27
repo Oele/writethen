@@ -10,7 +10,7 @@ use crate::cluster;
 use crate::format::{Alignment, CharFormat, LineSpacing, ParaFormat, Rgb, Room};
 use crate::graphic::Graphic;
 use crate::navigate::Selection;
-use crate::of_word::{OfCell, OfWord, WordFile};
+use crate::of_word::{OfCell, OfWord, Unseen, WordFile};
 use crate::paginate::PageFrame;
 use crate::print::Part;
 use crate::rooms;
@@ -137,6 +137,8 @@ pub struct Content {
     pub keeps_in_word: Option<[bool; 2]>,
     /// In its Word file it is the same paragraph as the one before it, and only a line break is between them.
     pub same_in_word: bool,
+    /// What its Word file says of it that shows nowhere.
+    pub unseen: Option<Arc<Unseen>>,
     /// A table between this paragraph and the one before it (Format ▸ Insert Table, T1; main
     /// text only).
     pub table_before: Option<Box<Table>>,
@@ -322,6 +324,7 @@ impl Paragraph {
             keep_anew: false,
             keeps_in_word: None,
             same_in_word: false,
+            unseen: None,
             table_before: None,
         })
     }
@@ -832,6 +835,7 @@ impl Content {
             keep_anew: false,
             keeps_in_word: self.keeps_in_word.filter(|_| !empty),
             same_in_word: false,
+            unseen: self.unseen.clone(),
             table_before: None,
         };
         tail.normalize();

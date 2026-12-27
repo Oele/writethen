@@ -2,7 +2,7 @@
 
 use super::{Chars, Ends, Para, Reader, apply, plain};
 use crate::document::Story;
-use crate::format::{CharFormat, ParaFormat};
+use crate::format::{CharFormat, Kerning, ParaFormat};
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
 /// The words kept of one style, and how far what it is based on is followed.
@@ -243,7 +243,11 @@ impl<'a> Reader<'a> {
                 Some((chars, para)) => (chars, para),
                 None => {
                     // What they do not set themselves is Body Style's.
-                    let chars = style::masked_chars(&own.chars, &body.0, own.char_sets);
+                    let mut chars = style::masked_chars(&own.chars, &body.0, own.char_sets);
+                    if own.kind == StyleKind::Character {
+                        // It says nothing of what a document of Word has besides.
+                        chars.exact.kerning = Kerning::default();
+                    }
                     let para = own.para.as_ref().map(|p| style::masked_para(p, &body.1, own.para_sets));
                     (chars, para.unwrap_or_default())
                 }

@@ -19,15 +19,15 @@ use crate::document::{
     Break, Document, LARGEST_MADE, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
 use crate::format::{
-    Alignment, CharFormat, Exact, FontName, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind, Underline,
-    VerticalPosition,
+    Alignment, CharFormat, Exact, FontName, Kerning, LineSpacing, ParaFormat, Rgb, Room, Tab, TabKind,
+    Underline, VerticalPosition,
 };
 use crate::formula;
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
-use crate::of_word::OfWord;
 use crate::of_word::table::OfPlace;
+use crate::of_word::{OfWord, Unseen};
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
@@ -151,6 +151,7 @@ pub(crate) struct Chars {
     pub(crate) style: Option<i32>,
     /// The place of its language in [`Reader::languages`], counted from 1; 0 for the document's.
     pub(crate) language: i32,
+    pub(crate) kerning: Kerning,
 }
 
 /// A paragraph's ruler, in RTF's terms.
@@ -176,6 +177,7 @@ pub(crate) struct Para {
     pub(crate) as_in_web: [bool; 2],
     /// The number of the list that it is an item of, or 0.
     pub(crate) list: i32,
+    pub(crate) unseen: Option<Arc<Unseen>>,
 }
 
 impl Default for Para {
@@ -197,6 +199,7 @@ impl Default for Para {
             room: Room::default(),
             as_in_web: [false; 2],
             list: 0,
+            unseen: None,
         }
     }
 }
@@ -1093,6 +1096,7 @@ impl<'a> Reader<'a> {
         if para.tabs.iter().any(|t| t.leader.is_some()) && paragraph.text().contains('\t') {
             self.fill_tabs(&mut paragraph, &para, in_cell);
         }
+        paragraph.unseen = para.unseen;
         paragraph.same_in_word = std::mem::take(&mut self.builder().after_line) && self.literal;
         if in_cell {
             let keeps = [para.keep_next, para.keep];
@@ -1580,7 +1584,7 @@ impl<'a> Reader<'a> {
         let half = u16::try_from(c.size).ok().filter(|half| half / 2 == size);
         let exact = Exact::of(half.unwrap_or(0), i16::try_from(c.expand).unwrap_or(0));
         let language = usize::try_from(c.language - 1).ok().and_then(|at| self.languages.get(at));
-        Exact { language: language.cloned(), ..exact }
+        Exact { language: language.cloned(), kerning: c.kerning, ..exact }
     }
 
     /// What is behind the paragraph: the colour of its cell. In a .docx docx_read.rs knows it.
@@ -2591,6 +2595,7 @@ pub(crate) fn plain(font: i32) -> Chars {
         script: 0,
         style: None,
         language: 0,
+        kerning: Kerning::default(),
     }
 }
 
@@ -2695,6 +2700,9 @@ pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> 
         "txclear" => Rc::make_mut(&mut p.tabs).retain(|t| t.at != value),
         "expnd" => c.expand = value * 5,
         "expndtw" => c.expand = value,
+        "kerning" => c.kerning.from = value.clamp(0, 10_000) as u16,
+        // Not RTF's.
+        "ligatures" => c.kerning.ligatures = value.clamp(0, 15) as u8,
         "cf" => c.color = value,
         // A word of docx_read.rs too.
         "langname" => c.language = value,

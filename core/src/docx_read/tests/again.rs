@@ -1698,3 +1698,89 @@ fn a_line_break_is_no_new_paragraph() {
     let parts = saved(&opened(body, &[("word/_rels/document.xml.rels", links)]).document);
     assert_eq!(parts.part("word/document.xml").matches("<w:hyperlink").count(), 1);
 }
+
+/// What the file says of paragraphs and styles that shows nowhere here goes back into it.
+#[test]
+fn how_a_paragraph_stands_in_the_outline() {
+    let styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Letter\"><w:name w:val=\"Letter\"/><w:basedOn w:val=\"Normal\"/>\
+        <w:pPr><w:widowControl w:val=\"0\"/><w:suppressAutoHyphens/><w:outlineLvl w:val=\"1\"/></w:pPr></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/>\
+        <w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr></w:style>";
+    let says = "<w:suppressLineNumbers/><w:adjustRightInd w:val=\"0\"/><w:mirrorIndents/><w:jc w:val=\"center\"/>\
+                <w:textAlignment w:val=\"baseline\"/><w:outlineLvl w:val=\"2\"/>";
+    let of = |props: &str, text: &str| p(text).replace("<w:p>", &format!("<w:p><w:pPr>{props}</w:pPr>"));
+    let body = of("<w:pStyle w:val=\"Letter\"/>", "one") + &of(says, "two") + &p("three");
+    let body = body + &of("<w:pStyle w:val=\"Heading1\"/>", "four");
+    let opened = opened(&body, &[("styles", styles)]);
+    assert_eq!(opened.lost.said(Language::ENGLISH), None);
+    let parts = saved(&opened.document);
+    let paragraphs = parts.paragraphs();
+    assert!(!paragraphs[0].contains("widowControl") && !paragraphs[0].contains("outlineLvl"));
+    assert!(paragraphs[1].contains(says), "{}", paragraphs[1]);
+    assert!(!paragraphs[2].contains("outlineLvl"), "{}", paragraphs[2]);
+    let styles = parts.part("word/styles.xml");
+    let of_style = |name: &str| {
+        let style = after(styles, &format!("w:styleId=\"{name}\""));
+        style.split("</w:style>").next().unwrap().to_owned()
+    };
+    let letter = of_style("Letter");
+    assert!(letter.contains("<w:pPr><w:widowControl w:val=\"0\"/><w:suppressAutoHyphens/>"), "{letter}");
+    assert!(letter.contains("<w:outlineLvl w:val=\"1\"/>"), "{letter}");
+    assert_eq!(of_style("Heading1").matches("<w:outlineLvl w:val=\"0\"/>").count(), 1);
+    assert!(!of_style("Normal").contains("widowControl"));
+    // A paragraph that is split has it in both halves.
+    let doc = edited(opened.document, |s| {
+        s.caret(Position::new(1, 1));
+        s.type_text("\n");
+    });
+    assert_eq!(saved(&doc).part("word/document.xml").matches("<w:outlineLvl w:val=\"2\"/>").count(), 2);
+}
+
+/// Letters that stand closer to each other, or are one sign, make lines of another length in Word.
+#[test]
+fn letters_that_fit_together() {
+    let new = "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";
+    let styles = format!(
+        "<w:docDefaults><w:rPrDefault><w:rPr><w:kern w:val=\"2\"/><w:sz w:val=\"24\"/><w:lang w:val=\"en-GB\"/>\
+         <w14:ligatures {new} w14:val=\"standardContextual\"/></w:rPr></w:rPrDefault></w:docDefaults>\
+         <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"Big\"><w:name w:val=\"Big\"/><w:basedOn w:val=\"Normal\"/>\
+         <w:rPr><w:kern w:val=\"28\"/></w:rPr></w:style>\
+         <w:style w:type=\"character\" w:styleId=\"Loose\"><w:name w:val=\"Loose\"/>\
+         <w:rPr><w:i/><w:kern w:val=\"0\"/></w:rPr></w:style>"
+    );
+    let run = |props: &str, text: &str| format!("<w:r><w:rPr>{props}</w:rPr><w:t>{text}</w:t></w:r>");
+    let none =
+        format!("<w:kern w:val=\"0\"/><w:lang w:val=\"de-DE\"/><w14:ligatures {new} w14:val=\"none\"/>");
+    let body = format!(
+        "<w:p>{}{}{}</w:p><w:p><w:pPr><w:pStyle w:val=\"Big\"/></w:pPr>{}</w:p>",
+        run("", "one"),
+        run(&none, "two"),
+        run("<w:rStyle w:val=\"Loose\"/>", "three"),
+        run("", "four")
+    );
+    let opened = opened(&body, &[("styles", &styles)]);
+    assert_eq!(opened.lost.said(Language::ENGLISH), None);
+    let parts = saved(&opened.document);
+    let paragraphs = parts.paragraphs();
+    let own = "<w:kern w:val=\"0\"/><w:lang w:val=\"de-DE\"/><w14:ligatures w14:val=\"none\"/></w:rPr>";
+    assert!(paragraphs[0].contains(own), "{}", paragraphs[0]);
+    assert!(!paragraphs[1].contains("<w:kern"), "{}", paragraphs[1]);
+    let ignorable = after(parts.part("word/document.xml"), " mc:Ignorable=\"").split('"').next();
+    assert!(ignorable.is_some_and(|names| names.split(' ').any(|name| name == "w14")), "{ignorable:?}");
+    let styles = parts.part("word/styles.xml");
+    let all =
+        "<w:lang w:val=\"en-GB\"/><w14:ligatures w14:val=\"standardContextual\"/></w:rPr></w:rPrDefault>";
+    assert!(styles.contains(all), "{styles}");
+    assert_eq!(styles.matches("<w14:ligatures").count(), 1, "{styles}");
+    let kerned = |n: usize| styles.matches(&format!("<w:kern w:val=\"{n}\"/>")).count();
+    assert_eq!([2, 28].map(kerned), [1, 1], "{styles}");
+    // Text in a style that says there is none of it says so itself.
+    assert!(paragraphs[0].contains("<w:rStyle w:val=\"Loose\"/><w:kern w:val=\"0\"/>"), "{}", paragraphs[0]);
+    let back = read(&to_docx(&opened.document, &Even), &[], &Even).unwrap().document;
+    assert_eq!(saved(&back).part("word/styles.xml"), styles);
+    // A document of WriteThen's own says nothing of it.
+    let own = saved(&Document::from_text("a", false));
+    assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
+}

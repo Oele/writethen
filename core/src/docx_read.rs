@@ -45,7 +45,7 @@ use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
 use tables::Table;
 
-use crate::of_word::{self as field, Label as OfLabel, Link, OfTab, OfWord, WordFile};
+use crate::of_word::{self as field, Label as OfLabel, Link, OfTab, OfWord, Unseen, WordFile};
 
 /// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
 const DEEPEST: usize = 24;
@@ -130,6 +130,13 @@ fn is_known(e: &Element) -> bool {
 }
 
 /// Whether an element that is on or off is on.
+/// What a `w:pPr` says that shows nowhere here.
+fn unseen(node: &Node) -> Option<Unseen> {
+    let mut unseen = Unseen::default();
+    node.children.iter().filter(|n| n.ns == Ns::W).for_each(|n| unseen.take(n.name, n.val()));
+    Some(unseen).filter(|unseen| !unseen.is_empty())
+}
+
 fn on(node: &Element) -> bool {
     !matches!(node.val(), Some("0" | "false" | "off"))
 }
@@ -366,6 +373,7 @@ impl Names<'_> {
                     Some(("cf", Some(n)))
                 }
                 "spacing" => value(twips).map(|v| ("expndtw", Some(v))),
+                "kern" => value(half_points).map(|v| ("kerning", Some(v))),
                 "position" => value(half_points).map(|v| ("up", Some(v))),
                 "u" => n.val().map(|kind| (underline(kind, n.get("color")), None)),
                 "vertAlign" => match n.val() {
@@ -378,11 +386,36 @@ impl Names<'_> {
             };
             words.extend(said);
         }
+        let ligatures = node.child_in(Ns::W14, "ligatures").and_then(|n| n.get_in(Ns::W14, "val"));
+        words.extend(ligatures.map(|says| ("ligatures", Some(ligature_bits(says)))));
         let struck = ["strike", "dstrike"].map(|name| node.child(name).map(|n| on(n)));
         if struck != [None, None] {
             words.push(("strike", Some(i32::from(struck.contains(&Some(true))))));
         }
         words
+    }
+}
+
+/// The kinds of ligatures that a name of several has in it, "standardContextual".
+const LIGATURES: [&str; 4] = ["standard", "contextual", "historical", "discretional"];
+
+fn ligature_bits(says: &str) -> i32 {
+    let says = if says == "all" { LIGATURES.concat() } else { says.to_ascii_lowercase() };
+    (0..).zip(LIGATURES).filter(|(_, kind)| says.contains(kind)).map(|(bit, _)| 1 << bit).sum()
+}
+
+/// The name of these kinds together.
+pub(crate) fn ligatures(bits: u8) -> String {
+    let mut out = String::new();
+    for (_, kind) in LIGATURES.iter().enumerate().filter(|(bit, _)| bits >> bit & 1 == 1) {
+        let (first, rest) = kind.split_at(1);
+        let first = if out.is_empty() { first.to_owned() } else { first.to_ascii_uppercase() };
+        out.push_str(&(first + rest));
+    }
+    match bits {
+        0 => "none".to_owned(),
+        15 => "all".to_owned(),
+        _ => out,
     }
 }
 
@@ -527,6 +560,8 @@ struct Walker<'p> {
     lists: Lists,
     /// The styles that the text has, by their names in the file.
     used: HashSet<String>,
+    /// What its paragraphs say that shows nowhere, each once.
+    unseen: HashMap<Unseen, Arc<Unseen>>,
     sections: Vec<Sect>,
     /// How many sections have begun.
     section: usize,
@@ -584,6 +619,7 @@ impl<'p> Walker<'p> {
             styles,
             lists,
             used,
+            unseen: HashMap::new(),
             sections,
             section: 0,
             flow: Flow::new(),
@@ -1201,6 +1237,9 @@ impl<'p> Walker<'p> {
         para_words(node).into_iter().for_each(|(word, n)| _ = apply(word, n, &mut chars, &mut para));
         self.flow.base = base;
         self.flow.mark = marks.map_or(base, |m| self.run_chars(base, m));
+        para.unseen = unseen(node).map(|unseen| {
+            Arc::clone(self.unseen.entry(unseen).or_insert_with_key(|unseen| Arc::new(unseen.clone())))
+        });
         (self.names.r.state.chars, self.names.r.state.para) = (base, para);
     }
 

@@ -26,6 +26,68 @@ pub struct OfWord {
     pub(crate) tab: Option<OfTab>,
 }
 
+/// What the file says of a paragraph or a style that shows nowhere here: how it stands in the outline, whether its words
+/// are hyphenated, and the like. The words are in the order in which they stand there, by their place among others.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Unseen([String; 5]);
+
+impl Unseen {
+    /// Behind how the paragraph is kept with others.
+    pub(crate) const KEEPS: usize = 0;
+    /// Behind its number.
+    pub(crate) const NUMBER: usize = 1;
+    pub(crate) const TABS: usize = 2;
+    pub(crate) const INDENTS: usize = 3;
+    pub(crate) const ALIGNMENT: usize = 4;
+
+    /// What stands at one of these places.
+    pub(crate) fn at(&self, place: usize) -> &str {
+        &self.0[place]
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.iter().all(String::is_empty)
+    }
+
+    /// Takes a word, with what it says, if it is one of these.
+    pub(crate) fn take(&mut self, name: &str, says: Option<&str>) {
+        const PLACES: [&[&str]; 5] = [
+            &["widowControl"],
+            &["suppressLineNumbers"],
+            &[
+                "suppressAutoHyphens",
+                "kinsoku",
+                "wordWrap",
+                "overflowPunct",
+                "topLinePunct",
+                "autoSpaceDE",
+                "autoSpaceDN",
+                "adjustRightInd",
+                "snapToGrid",
+            ],
+            &["mirrorIndents"],
+            &["textAlignment", "outlineLvl"],
+        ];
+        let Some(place) = PLACES.iter().position(|names| names.contains(&name)) else { return };
+        let says = match (name, says) {
+            ("textAlignment", Some(at @ ("top" | "center" | "baseline" | "bottom" | "auto"))) => at,
+            ("outlineLvl", Some(level)) if matches!(level.as_bytes(), [b'0'..=b'9']) => level,
+            ("textAlignment" | "outlineLvl", _) => return,
+            (_, Some("0" | "false" | "off")) => "0",
+            _ => "1",
+        };
+        let word = match says {
+            "1" if name != "outlineLvl" => format!("<w:{name}/>"),
+            _ => format!("<w:{name} w:val=\"{says}\"/>"),
+        };
+        let out = &mut self.0[place];
+        // Each is there once.
+        if !out.contains(&format!("<w:{name}")) {
+            out.push_str(&word);
+        }
+    }
+}
+
 /// A tab that goes to the middle or the end of the line, wherever the tab stops are.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct OfTab {
@@ -175,6 +237,8 @@ pub struct WordFile {
     /// The styles, by number and name, that keep a paragraph with the next one, keep all of it on one page or begin a
     /// page, which WriteNow's styles cannot.
     pub(crate) keeps: Vec<(u8, String, [bool; 3])>,
+    /// What the styles say besides that shows nowhere, by number and name.
+    pub(crate) unseen: Vec<(u8, String, Arc<Unseen>)>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
 }

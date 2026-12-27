@@ -60,6 +60,7 @@ fn has_of_word(story: &Story) -> bool {
         let mut cells = p.table_before.iter().flat_map(|table| &table.cells);
         p.keeps_in_word.is_some()
             || p.same_in_word
+            || p.unseen.is_some()
             || p.runs().iter().any(|run| run.of_word.is_some() || run.format.exact != Exact::default())
             || cells.any(|cell| cell.of_word.is_some() || has_of_word(&cell.story))
     })
@@ -163,6 +164,9 @@ fn give(doc: &mut Document, mut from: Document) {
         let keeps = word.keeps.into_iter();
         word.keeps =
             keeps.filter_map(|(n, name, of)| of_style(n, &name).map(|(n, name)| (n, name, of))).collect();
+        let unseen = word.unseen.into_iter();
+        word.unseen =
+            unseen.filter_map(|(n, name, of)| of_style(n, &name).map(|(n, name)| (n, name, of))).collect();
         for (n, _) in &mut word.style_ids {
             *n = same.iter().find(|(_, other)| other == n).map_or(0, |(own, _)| *own);
         }
@@ -188,6 +192,7 @@ fn give(doc: &mut Document, mut from: Document) {
         rule(&mut p.format, &other.format);
         p.keeps_in_word = other.keeps_in_word;
         p.same_in_word = other.same_in_word;
+        p.unseen.clone_from(&other.unseen);
         p.take_of_word(other, is_in_file);
     });
     say_keeps(doc, true);

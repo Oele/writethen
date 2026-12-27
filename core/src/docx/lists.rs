@@ -239,6 +239,7 @@ fn fit(mark: Option<&CharFormat>, now: &CharFormat, look: &CharFormat, words: &W
             half_points: of!(&["fs"], exact.half_points),
             spacing: of!(&["expndtw"], exact.spacing),
             language: None,
+            kerning: of!(&["kerning", "ligatures"], exact.kerning),
         },
     })
 }

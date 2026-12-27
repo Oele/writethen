@@ -60,6 +60,7 @@ pub fn masked_chars(new: &CharFormat, old: &CharFormat, sets: u32) -> CharFormat
             half_points: pick(affects::SIZE).exact.half_points,
             spacing: styled.exact.spacing,
             language: old.exact.language.clone(),
+            kerning: styled.exact.kerning,
         },
     }
 }

@@ -145,6 +145,17 @@ pub struct Exact {
     pub spacing: i16,
     /// The language, as "de-DE", if it is another than the document's.
     pub language: Option<FontName>,
+    pub kerning: Kerning,
+}
+
+/// How Word moves letters closer to each other that fit together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Kerning {
+    /// From this size on, in half points; not at all if 0.
+    pub from: u16,
+    /// Which of them are one sign: usual ones, those that the letters beside them ask for, old ones and rare ones,
+    /// from the lowest bit on.
+    pub ligatures: u8,
 }
 
 impl Exact {
@@ -152,7 +163,7 @@ impl Exact {
     pub(crate) fn of(half_points: u16, spacing: i16) -> Exact {
         let half_points = if half_points % 2 == 1 { half_points } else { 0 };
         let spacing = if matches!(spacing, -20 | -4..=4 | 20) { 0 } else { spacing };
-        Exact { half_points, spacing, language: None }
+        Exact { half_points, spacing, ..Exact::default() }
     }
 }
 

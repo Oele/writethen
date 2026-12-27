@@ -31,7 +31,7 @@ use crate::format::{
 use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
-use crate::of_word::OfWord;
+use crate::of_word::{OfWord, Unseen};
 use crate::rtf::{BELOW_BAND, COLUMN_MARGIN, FILLER, MARGIN, Pngs, room_beside_tables};
 use crate::rtf_read::{BLANK, blanks, quarter, rooms_of_word};
 use crate::sections::{self, Section, has_facing_pages};
@@ -289,18 +289,26 @@ pub(crate) fn margins(doc: &Document) -> [Twips; 2] {
 }
 
 /// A part that says at its start what the file's own words for WriteThen itself are, if it has any, so that other
-/// programs pass them over. Without that they cannot read it at all.
+/// programs pass them over. Without that they cannot read it at all. The same of the words of newer versions of Word.
 fn with_own_words(text: String) -> String {
     let is_own = |(at, sign): (usize, &str)| {
         let name = &text[at + sign.len()..];
         name.trim_start_matches(|c: char| c.is_ascii_alphabetic()).starts_with("=\"")
     };
-    if !text.match_indices(" o:").any(is_own) {
+    let own = [
+        ("o", ORIGINAL, text.match_indices(" o:").any(is_own)),
+        ("w14", "http://schemas.microsoft.com/office/word/2010/wordml", text.contains("<w14:")),
+    ];
+    let own: Vec<_> = own.iter().filter(|(.., is_there)| *is_there).collect();
+    if own.is_empty() {
         return text;
     }
+    let names: Vec<_> = own.iter().map(|(name, ..)| *name).collect();
+    let own: String = own.iter().map(|(name, space, _)| format!(" xmlns:{name}=\"{space}\"")).collect();
     let spaces = format!(
-        "{SPACES} xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \
-         xmlns:o=\"{ORIGINAL}\" mc:Ignorable=\"o\""
+        "{SPACES} xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"{own} \
+         mc:Ignorable=\"{}\"",
+        names.join(" ")
     );
     text.replacen(SPACES, &spaces, 1)
 }
@@ -789,7 +797,7 @@ impl Writer<'_> {
             level
                 && before.format.room.below == Twips(0)
                 && one == other
-                && (style(before), whole(before)) == (style(p), whole(p))
+                && (style(before), whole(before), &before.unseen) == (style(p), whole(p), &p.unseen)
         };
         let more = if more > 0 { (1..=more).take_while(|n| is_like(*n)).count() } else { 0 };
         &paragraphs[..=more]
@@ -836,8 +844,12 @@ impl Writer<'_> {
             write!(says, "<w:pStyle w:val=\"{}\"/>", self.styles.id(n)).unwrap();
         }
         keep_words(&mut says, keeps, self.styles.keeps(n));
+        let nothing = Unseen::default();
+        let unseen = lines[0].unseen.as_deref().unwrap_or(&nothing);
+        says.push_str(unseen.at(Unseen::KEEPS));
         let item = self.numbers.item(p);
         says.push_str(&self.numbers.words(item.as_ref(), n, &self.styles));
+        says.push_str(unseen.at(Unseen::NUMBER));
         let in_full = self.numbers.has_indents(item.as_ref(), n, &self.styles);
         let origin = match cell {
             Some((width, edges)) if leaders.is_empty() && edges.ends(p, width) => edges,
@@ -850,7 +862,7 @@ impl Writer<'_> {
             leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c)).collect();
         let spacing = self.styles.spacing(&format, tallest(&lines[0]), n);
         let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
-        paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full);
+        paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full, unseen);
         // The mark's own format, which an empty line is as high as and the next text may go on with.
         let of_item = item.as_ref().and_then(|item| item.mark.as_ref());
         if let Some(mark) = of_item.or(p.mark.as_ref()).or(p.runs().last().map(|r| &r.format)) {
@@ -893,7 +905,6 @@ impl Writer<'_> {
             now.go_on(before, &mut self.part.relations, &mut self.part.text);
             before = now;
             let language = self.languages.of_run(known, text, run.format.exact.language.as_deref());
-            let language = language.map(|name| format!("<w:lang w:val=\"{name}\"/>"));
             let by_name = self.is_raised_by_name(p, i);
             // The sign of a note is raised as Word's are, if it looks as WriteNow makes it.
             let sign = text.chars().find_map(|c| match c {
@@ -906,10 +917,13 @@ impl Writer<'_> {
                 true => Height::ByName,
                 false => Height::Differs,
             };
-            let mut props = self.styles.props(&run.format, n, height);
-            props.push_str(language.as_deref().unwrap_or_default());
+            let with_language = |mut props: String| {
+                language.into_iter().for_each(|name| styles::add_language(&mut props, name));
+                props
+            };
+            let props = with_language(self.styles.props(&run.format, n, height));
             let sign = sign.and_then(|sign| self.styles.of_sign(&run.format, n, sign));
-            let sign = sign.map(|props| props + language.as_deref().unwrap_or_default());
+            let sign = sign.map(with_language);
             let props = [&props, sign.as_ref().unwrap_or(&props)];
             let description = run.of_word.as_ref().and_then(|of| of.description.as_deref());
             let graphic = run.graphic.as_deref().map(|graphic| (graphic, description));
@@ -1099,6 +1113,7 @@ fn paragraph_format(
     leaders: &[(i32, char)],
     of_style: Option<&Ruler>,
     in_full: bool,
+    unseen: &Unseen,
 ) {
     let nothing = Ruler::default();
     let under = of_style.unwrap_or(&nothing);
@@ -1124,6 +1139,7 @@ fn paragraph_format(
         tabs.iter().for_each(|(_, tab)| out.push_str(tab));
         out.push_str("</w:tabs>");
     }
+    out.push_str(unseen.at(Unseen::TABS));
     let (room, under_room) = (own.room, under.room);
     if own.spacing != under.spacing || (room.above, room.below) != (under_room.above, under_room.below) {
         out.push_str("<w:spacing");
@@ -1160,6 +1176,7 @@ fn paragraph_format(
             "<w:contextualSpacing w:val=\"0\"/>"
         });
     }
+    out.push_str(unseen.at(Unseen::INDENTS));
     if own.alignment != under.alignment {
         let word = match own.alignment {
             Alignment::Left => "left",
@@ -1169,6 +1186,7 @@ fn paragraph_format(
         };
         write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
     }
+    out.push_str(unseen.at(Unseen::ALIGNMENT));
 }
 
 fn tab_word(kind: TabKind) -> &'static str {

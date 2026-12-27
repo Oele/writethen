@@ -1,12 +1,14 @@
 //! The style sheet of a .docx (ECMA-376 part 1, 17.7).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::tables::TableStyles;
 use super::{Names, Words, lists::Lists, on, para_words};
 use crate::docx::xml::{Event, Node, Ns, Xml};
 use crate::docx::{OWN_STYLES, number};
 use crate::format::CharFormat;
+use crate::of_word::Unseen;
 use crate::rtf_read::sheet::Entry;
 use crate::rtf_read::{Chars, Para, apply, plain};
 use crate::style;
@@ -42,6 +44,8 @@ pub(super) struct Styles {
     pub(super) tables: TableStyles,
     /// Whether no line of a paragraph stands alone on a page, as Word does it unless it is told not to.
     pub(super) widow_control: bool,
+    /// What each says that shows nowhere here.
+    pub(super) unseen: HashMap<i32, Arc<Unseen>>,
     /// WriteThen wrote it, though Word may have saved it since: the numbers of its notes are as WriteNow has them.
     pub(super) once_ours: bool,
     /// What the file shows other programs of the tab stops of a style, where WriteThen's own file has them in words of
@@ -192,8 +196,6 @@ impl Styles {
         }
         if let Some(id) = &normal {
             styles.normal = styles.paragraph.get(id).copied().unwrap_or(0);
-            let says = raw.iter().find(|s| !s.character && s.id == *id).and_then(|s| keeps_lines(&s.node));
-            widow_control = says.or(widow_control);
         }
         styles.widow_control = widow_control.unwrap_or(true);
         // Word keeps WriteThen's own words. If somebody has changed the tab stops of a style there, Word's count.
@@ -248,6 +250,7 @@ impl Styles {
                 words.iter().for_each(|&(word, n)| entry.word(word, n));
                 styles.items.insert(n, Item { list, level });
             }
+            styles.unseen.extend(para.and_then(super::unseen).map(|unseen| (n, Arc::new(unseen))));
             let mut words = para.map(para_words).unwrap_or_default();
             if let Some(shown) = &mut styles.shown_tabs {
                 shown.insert(n, words.iter().copied().filter(is_tab).collect());
@@ -323,6 +326,8 @@ impl Styles {
         take(&mut chars.underline, all.underline, own.underline);
         take(&mut chars.expand, all.expand, own.expand);
         take(&mut chars.color, all.color, own.color);
+        take(&mut chars.kerning.from, all.kerning.from, own.kerning.from);
+        take(&mut chars.kerning.ligatures, all.kerning.ligatures, own.kerning.ligatures);
         take(&mut para.left, all_para.left, own_para.left);
         take(&mut para.first, all_para.first, own_para.first);
         take(&mut para.right, all_para.right, own_para.right);
