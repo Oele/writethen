@@ -215,3 +215,18 @@ fn the_lines_that_cells_have() {
     s.key("document-start").unwrap();
     assert_eq!(s.borders(), [None; 6]);
 }
+
+/// A key can bring the notes while the button is down on a line of the main text: the line stays where it is, and
+/// what is typed goes in the note.
+#[test]
+fn a_line_that_is_out_of_view_is_let_go() {
+    let mut s = with_table(3, 2);
+    let line = s.view().columns[0];
+    s.click_view(line.x + 2.0, line.y + 5.0, 1);
+    s.insert_footnote();
+    s.extend_view(line.x + 42.0, line.y + 5.0);
+    s.release();
+    s.type_text("note");
+    assert_eq!((s.target, edges(&s)), (Part::Footnote(0), vec![0, 155, 310, 466]));
+    assert!(s.document().footnotes[0].text().ends_with("note"));
+}

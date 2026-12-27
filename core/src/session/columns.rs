@@ -106,8 +106,16 @@ impl<M: Metrics> Session<M> {
         self.column.is_some()
     }
 
+    /// Lets go of a line that the window shows no more: a key can bring the notes while the button is down.
+    fn leave_line_out_of_view(&mut self) {
+        if self.column.is_some_and(|drag| !self.homes_of(self.view_kind).contains(&drag.line.home)) {
+            self.column = None;
+        }
+    }
+
     /// Whether a line is being dragged, which is then moved on to there.
     pub(super) fn drag_column(&mut self, x: f64) -> bool {
+        self.leave_line_out_of_view();
         if let Some(drag) = &mut self.column {
             drag.by = x - drag.from.0;
         }
@@ -138,6 +146,7 @@ impl<M: Metrics> Session<M> {
     /// The end of a drag of a line is a step of its own. Where it was taken and let go at the same place, that
     /// was a click in the text.
     pub(super) fn finish_column(&mut self) {
+        self.leave_line_out_of_view();
         let to = self.dragged_to();
         let Some(Drag { line, from, by }) = self.column.take() else { return };
         if by == 0.0 {
