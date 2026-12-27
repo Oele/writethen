@@ -223,3 +223,26 @@ fn what_no_table_has_a_place_for() {
     assert_eq!(doc.body.paragraphs[1].break_before, Break::Page);
     assert!(doc.body.paragraphs[1].table_before.is_some());
 }
+
+/// The notes to what is in a part of a table stand on its page, not on one of their own.
+#[test]
+fn a_long_table_with_notes() {
+    use crate::paginate::{PageFrame, paginate};
+    let note = |i: usize| format!("<w:footnote w:id=\"{i}\">{}</w:footnote>", p("note"));
+    let notes = format!("<w:footnotes>{}</w:footnotes>", (1..=9).map(note).collect::<String>());
+    let row = |i: usize| {
+        let height = "<w:trPr><w:trHeight w:val=\"600\" w:hRule=\"exact\"/></w:trPr>";
+        // Three on the first page and six on the next.
+        let of = [2, 3, 4, 25, 26, 27, 28, 29, 30].iter().position(|at| *at == i);
+        let sign = of.map(|k| format!("<w:r><w:footnoteReference w:id=\"{}\"/></w:r></w:p>", k + 1));
+        height.to_owned() + &tc("", "a").replace("</w:p>", &sign.unwrap_or_else(|| "</w:p>".to_owned()))
+    };
+    let body = tbl("", &[100], &(0..70).map(row).collect::<Vec<_>>());
+    let doc = opened(&body, &[("footnotes", &notes)]).document;
+    let column = crate::print::column(&doc, &Even);
+    let pages = paginate(&column.lines, &column.notes, &PageFrame::of(&doc.paper));
+    assert!(pages[0].notes.len() == 3 && pages[1].notes.len() == 6, "{pages:?}");
+    assert!(pages.iter().all(|page| !page.lines.is_empty()), "{pages:?}");
+    let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+    assert_eq!(tables.map(|table| table.cells.len()).sum::<usize>(), 70);
+}

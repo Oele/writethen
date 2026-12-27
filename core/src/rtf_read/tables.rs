@@ -8,6 +8,7 @@ use crate::format::{Alignment, CharFormat, ParaFormat, Rgb};
 use crate::layout::Metrics;
 use crate::of_word::OfCell;
 use crate::of_word::table::{OfLine, OfPlace, OfRow, OfTable};
+use crate::paginate::NOTES_GAP;
 use crate::table::{INSET, line, needs, refit};
 
 pub(crate) const MOST_COLUMNS: usize = 200;
@@ -89,8 +90,15 @@ struct Line {
 /// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. A table
 /// stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
 /// white on dark cells, as other programs show it. A row that is longer than a page is one in WriteThen's own files
-/// (`ours`), where somebody has made it so, and text in others.
-pub(super) fn build(rows: Vec<Row>, width: i32, window: i32, ours: bool, metrics: &dyn Metrics) -> Vec<Part> {
+/// (`ours`), where somebody has made it so, and text in others. The notes to what is in it, which are so high, stand
+/// on the page too.
+pub(super) fn build(
+    rows: Vec<Row>,
+    [width, window]: [i32; 2],
+    notes: &[f64],
+    ours: bool,
+    metrics: &dyn Metrics,
+) -> Vec<Part> {
     let origin = rows.iter().map(|r| r.def.left).min().unwrap_or(0);
     let last = rows.len().saturating_sub(1);
     let mut lines: Vec<Line> =
@@ -113,13 +121,19 @@ pub(super) fn build(rows: Vec<Row>, width: i32, window: i32, ours: bool, metrics
     let mut parts = Vec::new();
     let mut page: Vec<Line> = Vec::new();
     let mut used = 0;
+    let (mut notes, mut notes_there) = (notes.iter(), 0.0);
     for mut line in lines {
         let need = line.pieces.iter().map(|p| need(p, metrics)).max().unwrap_or(1);
         line.height = line.height.clamp(1, (window - 1).max(1)).max(need);
-        if used + line.height >= window && !page.is_empty() {
+        let count = line.pieces.iter().flat_map(|p| &p.paragraphs).map(|p| p.marks().notes).sum();
+        let its_notes: f64 = notes.by_ref().take(count).sum();
+        let gap = if count > 0 || notes_there > 0.0 { NOTES_GAP } else { 0.0 };
+        let room = window - (notes_there + its_notes + gap).ceil() as i32;
+        if used + line.height >= room && !page.is_empty() {
             finish(std::mem::take(&mut page), [window, longest], metrics, &mut parts);
-            used = 0;
+            (used, notes_there) = (0, 0.0);
         }
+        notes_there += its_notes;
         used += line.height;
         page.push(line);
     }

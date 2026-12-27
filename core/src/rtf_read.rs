@@ -1252,6 +1252,17 @@ impl<'a> Reader<'a> {
         Some(Twips::points(points.max(1)))
     }
 
+    /// How high each note is that belongs to what is in these rows, the last that were read.
+    fn heights_of_notes(&self, rows: &[tables::Row], paper: &Paper) -> Vec<f64> {
+        let count: usize = rows.iter().flat_map(|row| &row.cells).map(Story::notes).sum();
+        let footnotes = self.notes[self.notes.len().saturating_sub(count)..].to_vec();
+        if footnotes.is_empty() {
+            return Vec::new();
+        }
+        let of_them = Document { footnotes, paper: *paper, ..Document::default() };
+        crate::print::note_heights(&of_them, self.metrics).iter().map(|lines| lines.iter().sum()).collect()
+    }
+
     /// Turns the rows that were read into tables; the last stands before `paragraph`, the others
     /// before empty ones that hardly show.
     fn end_table(&mut self, mut paragraph: Paragraph) -> Paragraph {
@@ -1281,7 +1292,8 @@ impl<'a> Reader<'a> {
         };
         let window =
             if is_own { tables::LONGEST } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
-        let parts = tables::build(rows, width, window, self.ours, self.metrics);
+        let notes = if is_own { Vec::new() } else { self.heights_of_notes(&rows, &paper) };
+        let parts = tables::build(rows, [width, window], &notes, self.ours, self.metrics);
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
