@@ -640,6 +640,7 @@ impl Scan {
                 // Two lines through the text are one here.
                 (Ns::W, "emboss" | "imprint" | "dstrike") if is_on => Loss::Effects,
                 (Ns::W, "effect" | "em") if val != "none" => Loss::Effects,
+                (Ns::W, "u") if !matches!(val, "" | "none") && has_own_color(n, node) => Loss::Effects,
                 (Ns::W, "w") if !is_as_wide(val) => Loss::Effects,
                 (Ns::W, "fitText" | "eastAsianLayout") => Loss::Effects,
                 (Ns::W, "rtl" | "cs") if is_on && of == Of::Style => Loss::Direction,
@@ -959,6 +960,16 @@ fn is_tight(node: &Node) -> bool {
 
 fn is_line(node: &Node) -> bool {
     node.val().is_some_and(|kind| !matches!(kind, "nil" | "none"))
+}
+
+/// Whether an underline has another colour than the letters above it, as far as these properties tell.
+fn has_own_color(line: &Node, props: &Node) -> bool {
+    let known = |color: Option<&str>| color.filter(|c| *c != "auto").map(str::to_ascii_lowercase);
+    let Some(line) = known(line.get("color")) else { return false };
+    match props.child("color") {
+        Some(letters) => line != known(letters.val()).as_deref().unwrap_or("000000"),
+        None => line != "000000" && props.child("rStyle").is_none(),
+    }
 }
 
 /// Whether there is something behind the text: a colour or a pattern.
