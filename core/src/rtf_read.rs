@@ -388,8 +388,8 @@ pub(crate) struct Reader<'a> {
     /// Characters still to skip after a `\u`, and the first half of one of two units.
     skip: usize,
     half: Option<u16>,
-    /// The first byte of a character of two, in a set that is not known.
-    pair: bool,
+    /// The first bytes of a character of several.
+    begun: Vec<u8>,
     page: i32,
     /// LibreOffice leaves out of the text what its style says.
     pub(crate) inherits: bool,
@@ -488,7 +488,7 @@ impl<'a> Reader<'a> {
             starred: false,
             skip: 0,
             half: None,
-            pair: false,
+            begun: Vec::new(),
             page: 1252,
             inherits: LIBRE_OFFICE.iter().any(|name| generator.starts_with(name)),
             ours: generator.starts_with(b"WriteThen"),
@@ -646,18 +646,26 @@ impl<'a> Reader<'a> {
             }
             return;
         }
-        if std::mem::take(&mut self.pair) {
-            return;
-        }
         let dest = self.state.dest;
+        let font = if dest == Dest::Fonts { self.font } else { Some(self.state.chars.font) };
+        let page = font.and_then(|n| self.fonts.get(&n)).and_then(|f| f.page).unwrap_or(self.page);
+        if let Some(&first) = self.begun.first() {
+            let goes_on = code_page::goes_on(page, b);
+            self.begun.extend(goes_on.then_some(b));
+            if goes_on && self.begun.len() < code_page::length(page, first) {
+                return;
+            }
+            let bytes = std::mem::take(&mut self.begun);
+            self.put(code_page::decode_all(page, &bytes));
+            if goes_on {
+                return;
+            }
+        }
         if dest == Dest::Text && b > b' ' && self.signs(self.state.chars.font).is_some() {
             return self.sign(b, self.state.chars.font);
         }
-        let font = if dest == Dest::Fonts { self.font } else { Some(self.state.chars.font) };
-        let page = font.and_then(|n| self.fonts.get(&n)).and_then(|f| f.page).unwrap_or(self.page);
-        if code_page::begins_pair(page, b) {
-            self.pair = true;
-            return self.put(char::REPLACEMENT_CHARACTER);
+        if code_page::length(page, b) > 1 {
+            return self.begun.push(b);
         }
         self.put(code_page::decode(page, b));
     }
@@ -665,28 +673,32 @@ impl<'a> Reader<'a> {
     /// Whether a font has signs for its codes, and which of a WriteNow document's fonts has the same.
     fn signs(&self, font: i32) -> Option<i32> {
         let font = self.fonts.get(&font)?;
-        match font.name.as_str() {
-            "Symbol" => Some(SYMBOL),
-            "Zapf Dingbats" | "ITC Zapf Dingbats" | "ZapfDingbats" => Some(DINGBATS),
-            _ if font.signs => Some(0),
-            _ => None,
-        }
+        font_of_signs(&font.name)
+            .or_else(|| (font.signs || !self.ours && code_page::is_of_signs(&font.name)).then_some(0))
     }
 
     /// The sign a font of signs has for a code. WriteNow's documents keep the character with that code
     /// in Symbol and Zapf Dingbats (SY1); of other fonts' signs only some are in these too, and most
     /// of the rest stand before the items of a list.
     fn sign(&mut self, code: u8, font: i32) {
-        let chars = self.state.chars;
+        let name = self.fonts.get(&font).map_or("", |f| &f.name);
         // Word's Unicode codes for signs are Symbol's unless the font says otherwise.
-        match self.signs(font).unwrap_or(SYMBOL) {
-            own if own < 0 => self.piece(mac_roman::decode_byte(code), Chars { font: own, ..chars }),
-            _ => {
-                let name = self.fonts.get(&font).map_or("", |f| &f.name);
-                let sign = code_page::sign_in(name, code).unwrap_or('•');
-                self.letter(sign, Chars { font: self.default_font, ..chars });
-            }
+        let is_symbol = self.signs(font).is_none() && code_page::sign_in(name, code).is_none();
+        let name = if is_symbol { "Symbol" } else { name }.to_owned();
+        self.sign_of(code, &name);
+    }
+
+    /// The sign that the font of this name has for a code.
+    fn sign_of(&mut self, code: u8, name: &str) {
+        let chars = self.state.chars;
+        if let Some(font) = font_of_signs(name) {
+            return self.piece(mac_roman::decode_byte(code), Chars { font, ..chars });
         }
+        // An apostrophe looks like the letters before it.
+        let before = self.builder().pieces.last().map(|p| p.chars.font);
+        let before = before.filter(|&font| font >= 0 && self.signs(font).is_none());
+        let font = before.unwrap_or(self.default_font);
+        self.letter(code_page::sign_in(name, code).unwrap_or('•'), Chars { font, ..chars });
     }
 
     /// A unit of UTF-16.
@@ -1766,7 +1778,10 @@ impl<'a> Reader<'a> {
             let font = self.fonts.entry(n).or_default();
             let name = name.trim();
             (font.name, font.bold, font.italic) =
-                if self.ours { (name.to_owned(), false, false) } else { family(name) };
+                if self.ours { (name.to_owned(), false, false) } else { family(of_all(name, font.page)) };
+            // A font of letters, whatever is said of its codes.
+            font.signs &=
+                !["Times New Roman", "Arial", "Courier New"].iter().any(|n| font.name.starts_with(n));
         }
     }
 
@@ -1827,7 +1842,7 @@ impl<'a> Reader<'a> {
             (Dest::Text, "mac") => self.page = code_page::MAC,
             (Dest::Text, "pc") => self.page = 437,
             (Dest::Text, "pca") => self.page = 850,
-            (Dest::Text, "ansicpg") => self.page = n.filter(|&n| n > 0).unwrap_or(1252),
+            (Dest::Text, "ansicpg") => self.page = code_page::of_number(n.filter(|&n| n > 0).unwrap_or(1252)),
             (Dest::Text, "par") if self.in_cell() => {
                 self.state.para.in_table = true;
                 self.end_paragraph();
@@ -1957,7 +1972,7 @@ impl<'a> Reader<'a> {
             }
             ("cpg", Some(n)) => {
                 if let Some(font) = self.font.and_then(|f| self.fonts.get_mut(&f)) {
-                    font.page = Some(n);
+                    font.page = Some(code_page::of_number(n));
                 }
             }
             _ => {}
@@ -2262,6 +2277,32 @@ pub(crate) fn field_kind(instruction: &str) -> Option<char> {
         "TIME" => special::TIME,
         _ => return None,
     })
+}
+
+/// The name of a font without the alphabet that Word adds to it, as in "Arial CE", for a set of that.
+fn of_all(name: &str, page: Option<i32>) -> &str {
+    let alphabet = match page {
+        Some(874) => " (Thai)",
+        Some(1250) => " CE",
+        Some(1251) => " Cyr",
+        Some(1253) => " Greek",
+        Some(1254) => " Tur",
+        Some(1255) => " (Hebrew)",
+        Some(1256) => " (Arabic)",
+        Some(1257) => " Baltic",
+        Some(1258) => " (Vietnamese)",
+        _ => return name,
+    };
+    name.strip_suffix(alphabet).unwrap_or(name)
+}
+
+/// Which of a WriteNow document's fonts of signs one of this name is.
+fn font_of_signs(name: &str) -> Option<i32> {
+    match name {
+        "Symbol" => Some(SYMBOL),
+        "Zapf Dingbats" | "ITC Zapf Dingbats" | "ZapfDingbats" => Some(DINGBATS),
+        _ => None,
+    }
 }
 
 /// Takes the styles off all text, for a document whose style sheet has not got them.

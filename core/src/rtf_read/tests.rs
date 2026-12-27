@@ -65,11 +65,18 @@ fn characters() {
     assert_eq!(text("{\\rtf1\\ansi{\\fonttbl{\\f0\\fcharset204 A;}{\\f1 B;}}\\'cf\\f1\\'cf}"), "ПÏ");
     assert_eq!(text("{\\rtf1 \\u8364?\\uc0\\u233 x\\uc3\\u233 {abc}d\\u233\\'41\\'42cd}"), "€éxéabcdéd");
     assert_eq!(text("{\\rtf1 \\u-10179?\\u-8704?.}"), "😀.");
-    // Two bytes for a sign, for which we have no table.
+    // Several bytes for a character: in a set of the file or of a font, with some written as letters, and in a font's name.
     assert_eq!(
-        text("{\\rtf1\\ansi\\ansicpg932 a\\'82\\'a0b\\uc2\\u12354 \\'82\\'a0c}"),
-        "a\u{fffd}b\u{3042}c"
+        text("{\\rtf1\\ansi\\ansicpg932 a\\'82\\'a0b\\uc2\\u12354 \\'82\\'a0c\\'83e\\'b1}"),
+        "aあbあcテｱ"
     );
+    let rtf =
+        "{\\rtf1{\\fonttbl{\\f0 A;}{\\f1\\fcharset134 \\'cb\\'ce\\'cc\\'e5;}}\\'d6\\f1\\'d6\\'d0\\f0\\'d6}";
+    assert_eq!(text(rtf), "Ö中Ö");
+    assert_eq!(runs(rtf, |f| f.font.to_string())[1].1, "宋体");
+    assert_eq!(text("{\\rtf1\\ansicpg65001 \\'c3\\'a9\\'f0\\'9f\\'91\\'8d}"), "é👍");
+    // A character without its end.
+    assert_eq!(text("{\\rtf1\\ansicpg936 \\'d6 a\\'d6}"), "\u{fffd} a");
     assert_eq!(text("{\\rtf1 a\\~b\\-c\\_d\\{\\}\\\\\\tab e\\emdash\\bullet}"), "a\u{a0}b\u{ad}c–d{}\\\te—•");
     assert_eq!(text("{\\rtf1 a\\par b\\\rc\\line d\\par}"), "a\nb\nc\nd");
     assert_eq!(text("{\\rtf1 a\\uc0\\u8232 b\\par}"), "a\nb");
@@ -211,6 +218,12 @@ fn font_names() {
     assert_eq!(of("Times-Roman"), "Times");
     assert_eq!(of("Semi-Condensed"), "Semi-Condensed");
     assert_eq!(of("Franklin Gothic-Bold"), "Franklin Gothic-Bold");
+    // Word names a font with an alphabet that it is used for.
+    let cyrillic = "{\\rtf1{\\fonttbl{\\f0\\fcharset204 Arial Cyr;}{\\f1\\fcharset0 Arial Cyr;}}a\\f1 b}";
+    assert_eq!(
+        runs(cyrillic, |f| f.font.to_string()).into_iter().map(|r| r.1).collect::<Vec<_>>(),
+        ["Arial", "Arial Cyr"]
+    );
 }
 
 #[test]

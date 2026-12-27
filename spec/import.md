@@ -39,7 +39,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | `\scaps` (smallcaps) | capitals in a size about a fifth smaller, 12 to 10, 24 to 18, 10 and 9 to 8 | what was a capital keeps its size |
 | `\v` (look) | shown, with a dotted underline | |
 | `\embo \impr \lang` (look) | left out | |
-| `\mac` and `\ansi` (text, ansi) | both read as Mac OS Roman, so that é of `\ansi` is another letter | as `\ansicpg` and the font's `\fcharset` say |
+| `\mac` and `\ansi` (text, ansi) | both read as Mac OS Roman, so that é of `\ansi` is another letter | as `\ansicpg` and the font's `\fcharset` say, also those for Chinese, Japanese and Korean, and UTF-8 |
 | `\u8364?` (text) | the question mark | the character |
 | Dashes, quotation marks, bullet, `\~ \- \_` (text) | kept; `\_` is a hyphen | |
 
