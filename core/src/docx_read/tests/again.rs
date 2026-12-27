@@ -47,7 +47,7 @@ fn after<'a>(text: &'a str, from: &str) -> &'a str {
     text.split_once(from).map_or("", |(_, rest)| rest)
 }
 
-const NUMBERS: &str = "<w:abstractNum w:abstractNumId=\"4\"><w:multiLevelType w:val=\"multilevel\"/>\
+pub(super) const NUMBERS: &str = "<w:abstractNum w:abstractNumId=\"4\"><w:multiLevelType w:val=\"multilevel\"/>\
     <w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/>\
     <w:lvlJc w:val=\"left\"/><w:pPr><w:ind w:left=\"720\" w:hanging=\"360\"/></w:pPr><w:rPr><w:b/></w:rPr></w:lvl>\
     <w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2.\"/>\
@@ -60,7 +60,7 @@ const NUMBERS: &str = "<w:abstractNum w:abstractNumId=\"4\"><w:multiLevelType w:
     <w:num w:numId=\"8\"><w:abstractNumId w:val=\"5\"/></w:num>";
 
 /// A paragraph that is an item of a list on a level.
-fn item(list: usize, level: usize, text: &str) -> String {
+pub(super) fn item(list: usize, level: usize, text: &str) -> String {
     format!(
         "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{list}\"/></w:numPr></w:pPr>\
          <w:r><w:t>{text}</w:t></w:r></w:p>"
@@ -373,7 +373,7 @@ fn the_room_between_lines() {
 }
 
 /// A table with a head and rows of two cells, each a word and a number, from this one up to that one.
-fn table(props: &str, rows: impl Iterator<Item = usize>) -> String {
+pub(super) fn table(props: &str, rows: impl Iterator<Item = usize>) -> String {
     let cell = |text: &str, props: &str| {
         format!(
             "<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/>{props}</w:tcPr><w:p><w:r><w:t xml:space=\"preserve\">{text}\
@@ -636,11 +636,11 @@ fn a_table_that_is_longer_than_a_page() {
     assert_eq!(opened(&(table("", 0..150) + &p("after")), &[]).lost.said(Language::ENGLISH), None);
 }
 
-fn link(id: &str, text: &str) -> String {
+pub(super) fn link(id: &str, text: &str) -> String {
     format!("<w:hyperlink r:id=\"{id}\" w:tooltip=\"Go\"><w:r><w:t>{text}</w:t></w:r></w:hyperlink>")
 }
 
-const LINKS: (&str, &str) = (
+pub(super) const LINKS: (&str, &str) = (
     "word/_rels/document.xml.rels",
     "<Relationships><Relationship Id=\"a\" Type=\"/hyperlink\" Target=\"https://example.com/?a=1&amp;b=2\" \
      TargetMode=\"External\"/><Relationship Id=\"b\" Type=\"/hyperlink\" Target=\"mailto:jo@example.com\" \

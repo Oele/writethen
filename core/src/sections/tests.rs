@@ -42,7 +42,8 @@ pub(crate) fn without_bands(doc: &Document) -> Document {
 fn on_pages(held: &Document, bands: &[[usize; 2]], metrics: &dyn Metrics) -> Vec<[Rc<String>; 2]> {
     let text = |story: &Story| {
         let shows = story.paragraphs.iter().any(|p| !p.text().is_empty() || p.table_before.is_some());
-        let of = |body| Document { body, styles: held.styles.clone(), ..Document::default() };
+        let of =
+            |body| Document { body, styles: held.styles.clone(), paper: held.paper, ..Document::default() };
         Rc::new(if shows { said(&of(story.clone()), &[], metrics).join("\n") } else { String::new() })
     };
     let [headers, footers] = [&held.headers, &held.footers].map(|s| s.iter().map(text).collect::<Vec<_>>());
