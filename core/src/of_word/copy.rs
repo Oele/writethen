@@ -167,6 +167,9 @@ fn give(doc: &mut Document, mut from: Document) {
         let unseen = word.unseen.into_iter();
         word.unseen =
             unseen.filter_map(|(n, name, of)| of_style(n, &name).map(|(n, name)| (n, name, of))).collect();
+        let names = word.names.into_iter();
+        word.names =
+            names.filter_map(|(n, name, of)| of_style(n, &name).map(|(n, name)| (n, name, of))).collect();
         for (n, _) in &mut word.style_ids {
             *n = same.iter().find(|(_, other)| other == n).map_or(0, |(own, _)| *own);
         }

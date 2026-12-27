@@ -100,7 +100,12 @@ struct Named {
     alias: Option<String>,
     outline: Option<usize>,
     custom: bool,
+    /// Whether and where Word shows it in its lists of styles.
+    listed: String,
 }
+
+/// A new style is offered to whoever writes.
+const LISTED: &str = "<w:qFormat/>";
 
 /// What a style, or text beside its styles, says of characters: nothing of what is None.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -389,8 +394,36 @@ impl<'a> Styles<'a> {
                     alias: None,
                     outline: None,
                     custom: own.word_name == own.name,
+                    listed: LISTED.to_owned(),
                 });
             }
+        }
+        // Those of a file of Word are called there what they were.
+        for (n, here, in_file) in doc.word.iter().flat_map(|word| &word.names) {
+            if sheet.get(*n).is_none_or(|s| s.name != *here) {
+                continue;
+            }
+            if let Some(own) = &mut names[usize::from(*n)] {
+                own.listed.clone_from(&in_file.listed);
+                continue;
+            }
+            // Word tells names by their capitals.
+            if names.iter().flatten().any(|other| other.name == in_file.name) {
+                continue;
+            }
+            let id = in_file.id.chars().filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_')).collect();
+            let named = Named {
+                id: free(id, "", &ids),
+                name: in_file.name.clone(),
+                alias: in_file.alias.then(|| clean(here)),
+                // The file says it itself.
+                outline: None,
+                custom: in_file.custom,
+                listed: in_file.listed.clone(),
+            };
+            taken.insert(named.name.to_lowercase());
+            ids.insert(named.id.to_lowercase());
+            names[usize::from(*n)] = Some(named);
         }
         for n in sheet.numbers() {
             if names[usize::from(n)].is_some() {
@@ -404,7 +437,7 @@ impl<'a> Styles<'a> {
             let named = match known {
                 Some((id, name, outline)) => {
                     let alias = Some(clean(&s.name)).filter(|own| *own != capital(&name));
-                    Named { id, name, alias, outline, custom: false }
+                    Named { id, name, alias, outline, custom: false, listed: LISTED.to_owned() }
                 }
                 None => {
                     let name = free(clean(&s.name), " ", &taken);
@@ -412,7 +445,8 @@ impl<'a> Styles<'a> {
                     let id = if letters.is_empty() { format!("Style{n}") } else { letters };
                     let outline = word_name(&s.name).and_then(|(.., level)| level);
                     let outline = outline.filter(|_| s.kind == StyleKind::Paragraph);
-                    Named { id: free(id, "", &ids), name, alias: None, outline, custom: true }
+                    let id = free(id, "", &ids);
+                    Named { id, name, alias: None, outline, custom: true, listed: LISTED.to_owned() }
                 }
             };
             taken.insert(named.name.to_lowercase());
@@ -748,7 +782,7 @@ impl<'a> Styles<'a> {
         if !character && next != n && self.sheet.get(next).is_some_and(|s| s.kind == StyleKind::Paragraph) {
             write!(out, "<w:next w:val=\"{}\"/>", self.id(next)).unwrap();
         }
-        out.push_str("<w:qFormat/>");
+        out.push_str(&named.listed);
         let mut says = String::new();
         if let Some(ruler) = self.ruler(n).filter(|_| !character) {
             let under = base.map(|base| self.keeps(base)).unwrap_or_default();

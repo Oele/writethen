@@ -1,6 +1,7 @@
 //! The style sheet of a .docx (ECMA-376 part 1, 17.7).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
 use std::sync::Arc;
 
 use super::tables::TableStyles;
@@ -8,7 +9,7 @@ use super::{Names, Words, lists::Lists, on, para_words};
 use crate::docx::xml::{Event, Node, Ns, Xml};
 use crate::docx::{OWN_STYLES, number};
 use crate::format::CharFormat;
-use crate::of_word::Unseen;
+use crate::of_word::{InFile, Unseen};
 use crate::rtf_read::sheet::Entry;
 use crate::rtf_read::{Chars, Para, apply, plain};
 use crate::style;
@@ -46,6 +47,8 @@ pub(super) struct Styles {
     pub(super) widow_control: bool,
     /// What each says that shows nowhere here.
     pub(super) unseen: HashMap<i32, Arc<Unseen>>,
+    /// What the file calls each.
+    pub(super) names: HashMap<(bool, i32), Arc<InFile>>,
     /// WriteThen wrote it, though Word may have saved it since: the numbers of its notes are as WriteNow has them.
     pub(super) once_ours: bool,
     /// What the file shows other programs of the tab stops of a style, where WriteThen's own file has them in words of
@@ -212,7 +215,18 @@ impl Styles {
         for s in raw.iter().filter(|s| wanted.contains(&(s.character, s.id.as_str()))) {
             let n = styles.number(&s.id, s.character).expect("just numbered");
             let own = OWN_STYLES.iter().find(|own| names.r.ours && own.id == s.id);
-            let name = own.map_or_else(|| shown_name(s, normal.as_deref()), |own| own.name.to_owned());
+            let name = own.map_or_else(
+                || shown_name(s, normal.as_deref(), styles.once_ours),
+                |own| own.name.to_owned(),
+            );
+            let in_file = InFile {
+                id: s.id.clone(),
+                name: s.name.clone(),
+                alias: alias(s, styles.once_ours) == Some(&name),
+                custom: is_custom(s),
+                listed: listed(s),
+            };
+            styles.names.insert((s.character, n), Arc::new(in_file));
             let mut entry = Entry::new(name);
             entry.word(if s.character { "cs" } else { "s" }, Some(n));
             let base = s.based_on.as_ref().and_then(|id| styles.number(id, s.character)).filter(|&b| b != n);
@@ -371,20 +385,24 @@ impl Styles {
 }
 
 /// The styles that a document gets: those its text has, those the user of Word sees in the list, and what they
-/// are based on.
+/// are based on. Where these are more than a document can have, it has none that only stands in the list.
 fn wanted<'a>(raw: &'a [Raw], used: &HashSet<String>, normal: Option<&str>) -> HashSet<(bool, &'a str)> {
     let has = |s: &Raw, name: &str| s.node.child(name).is_some_and(|n| on(n));
+    let is_shown = |s: &Raw| {
+        // Half of a style for both paragraphs and characters.
+        let half = s.character && s.node.child("link").is_some();
+        (has(s, "qFormat") || is_custom(s)) && !has(s, "semiHidden") && !half
+    };
+    let is_used = |s: &Raw| used.contains(&s.id) || normal == Some(s.id.as_str());
+    let all = with_bases(raw, |s| is_shown(s) || is_used(s));
+    // They are numbered in a byte, and each document has some of its own.
+    if all.len() + OWN_STYLES.len() < usize::from(u8::MAX) { all } else { with_bases(raw, is_used) }
+}
+
+/// The styles that `are_wanted`, with those that these are based on or are followed by.
+fn with_bases<'a>(raw: &'a [Raw], are_wanted: impl Fn(&Raw) -> bool) -> HashSet<(bool, &'a str)> {
     let mut wanted: HashSet<(bool, &str)> = HashSet::new();
-    let mut more: Vec<&Raw> = raw
-        .iter()
-        .filter(|s| {
-            let own = s.node.get("customStyle").is_some_and(|v| matches!(v, "1" | "true" | "on"));
-            // Half of a style for both paragraphs and characters.
-            let half = s.character && s.node.child("link").is_some();
-            let shown = (has(s, "qFormat") || own) && !has(s, "semiHidden") && !half;
-            shown || used.contains(&s.id) || normal == Some(s.id.as_str())
-        })
-        .collect();
+    let mut more: Vec<&Raw> = raw.iter().filter(|s| are_wanted(s)).collect();
     let by_id: HashMap<(bool, &str), &Raw> = raw.iter().map(|s| ((s.character, s.id.as_str()), s)).collect();
     while let Some(s) = more.pop() {
         if !wanted.insert((s.character, s.id.as_str())) {
@@ -397,20 +415,44 @@ fn wanted<'a>(raw: &'a [Raw], used: &HashSet<String>, normal: Option<&str>) -> H
     wanted
 }
 
+/// Whether somebody made it, and it is none of Word's own.
+fn is_custom(s: &Raw) -> bool {
+    s.node.get("customStyle").is_some_and(|v| matches!(v, "1" | "true" | "on"))
+}
+
+/// The name that WriteThen had for one of Word's own.
+fn alias<'a>(s: &'a Raw, once_ours: bool) -> Option<&'a str> {
+    s.node.child("aliases").and_then(|n| n.val()).filter(|a| once_ours && !a.contains(','))
+}
+
+/// What says whether and where Word shows a style in its lists, in the order of the standard.
+fn listed(s: &Raw) -> String {
+    let mut out = String::new();
+    for name in ["autoRedefine", "hidden", "uiPriority", "semiHidden", "unhideWhenUsed", "qFormat", "locked"]
+    {
+        let Some(n) = s.node.child(name).filter(|n| n.ns == Ns::W) else { continue };
+        match n.val() {
+            None => write!(out, "<w:{name}/>").unwrap(),
+            Some(val) if val.len() < 10 && val.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                write!(out, "<w:{name} w:val=\"{val}\"/>").unwrap();
+            }
+            Some(_) => {}
+        }
+    }
+    out
+}
+
 /// The name as Word shows it: its own styles have small letters in the file, "heading 1".
-fn shown_name(s: &Raw, normal: Option<&str>) -> String {
-    let own = s.node.get("customStyle").is_some_and(|v| matches!(v, "1" | "true" | "on"));
+fn shown_name(s: &Raw, normal: Option<&str>, once_ours: bool) -> String {
     if !s.character && normal == Some(s.id.as_str()) {
         return "Normal".to_owned();
     }
-    // A name that WriteThen had for one of them.
-    let alias = s.node.child("aliases").and_then(|n| n.val()).filter(|a| !a.contains(','));
-    if let Some(alias) = alias {
+    if let Some(alias) = alias(s, once_ours) {
         return alias.to_owned();
     }
     let mut letters = s.name.chars();
     match letters.next() {
-        Some(first) if !own => first.to_uppercase().chain(letters).collect(),
+        Some(first) if !is_custom(s) => first.to_uppercase().chain(letters).collect(),
         _ => s.name.clone(),
     }
 }

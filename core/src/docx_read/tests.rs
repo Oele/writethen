@@ -934,6 +934,32 @@ fn damaged_files_are_read() {
     }
 }
 
+/// Of more styles than a document can have those are there that the text has.
+#[test]
+fn more_styles_than_there_are_numbers() {
+    let style = |n: usize| {
+        format!(
+            "<w:style w:type=\"paragraph\" w:customStyle=\"1\" w:styleId=\"s{n}\"><w:name w:val=\"Style {n}\"/></w:style>"
+        )
+    };
+    let styles: String = (0..400).map(style).collect();
+    let body = p("a").replace("<w:p>", "<w:p><w:pPr><w:pStyle w:val=\"s399\"/></w:pPr>");
+    let doc = opened(&body, &[("styles", &styles)]).document;
+    let of_text = doc.styles.get(doc.body.paragraphs[0].format.style).unwrap();
+    assert_eq!(of_text.name, "Style 399");
+}
+
+/// A short name that somebody gave a style of Word beside its own is not its name.
+#[test]
+fn another_name_for_a_style() {
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"BodyText\"><w:name w:val=\"Body Text\"/>\
+        <w:aliases w:val=\"bt\"/><w:rPr><w:b/></w:rPr></w:style>";
+    let body = p("a").replace("<w:p>", "<w:p><w:pPr><w:pStyle w:val=\"BodyText\"/></w:pPr>");
+    let doc = opened(&body, &[("styles", styles)]).document;
+    let style = doc.styles.get(doc.body.paragraphs[0].format.style).unwrap();
+    assert_eq!(style.name, "Body Text");
+}
+
 /// As in a web page there is no room between the items of a list, above the first paragraph of a page or a cell, and
 /// below the last one of a cell.
 #[test]

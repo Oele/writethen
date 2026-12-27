@@ -218,6 +218,8 @@ pub struct WordFile {
     pub(crate) items: Vec<(u8, String, (String, usize))>,
     /// The style's names in the file, for the levels of lists that belong to one.
     pub(crate) style_ids: Vec<(u8, String)>,
+    /// What each style is called in the file, by its number and name here.
+    pub(crate) names: Vec<(u8, String, Arc<InFile>)>,
     /// The language that all text has which says nothing else.
     pub(crate) language: Option<String>,
     /// The margins of the page, those between columns being half of what is between two, and those that most of the
@@ -243,6 +245,20 @@ pub struct WordFile {
     pub(crate) fonts: Vec<(String, String)>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
+}
+
+/// How a file of Word names a style. Names here have 31 characters, and no two of them are the same but for their
+/// capitals.
+#[derive(Clone, Debug)]
+pub(crate) struct InFile {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    /// Its name here, where WriteThen once gave it another one of Word's.
+    pub(crate) alias: bool,
+    /// Somebody made it, and it is none of Word's own.
+    pub(crate) custom: bool,
+    /// Whether and where Word shows it in its lists of styles, in the words of the file.
+    pub(crate) listed: String,
 }
 
 /// The page as the file has it, in twips, where a document has points and lines.

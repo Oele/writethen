@@ -507,13 +507,8 @@ fn a_page_may_end_where_it_did() {
     assert!(doc.body.paragraphs[5].table_before.is_some());
     let check = |doc: &Document| {
         let parts = saved(doc);
-        assert!(
-            parts.part("word/styles.xml").contains(
-                "<w:next w:val=\"Normal\"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/>"
-            ) || parts
-                .part("word/styles.xml")
-                .contains("<w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/>")
-        );
+        let keeps = "<w:pPr><w:keepNext/><w:keepLines/><w:pageBreakBefore/>";
+        assert!(parts.part("word/styles.xml").contains(keeps));
         let text = parts.part("word/document.xml");
         assert_eq!(text.matches("<w:pStyle w:val=\"Heading1\"/></w:pPr>").count(), 3, "{text}");
         assert!(text.contains(&format!("<w:pStyle w:val=\"Heading1\"/>{other}")), "{text}");
@@ -1771,6 +1766,62 @@ fn how_a_paragraph_stands_in_the_outline() {
         s.type_text("\n");
     });
     assert_eq!(saved(&doc).part("word/document.xml").matches("<w:outlineLvl w:val=\"2\"/>").count(), 2);
+}
+
+/// Styles have the names that they had in the file, also those that are longer than names are here, and Word lists them
+/// as it did. One by the name of a heading that is none does not become one.
+#[test]
+fn styles_are_called_what_they_were() {
+    let style = |kind: &str, id: &str, says: &str| {
+        format!("<w:style w:type=\"paragraph\"{kind} w:styleId=\"{id}\">{says}</w:style>")
+    };
+    let own = " w:customStyle=\"1\"";
+    let long = "House style - What stands below the signature";
+    let styles = [
+        style(own, "Chapter", "<w:name w:val=\"Chapter\"/><w:qFormat/><w:pPr><w:keepNext/></w:pPr>"),
+        style(
+            own,
+            "L1",
+            &format!("<w:name w:val=\"{long}\"/><w:uiPriority w:val=\"7\"/><w:rPr><w:b/></w:rPr>"),
+        ),
+        style(own, "L2", &format!("<w:name w:val=\"{long} 2\"/><w:rPr><w:i/></w:rPr>")),
+        style("", "Kop1", "<w:name w:val=\"heading 1\"/><w:pPr><w:outlineLvl w:val=\"0\"/></w:pPr>"),
+        style("", "Inhopg1", "<w:name w:val=\"toc 1\"/><w:autoRedefine/><w:semiHidden/><w:unhideWhenUsed/>"),
+        style(own, "note", "<w:name w:val=\"Note\"/>"),
+        style(own, "Note", "<w:name w:val=\"note\"/>"),
+    ];
+    let ids = ["Chapter", "L1", "L2", "Kop1", "Inhopg1", "note", "Note"];
+    let of = |id: &&str| p("a").replace("<w:p>", &format!("<w:p><w:pPr><w:pStyle w:val=\"{id}\"/></w:pPr>"));
+    let body: String = ids.iter().map(of).collect();
+    let mut doc = opened(&body, &[("styles", &styles.concat())]).document;
+    let named =
+        |doc: &Document, i: usize| doc.styles.get(doc.body.paragraphs[i].format.style).unwrap().name.clone();
+    assert_eq!([named(&doc, 3), named(&doc, 4)], ["Heading 1", "Toc 1"]);
+    assert_eq!(named(&doc, 1).chars().count(), 31);
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        let styles = parts.part("word/styles.xml");
+        for (kind, id, name, listed) in [
+            (own, "Chapter", "Chapter", "<w:qFormat/>"),
+            (own, "L1", long, "<w:uiPriority w:val=\"7\"/>"),
+            (own, "L2", &format!("{long} 2"), ""),
+            ("", "Kop1", "heading 1", ""),
+            ("", "Inhopg1", "toc 1", "<w:autoRedefine/><w:semiHidden/><w:unhideWhenUsed/>"),
+            (own, "note", "Note", ""),
+        ] {
+            let start =
+                format!("<w:style w:type=\"paragraph\"{kind} w:styleId=\"{id}\"><w:name w:val=\"{name}\"/>");
+            let base = format!("<w:basedOn w:val=\"Normal\"/>{listed}<");
+            let rest = after(styles, &start);
+            assert!(rest.starts_with(&base), "{start}{base}\n{styles}");
+        }
+        assert!(styles.contains("<w:name w:val=\"note\"/>") && !styles.contains("aliases"), "{styles}");
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+    // One with another name here has that in the file too.
+    let n = doc.body.paragraphs[1].format.style;
+    doc.styles.get_mut(n).unwrap().name = "Below".to_owned();
+    assert!(saved(&doc).part("word/styles.xml").contains("<w:name w:val=\"Below\"/>"));
 }
 
 /// Letters that stand closer to each other, or are one sign, make lines of another length in Word.

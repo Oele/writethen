@@ -40,10 +40,18 @@ impl WordFile {
             let (number, name) = number(n)?;
             Some((number, name, Arc::clone(unseen)))
         });
+        let names_in_file = styles.names.iter().filter_map(|(&(character, n), in_file)| {
+            let number = r.number_of(Some(n), character);
+            let style = document.styles.get(number)?;
+            Some((number, style.name.clone(), Arc::clone(in_file)))
+        });
+        let mut names_in_file: Vec<_> = names_in_file.collect();
+        names_in_file.sort_unstable_by_key(|(number, ..)| *number);
         WordFile {
             lists,
             items: items.collect(),
             style_ids: names(styles, number),
+            names: names_in_file,
             language: Some(walker.names.full_language.clone()).filter(|l| !l.is_empty()),
             margins: Some((of_page, margins(document))),
             page: Page {
