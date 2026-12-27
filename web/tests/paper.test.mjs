@@ -197,3 +197,16 @@ pageTest("where the screen rounds how wide letters are, each has its place on pa
   await tab.reload();
   assert.deepEqual(await places(), [["Two ", "7 14.5 22 29.5"], ["words", "37 44.5 52 59.5 67"]]);
 });
+
+pageTest("a line that only the upper of two cells has is there on paper", async (tab) => {
+  // As a document of Word may have it: WriteThen's own commands give both cells the line between them.
+  const dark = await tab.page.evaluate(async () => {
+    const { drawPrinted } = await import("./draw.js");
+    const c = new OffscreenCanvas(50, 41).getContext("2d");
+    const cell = (y, rules, dotted) => ({ x: 0, y, width: 50, height: 21, fill: [65535, 65535, 65535], rules, dotted });
+    const level = { x: 0, y: 20, width: 50, height: 1 };
+    drawPrinted(c, { boxes: [cell(0, [level], []), cell(20, [], [])], lines: [], rules: [] }, () => null);
+    return [10, 20, 30].map((y) => c.getImageData(25, y, 1, 1).data[0]);
+  });
+  assert.deepEqual(dark, [255, 0, 255]);
+});

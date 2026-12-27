@@ -3296,8 +3296,8 @@ fn cell_box_json(b: &print::CellBox) -> String {
 /// `wt_view_json` with `top` in points from the paper's top edge and x from its left edge. The
 /// page is to be printed at `scale` percent (Page Setup's Reduce or Enlarge). The rules are
 /// those above the footnotes. The boxes are table cells,
-/// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"rules":[…],"dotted":[…]}`: cell by cell,
-/// fill the rectangle, then draw its lines, rectangles as in `wt_view_json`: the rules black,
+/// `{"x":…,"y":…,"width":…,"height":…,"fill":[r,g,b],"rules":[…],"dotted":[…]}`: fill
+/// the rectangles of all, then draw their lines, rectangles as in `wt_view_json`: the rules black,
 /// the dotted ones black for a point, white for a point and so on, from their start
 /// ([`print::CellBox::strokes`]).
 ///

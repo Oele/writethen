@@ -238,10 +238,13 @@ export function drawPrinted(c, page, pictures) {
   c.fontKerning = "none";
   c.textRendering = "optimizeSpeed";
   const fill = (r) => c.fillRect(r.x, r.y, r.width, r.height);
+  // A cell covers the edge of the one above it, whose line is there.
   for (const box of page.boxes) {
     c.fillStyle = rgb(box.fill);
     fill(box);
-    c.fillStyle = "#000";
+  }
+  c.fillStyle = "#000";
+  for (const box of page.boxes) {
     box.rules.forEach(fill);
     for (const r of box.dotted) drawDotted(c, r);
   }
