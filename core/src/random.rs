@@ -165,8 +165,8 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         23..=24 => {
             // A drag, or with the button up a Shift-click.
             let up = n.next(2) == 0;
-            if up {
-                s.release();
+            if up && let_go(s) {
+                return "release".to_owned();
             }
             s.extend_view(x, y);
             format!("extend {x} {y} {up}")
@@ -429,6 +429,9 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         }
         67 => {
             // A line between two columns of a table.
+            if let_go(s) {
+                return "release".to_owned();
+            }
             let lines = s.window_view().columns;
             let Some(line) = lines.get(n.next(lines.len())) else {
                 s.insert_table_with(1, 3, 2);
@@ -538,6 +541,14 @@ fn define_style(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let key = n.of(&["Return", "Return", "Return", "alt+period"]);
     let _ = s.key(key);
     format!("define {kind} {} {lines} {key}", done.join(" "))
+}
+
+/// Lets go of the button. Whether that was a step, the end of a drag: what is selected after it is not where
+/// that step ended.
+fn let_go(s: &mut Session<&ScreenMetrics>) -> bool {
+    let before = s.steps();
+    s.release();
+    s.steps() != before
 }
 
 /// Where two texts part, with some of what is around it.
