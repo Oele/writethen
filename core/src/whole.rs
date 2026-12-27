@@ -23,7 +23,8 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
     let column_text =
         doc.paper.column_width().as_points() - 2.0 * ParaFormat::default().left_margin.as_points();
     for line in pages.iter().flat_map(|page| &page.lines) {
-        let text = &line.story(doc).paragraphs[line.paragraph].text()[line.range.clone()];
+        let all = line.story(doc).paragraphs[line.paragraph].text();
+        let text = &all[line.range.clone()];
         // Spaces hang beyond the margin, a picture may be wider than the text (G1 wide), and a tab stop stays
         // where it was set when the columns get narrower.
         let end = line.range.start + text.trim_end().len();
@@ -42,7 +43,9 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
         };
         // One character may be wider than a narrow column's text.
         let one = line.edges.iter().filter(|e| e.0 < end).count() <= 1;
-        let wide = wide || one || text.contains([special::GRAPHIC, '\t']);
+        // A centred line counts the tab that the next one starts with (L17 tabs3).
+        let tabs = text.contains('\t') || all[line.range.end..].starts_with('\t');
+        let wide = wide || one || tabs || text.contains(special::GRAPHIC);
         if (left < 0.0 || right > paper_width.as_points()) && !wide {
             let at = format!("{:?} {}", line.part, line.paragraph);
             wrong.push(format!(
