@@ -339,3 +339,30 @@ fn in_writenows_habits() {
     }
     assert_eq!(line(&s).0 - s.scroll, 100.0);
 }
+
+/// Where a chosen picture is on the page above those that the window shows, its frame is not there, and the line below
+/// it shows nothing of it.
+#[test]
+fn a_chosen_picture_out_of_view() {
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let mut s = Session::new(Tens);
+        s.set_habits(habits);
+        let wide = s.layout().width as u16;
+        s.insert_graphic(Graphic::from_rgba(1, 1, &[0; 4], (wide, 600)).unwrap());
+        for _ in 0..12 {
+            s.insert_graphic(Graphic::from_rgba(1, 1, &[0; 4], (wide, 40)).unwrap());
+        }
+        let layout = s.layout();
+        // The last picture of the first page.
+        let lines = s.view().lines;
+        let next = (1..lines.len()).find(|&n| s.pages().page_of_line(n) == 1).unwrap();
+        let line = &lines[next - 1];
+        s.click_view(line.pieces[0].x + 9.0, line.top + 20.0, 2);
+        s.release();
+        assert_eq!(s.selection.end().offset, layout.paragraphs[0][next].range.start);
+        assert!(s.view().chosen.is_some() && s.view().highlight.is_empty());
+        let there = lines[next].top;
+        let part = s.view_of(&(there..there + 10.0));
+        assert_eq!((part.chosen.is_none(), part.highlight), (true, vec![]), "{habits:?}");
+    }
+}

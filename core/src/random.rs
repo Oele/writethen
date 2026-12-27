@@ -481,7 +481,8 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
 
 /// Another room above and below, or one of them.
 fn room(n: &mut Numbers) -> Change {
-    let points = [0, 0, 1, 7, 160, 200, 240, 480, 3000, 40_000].map(Twips);
+    // With more than that headers and tables become higher than any file can say.
+    let points = [0, 0, 1, 7, 160, 200, 240, 480, 3000, 6000].map(Twips);
     let mut some = || (n.next(3) > 0).then(|| n.of(&points));
     let (above, below) = (some(), some());
     Change::Room(SomeRoom { above, below, none_between: (n.next(3) == 0).then(|| n.next(2) == 0) })

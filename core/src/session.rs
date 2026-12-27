@@ -4974,6 +4974,12 @@ impl<M: Metrics> Session<M> {
         self.story.paragraphs.get(at.paragraph)?.graphic_at(at.offset)
     }
 
+    /// Whether a selection that ends at a line's start leaves that line's margin as it is: in today's habits, and
+    /// where a frame stands for the highlight, also while the picture itself is out of view.
+    fn leaves_margin(&self) -> bool {
+        self.habits == Habits::Today || self.chosen_graphic().is_some()
+    }
+
     /// Gives a chosen picture its frame and handles in place of the highlight. During a drag the
     /// frame shows the size it will get, without handles, and the text and the picture stay as
     /// they were; only a picture dragged within its frame moves along (G3 during).
@@ -5075,7 +5081,7 @@ impl<M: Metrics> Session<M> {
             Some((&self.metrics, Numbers::of(&self.rest.numbering))),
         );
         view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
-        if !in_cell && self.habits == Habits::Today {
+        if !in_cell && self.leaves_margin() {
             view.leave_margin(&layout, &selection);
         }
         if !in_cell && self.takes_mark() {
@@ -5165,7 +5171,7 @@ impl<M: Metrics> Session<M> {
         let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
         inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
-        if self.habits == Habits::Today {
+        if self.leaves_margin() {
             inner.leave_margin(&text, &self.selection);
         }
         if self.takes_mark() {
@@ -6150,7 +6156,7 @@ impl<M: Metrics> Session<M> {
             view.highlight_rooms((story, &layout), selection, |_| true);
             if in_cell {
                 self.cell_selection(&mut view, story, &layout);
-            } else if self.habits == Habits::Today {
+            } else if self.leaves_margin() {
                 view.leave_margin(&layout, selection);
             }
             // The highlight runs on to the paper's edge where the next story is selected too.
