@@ -279,6 +279,8 @@ pub(crate) struct Builder {
     rows: Vec<Row>,
     cells: Vec<Story>,
     cell: Vec<Paragraph>,
+    /// What is said of the row that the story hangs on, as a note in a cell does: a table of its own has other ones.
+    around: RowDef,
 }
 
 /// A picture while it is read.
@@ -806,6 +808,21 @@ impl<'a> Reader<'a> {
     pub(crate) fn put_paragraph(&mut self, mut paragraph: Paragraph) {
         paragraph.end_with_mark();
         if self.in_cell() {
+            // Its ruler was one between the margins of the page, and its style that of the main text.
+            let ((left, right), ((of_cell, at_right), _)) = (self.origin(), self.width(true));
+            let format = &mut paragraph.format;
+            let left = quarter(left) - quarter(of_cell);
+            for at in [&mut format.left_margin, &mut format.first_line] {
+                *at = (*at - left).max(Twips(0));
+            }
+            format.right_margin = (format.right_margin - quarter(right) + quarter(at_right)).max(Twips(0));
+            format.tabs.iter_mut().for_each(|tab| tab.position -= left);
+            // The cell is as wide as it is, and not as the page.
+            let end = self.cell_width().map_or(Twips(FAR), |width| width - format.right_margin);
+            format.tabs.retain(|tab| tab.position > Twips(0) && tab.position <= end);
+            if format.style == 0 {
+                format.style = self.paragraph_style(None, true);
+            }
             return self.builder().cell.push(paragraph);
         }
         self.builder().done.push(Done { paragraph, keep: false, keep_next: false });
@@ -1292,7 +1309,8 @@ impl<'a> Reader<'a> {
     /// Ends the story on top and takes it off.
     pub(crate) fn end_story(&mut self) -> Story {
         self.end_text();
-        let builder = self.stories.pop().expect("a story");
+        let mut builder = self.stories.pop().expect("a story");
+        self.row = std::mem::take(&mut builder.around);
         if self.stories.is_empty() {
             self.stories.push(Builder::default());
         }
@@ -1560,7 +1578,7 @@ impl<'a> Reader<'a> {
         self.state.dest = Dest::Text;
         self.state.para = Para::default();
         self.state.chars = plain(self.default_font);
-        self.stories.push(Builder::default());
+        self.stories.push(Builder { around: std::mem::take(&mut self.row), ..Builder::default() });
     }
 
     fn begin_band(&mut self, footer: bool, pages: Pages, first: bool) {

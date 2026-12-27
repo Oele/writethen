@@ -186,7 +186,10 @@ impl<'a> Reader<'a> {
         };
         let chars = Chars { style: None, capitals: false, small_capitals: false, language: 0, ..chars };
         let in_cell = self.ours && self.entries[i].number == Some(style::TABLE);
+        // The room in the cells of the row that came last is not that of the style.
+        let row = std::mem::take(&mut self.row);
         let mut ruler = self.ruler(&para, in_cell);
+        self.row = row;
         self.count_places(&para);
         let number = self.entries[i].number.filter(|_| !character);
         self.keeps_of_styles.extend(number.map(|n| (n, [para.keep_next, para.keep, para.new_page])));

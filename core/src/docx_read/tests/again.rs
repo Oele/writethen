@@ -1218,6 +1218,18 @@ fn a_copy_for_a_crash() {
 
 // What random edits have shown (`monkey.rs`).
 
+/// The text of the tables to come is as it was, however often a document with a table is saved and opened again.
+#[test]
+fn the_room_in_cells_is_not_that_of_the_style() {
+    let mut doc = opened(&(table("<w:tblInd w:w=\"63\" w:type=\"dxa\"/>", 0..2) + &p("end")), &[]).document;
+    let ruler = |doc: &Document| doc.styles.get(crate::style::TABLE).unwrap().para.clone();
+    let first = ruler(&doc);
+    for _ in 0..3 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(ruler(&doc), first);
+    }
+}
+
 /// What WriteThen notes for itself has a name that each part says it has: without it no program can read the file.
 #[test]
 fn own_words_are_told_in_each_part() {
@@ -1315,6 +1327,25 @@ fn a_higher_row_beside_a_joined_cell() {
     let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     let rects = |table: &Table| table.cells.iter().map(|cell| cell.rect).collect::<Vec<_>>();
     assert_eq!(rects(back.body.paragraphs[0].table_before.as_ref().unwrap()), rects(&table));
+}
+
+/// A table in a note leaves the row alone that has the note.
+#[test]
+fn a_table_in_the_note_of_a_cell() {
+    let sign = "</w:t></w:r><w:r><w:footnoteReference w:id=\"2\"/></w:r><w:r><w:t>";
+    let body = table("", 0..2).replace("a0", &format!("a0{sign}")).replace("3000", "1500");
+    let notes = format!("<w:footnote w:id=\"2\">{}{}</w:footnote>", table("", 0..1), p("a note"));
+    let mut doc = opened(&(body + &p("end")), &[("footnotes", &notes)]).document;
+    let look = |doc: &Document| {
+        let table = doc.body.paragraphs[0].table_before.clone().unwrap();
+        table.cells.iter().map(|cell| (cell.rect.right, cell.of_word.is_some())).collect::<Vec<_>>()
+    };
+    assert_eq!(look(&doc), [(76, true), (151, true), (76, true), (151, true)]);
+    // Also one of WriteThen's own.
+    let cells = doc.footnotes[0].paragraphs[0].table_before.iter_mut().flat_map(|table| &mut table.cells);
+    cells.for_each(|cell| cell.of_word = None);
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(look(&back), look(&doc));
 }
 
 /// A row that somebody has filled with more than a page is still one when the file is opened again.

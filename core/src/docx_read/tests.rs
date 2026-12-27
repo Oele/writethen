@@ -380,6 +380,13 @@ fn text_boxes_and_others() {
     let read = opened(&body, &[]);
     assert_eq!(lines(&read.document.body), "ab\nin\nbox\nc");
     assert_eq!(read.left_out, LeftOut::default());
+    // In a cell they are as wide as that.
+    let cell = format!("<w:tc><w:p><w:r><w:t>a</w:t></w:r><w:r><w:pict>{inside}</w:pict></w:r></w:p></w:tc>");
+    let doc = opened(&format!("<w:tbl><w:tr>{cell}</w:tr></w:tbl>{}", p("c")), &[]).document;
+    let table = doc.body.paragraphs[0].table_before.as_ref().unwrap();
+    let rulers: Vec<_> = table.cells[0].story.paragraphs.iter().map(|p| &p.format).collect();
+    assert_eq!((rulers[0].left_margin, rulers[0].style), (Twips(55), crate::style::BODY));
+    assert_eq!(rulers[1..], [rulers[0]; 2]);
     // Only for programs that know what this one does not.
     let body =
         body.replace("Requires=\"wps\"", "Requires=\"new\"").replacen("<w:t>in</w:t>", "<w:t>new</w:t>", 1);
