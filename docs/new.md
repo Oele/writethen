@@ -6,7 +6,7 @@ What the next release says to those who have an older version: in the applicatio
 
 - Save updates a Word document itself, and asks first if something in it would be lost. In Classic it becomes a new document, as before.
 - When you save a new document in the form of Word, you go on in that file.
-- More of a Word document stays as it was: margins, tabs, line spacing and tables.
+- More of a Word document stays as it was: margins, tabs, line spacing, line breaks, pictures and tables. A letterhead that only the first page has stays there.
 - RTF files open with all of their text: also what stands in text boxes, and Chinese, Japanese and Korean. The text starts below the margin at the top of the page.
 - WriteNow itself shows the header and footer of a document whose Page Setup sets their height, and prints on A4 at once.
 - On Windows and Linux, the keys for Save, Open, Print and Find also work when you are in the ruler or in a panel.
@@ -15,7 +15,7 @@ What the next release says to those who have an older version: in the applicatio
 
 - Bewaren werkt een Word-document zelf bij, en vraagt het eerst als er iets uit verloren zou gaan. In Klassiek wordt het een nieuw document, zoals voorheen.
 - Bewaar je een nieuw document in de vorm van Word, dan ga je in dat bestand verder.
-- Meer van een Word-document blijft zoals het was: marges, tabs, regelafstand en tabellen.
+- Meer van een Word-document blijft zoals het was: marges, tabs, regelafstand, regeleinden, plaatjes en tabellen. Een briefhoofd dat alleen op de eerste bladzijde staat, blijft daar.
 - RTF-bestanden gaan open met al hun tekst: ook wat in tekstvakken staat, en Chinees, Japans en Koreaans. De tekst begint onder de marge boven aan de bladzijde.
 - WriteNow zelf toont de kop- en voettekst van een document waarvan de pagina-instelling hun hoogte vastlegt, en drukt meteen af op A4.
 - Op Windows en Linux werken de toetsen voor opslaan, openen, afdrukken en zoeken ook als je in de liniaal of in een paneel bent.
