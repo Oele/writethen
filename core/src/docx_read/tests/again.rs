@@ -1215,3 +1215,31 @@ fn a_copy_for_a_crash() {
     wrong[at..at + 4].fill(0xff);
     assert_eq!(copy::take(&wrong, &mut back), None);
 }
+
+// What random edits have shown (`monkey.rs`).
+
+/// What WriteThen notes for itself has a name that each part says it has: without it no program can read the file.
+#[test]
+fn own_words_are_told_in_each_part() {
+    // Here a table is as wide as the text and not to its left, and the file has it otherwise.
+    let wide = table("<w:tblInd w:w=\"-300\" w:type=\"dxa\"/>", 0..1).replace("3000", "8000");
+    let body =
+        wide.clone() + &p("end") + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/></w:sectPr>";
+    let relations =
+        "<Relationships><Relationship Id=\"h\" Type=\"x/header\" Target=\"header1.xml\"/></Relationships>";
+    let header = format!("<w:hdr {SPACES}>{wide}{}</w:hdr>", p("above"));
+    let mut doc =
+        opened(&body, &[("word/_rels/document.xml.rels", relations), ("word/header1.xml", &header)]).document;
+    let check = |doc: &Document| {
+        let parts = saved(doc);
+        for name in ["word/document.xml", "word/header2.xml"] {
+            let text = parts.part(name);
+            assert!(text.contains(" o:word=\"") && text.contains(" xmlns:o=\""), "{name}: {text}");
+        }
+        assert!(!parts.part("word/settings.xml").contains("xmlns:o="));
+    };
+    check(&doc);
+    // Also where the room for the header is another one, and the page is no longer like the file's.
+    doc.paper.header += Twips::points(20);
+    check(&doc);
+}

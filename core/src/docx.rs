@@ -141,7 +141,7 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         if !part.relations.0.is_empty() {
             zip.add(&format!("word/_rels/{name}.rels"), part.relations.part().as_bytes());
         }
-        zip.add(&format!("word/{name}"), part.text.as_bytes());
+        zip.add(&format!("word/{name}"), with_own_words(part.text).as_bytes());
     }
     for (name, data) in media.files() {
         zip.add(&format!("word/{name}"), data);
@@ -270,12 +270,21 @@ pub(crate) fn margins(doc: &Document) -> [Twips; 2] {
     if fit && room >= Twips::inches(1) { edges } else { [MARGIN; 2] }
 }
 
-/// What the file's own words for WriteThen itself are called, so that other programs pass them over.
-fn own_words() -> String {
-    format!(
-        " xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \
+/// A part that says at its start what the file's own words for WriteThen itself are, if it has any, so that other
+/// programs pass them over. Without that they cannot read it at all.
+fn with_own_words(text: String) -> String {
+    let is_own = |(at, sign): (usize, &str)| {
+        let name = &text[at + sign.len()..];
+        name.trim_start_matches(|c: char| c.is_ascii_alphabetic()).starts_with("=\"")
+    };
+    if !text.match_indices(" o:").any(is_own) {
+        return text;
+    }
+    let spaces = format!(
+        "{SPACES} xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" \
          xmlns:o=\"{ORIGINAL}\" mc:Ignorable=\"o\""
-    )
+    );
+    text.replacen(SPACES, &spaces, 1)
 }
 
 /// How wide and high the paper is in Word: with its binding margins.
@@ -489,8 +498,7 @@ struct Writer<'a> {
 
 impl Writer<'_> {
     fn document(&mut self) {
-        let own = if self.outer() > 0 || self.margins.is_some() { own_words() } else { String::new() };
-        self.part.text = format!("{HEAD}<w:document {SPACES}{own}><w:body>");
+        self.part.text = format!("{HEAD}<w:document {SPACES}><w:body>");
         self.notes.text = format!("{HEAD}<w:footnotes {SPACES}>");
         // The line between the text and its notes, and the longer one where a note goes on.
         for (id, kind) in [(-1, "separator"), (0, "continuationSeparator")] {

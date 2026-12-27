@@ -5,8 +5,7 @@ use std::fmt::Write;
 
 use super::lists::Numbers;
 use super::{
-    Edges, HEAD, IN_CELL, Ruler, SPACES, Spacing, escape, own_words, paragraph_format, raise_of, tab_word,
-    underline,
+    Edges, HEAD, IN_CELL, Ruler, SPACES, Spacing, escape, paragraph_format, raise_of, tab_word, underline,
 };
 use crate::document::{Document, Paragraph, Story};
 use crate::format::{
@@ -662,8 +661,7 @@ impl<'a> Styles<'a> {
 
     /// The part with the styles.
     pub(super) fn part(&self, doc: &Document, language: Option<&str>, numbers: &Numbers) -> String {
-        let own = if self.tabs.iter().any(Option::is_some) { own_words() } else { String::new() };
-        let mut out = format!("{HEAD}<w:styles {SPACES}{own}><w:docDefaults><w:rPrDefault><w:rPr>");
+        let mut out = format!("{HEAD}<w:styles {SPACES}><w:docDefaults><w:rPrDefault><w:rPr>");
         fonts_and_sizes(&mut out, Some(&self.default.font), Some(self.default.half_points()));
         if let Some(language) = language.filter(|l| is_language(l)) {
             write!(out, "<w:lang w:val=\"{language}\"/>").unwrap();
