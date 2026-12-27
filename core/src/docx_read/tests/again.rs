@@ -1351,6 +1351,89 @@ fn a_table_wider_than_a_column() {
     assert!(saved(&doc).part("word/document.xml").contains("<w:tblW w:w=\"18000\""));
 }
 
+/// Also what the copy, which is a file of WriteNow, has otherwise: where a header begins, the numbers of the styles
+/// and what is kept on one page. And how far headers and footers are from the paper's edge.
+#[test]
+fn a_copy_of_an_edited_document() {
+    use crate::of_word::copy;
+    let style = |id: &str| {
+        format!(
+            "<w:style w:type=\"paragraph\" w:styleId=\"{id}\"><w:name w:val=\"{id}\"/><w:pPr><w:keepNext/></w:pPr></w:style>"
+        )
+    };
+    let styles = ["One", "Two", "Three"].map(style).concat();
+    let styled = |id: &str| {
+        format!(
+            "<w:p><w:pPr><w:pStyle w:val=\"{id}\"/><w:keepNext w:val=\"0\"/></w:pPr><w:r><w:t>{id}</w:t></w:r></w:p>"
+        )
+    };
+    let section = "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/><w:pgMar w:top=\"1418\" w:right=\"1134\" w:bottom=\"1134\"\
+        w:left=\"1077\" w:header=\"567\" w:footer=\"397\"/></w:sectPr>";
+    let relations =
+        "<Relationships><Relationship Id=\"h\" Type=\"x/header\" Target=\"header1.xml\"/></Relationships>";
+    let header = format!("<w:hdr {SPACES}>{}</w:hdr>", p("above"));
+    let body = [
+        &item(7, 0, "one"),
+        &item(7, 0, "two"),
+        &styled("Three"),
+        &styled("One"),
+        &table("", 0..1),
+        &p("end"),
+        section,
+    ]
+    .concat();
+    let parts = [
+        ("word/_rels/document.xml.rels", relations),
+        ("word/header1.xml", &header),
+        ("numbering", NUMBERS),
+        ("styles", &styles),
+    ];
+    let mut doc = opened(&body, &parts).document;
+    let is_first =
+        |style: &Option<crate::style::Style>| style.as_ref().is_some_and(|style| style.name == "One");
+    let first = doc.styles.0.iter().position(is_first).unwrap();
+    doc.styles.0[first] = None;
+    let is_in_it = |p: &&mut Paragraph| usize::from(p.format.style) == first + 1;
+    doc.body.paragraphs.iter_mut().filter(is_in_it).for_each(|p| p.format.style = 0);
+    let doc = edited(doc, |s| {
+        choose(s, (4, 1), (4, 1));
+        s.insert_header_footer(true);
+    });
+    let session = Session::open(doc.clone(), Even);
+    let place = crate::place::WindowPlace::start(&doc.paper);
+    let bytes = session.to_write(&place).copy(&copy::Told::default());
+    let mut back = crate::wn::read(&bytes).unwrap();
+    assert!(copy::take(&bytes, &mut back).is_some());
+    let [before, after] = [&doc, &back].map(saved);
+    for (name, text) in &before.0 {
+        assert_eq!(text, after.part(name), "{name}");
+    }
+}
+
+/// A copy for a crash knows the links in a document of WriteThen's own too, also one within which a header begins.
+#[test]
+fn links_in_a_copy_of_an_own_document() {
+    use crate::of_word::copy;
+    let doc = opened(&format!("<w:p>{}</w:p>", link("a", "a link")), &[LINKS]).document;
+    let doc = edited(doc, |s| {
+        choose(s, (0, 1), (0, 2));
+        s.style(crate::session::StyleCommand::Bold);
+    });
+    let mut doc = edited(doc, |s| {
+        s.caret(Position::new(0, 2));
+        s.insert_header_footer(true);
+    });
+    doc.word = None;
+    let own = Session::open(doc.clone(), Even);
+    let bytes = own.to_write(&crate::place::WindowPlace::start(&doc.paper)).copy(&copy::Told::default());
+    let mut back = crate::wn::read(&bytes).unwrap();
+    assert!(copy::take(&bytes, &mut back).is_some());
+    assert!(back.word.is_none());
+    let [before, after] = [&doc, &back].map(|doc| saved(doc).part("word/document.xml").to_owned());
+    assert!(before.contains("<w:hyperlink"), "{before}");
+    assert_eq!(after, before);
+}
+
 /// A table on a page with other margins than the first one stays where it is, however often it is saved.
 #[test]
 fn a_table_on_another_page() {

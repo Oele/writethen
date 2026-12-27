@@ -622,19 +622,35 @@ impl Content {
         self.normalize();
     }
 
-    /// Takes what the same text has of Word in another paragraph.
-    pub(crate) fn take_of_word(&mut self, other: &Content) {
-        assert_eq!(self.text, other.text);
+    /// Takes what the same text has of Word in another paragraph. Of some characters either may have others: those
+    /// that `counts` is false of.
+    pub(crate) fn take_of_word(&mut self, other: &Content, counts: impl Fn(char) -> bool) {
         if let ([run], [of]) = (&mut self.runs[..], &other.runs[..]) {
             run.format.exact = of.format.exact.clone();
         }
         if let (Some(mark), Some(of)) = (&mut self.mark, &other.mark) {
             mark.exact = of.exact.clone();
         }
+        let place = |(at, c): (usize, char)| counts(c).then_some(at..at + c.len_utf8());
+        let own: Vec<Range<usize>> = self.text.char_indices().filter_map(place).collect();
+        let mut own = own.into_iter();
         let mut end = 0;
+        let mut before: Option<(usize, &Run)> = None;
         for of in &other.runs {
+            let text = &other.text[end..end + of.len];
             end += of.len;
-            let (first, last) = (self.split_runs_at(end - of.len), self.split_runs_at(end));
+            let same = text.chars().filter(|c| counts(*c)).map_while(|_| own.next());
+            let Some(same) = same.reduce(|all, next| all.start..next.end) else { continue };
+            // What does not count is in the link that goes on behind it.
+            if let Some((from, run)) = before.replace((same.end, of))
+                && from < same.start
+                && OfWord::is_same_link(run.of_word.as_ref(), of.of_word.as_ref())
+            {
+                let (first, last) = (self.split_runs_at(from), self.split_runs_at(same.start));
+                let link = OfWord::link_only(of.of_word.as_ref());
+                self.runs[first..last].iter_mut().for_each(|run| run.of_word.clone_from(&link));
+            }
+            let (first, last) = (self.split_runs_at(same.start), self.split_runs_at(same.end));
             for run in &mut self.runs[first..last] {
                 run.of_word.clone_from(&of.of_word);
                 run.format.exact = of.format.exact.clone();
