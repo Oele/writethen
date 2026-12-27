@@ -4623,8 +4623,13 @@ mod tests {
             let r = wt_rich_new(docx.as_ptr(), docx.len());
             assert!(wt_rich_said(r).is_null());
             let mut len = 0;
-            let image = wt_rich_image(r, 0, &mut len);
-            assert!(std::slice::from_raw_parts(image, len).starts_with(b"\x89PNG"));
+            let file = |r| {
+                let mut len = 0;
+                let image = wt_rich_image(r, 0, &mut len);
+                (!image.is_null()).then(|| std::slice::from_raw_parts(image, len).to_vec())
+            };
+            let image = file(r).unwrap();
+            assert!(image.starts_with(b"\x89PNG"));
             assert!(wt_rich_image(r, 1, &mut len).is_null());
             wt_rich_set_image(r, 0, [90; 4 * 4 * 8].as_ptr(), 4, 8);
             let opened = wt_rich_open(r, metrics());
@@ -4637,7 +4642,8 @@ mod tests {
             assert!(take(wt_export(s, 0)).starts_with("One The garden\nDear Ann, the new seeds are in.\n"));
             wt_rich_free(r);
 
-            // What is written has the picture for Word only if the shell gave its PNG file.
+            // What is written has the picture for Word if it came from a file, and otherwise only if the shell gave a
+            // PNG file of it.
             let written = |s| {
                 let mut len = 0;
                 let bytes = wt_save_docx(s, &mut len);
@@ -4645,17 +4651,23 @@ mod tests {
                 wt_bytes_free(bytes, len);
                 copy
             };
-            written(opened);
-            assert_eq!(
-                take(wt_copy_said(opened)),
-                "Word cannot show 1 picture in the copy. WriteThen still shows it."
-            );
-            assert_eq!(take(wt_pictures_json(opened, 1)), r#"{"ids":[1],"alone":null}"#);
-            wt_picture_png(opened, 1, b"\x89PNG".as_ptr(), 4);
             let copy = written(opened);
             assert!(wt_copy_said(opened).is_null() && wt_changed(opened));
             let r = wt_rich_new(copy.as_ptr(), copy.len());
-            assert!(wt_rich_image(r, 0, &mut len).is_null(), "it has the picture as it was");
+            assert_eq!(file(r), Some(image));
+            wt_rich_free(r);
+            written(s);
+            assert_eq!(
+                take(wt_copy_said(s)),
+                "Word cannot show 1 picture in the copy. WriteThen still shows it."
+            );
+            assert_eq!(take(wt_pictures_json(s, 1)), r#"{"ids":[1],"alone":null}"#);
+            wt_picture_png(s, 1, b"\x89PNG".as_ptr(), 4);
+            let copy = written(s);
+            assert!(wt_copy_said(s).is_null() && wt_changed(s));
+            let r = wt_rich_new(copy.as_ptr(), copy.len());
+            assert_eq!(file(r), None, "it has the picture as it was");
+            let words = format!("One {words}");
             let back = wt_rich_open(r, metrics());
             assert_eq!(take(wt_export(back, 0)) + "\n", words);
             assert_eq!((*back).0.document().pictures().len(), 1);
@@ -4696,6 +4708,7 @@ mod tests {
             assert!(!wt_changed(s), "it is what its file has, in both habits");
             wt_set_habits(s, true);
             wt_type(s, c"x".as_ptr());
+            wt_insert_image(s, [60; 4 * 4 * 8].as_ptr(), 4, 8, 4, 8);
             assert!(wt_changed(s));
             assert_eq!(wt_revert_item(s), 1);
             save(s);
@@ -4703,7 +4716,7 @@ mod tests {
             let whole = lost(s, true).expect("nobody gave the PNG file");
             assert!(whole.ends_with(" and 1 picture, which Word cannot show"), "{whole}");
             assert_eq!(lost(s, false).as_deref(), Some("1 picture, which Word cannot show"));
-            take(wt_pictures_json(s, 1));
+            assert_eq!(take(wt_pictures_json(s, 1)), r#"{"ids":[1, 2],"alone":null}"#);
             wt_picture_png(s, 1, b"\x89PNG".as_ptr(), 4);
             save(s);
             assert_eq!((lost(s, true).as_deref(), lost(s, false)), (Some(COMMENTS), None));

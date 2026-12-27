@@ -69,6 +69,7 @@ impl WordFile {
             keeps: keeps.collect(),
             unseen: unseen.collect(),
             fonts: walker.package.looks_of_fonts(),
+            pictures: walker.pictures.made_of.clone(),
             settings: settings(&walker.package.settings),
             properties: properties(walker.package),
         }

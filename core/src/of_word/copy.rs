@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::document::{Document, Paragraph, Story, special};
-use crate::docx::to_docx;
+use crate::docx::to_docx_whole;
 use crate::docx_read::{self, Losses};
 use crate::format::{CharFormat, Exact, LineSpacing, ParaFormat};
 use crate::layout::Metrics;
@@ -44,7 +44,7 @@ pub fn add(copy: &mut Vec<u8>, doc: &Document, told: &Told) {
         return;
     }
     let (file, beside) = if is_of_word {
-        (to_docx(doc, &Unmeasured), beside(doc, doc.word.as_deref()))
+        (to_docx_whole(doc, &Unmeasured), beside(doc, doc.word.as_deref()))
     } else {
         (Vec::new(), String::new())
     };
@@ -181,6 +181,14 @@ fn give(doc: &mut Document, mut from: Document) {
         let names = word.names.into_iter();
         word.names =
             names.filter_map(|(n, name, of)| of_style(n, &name).map(|(n, name)| (n, name, of))).collect();
+        // The bytes of a picture are here in another place.
+        let mut here: Vec<_> = doc.pictures().into_iter().map(|graphic| graphic.shared_pict()).collect();
+        here.sort_by_key(|pict| pict.as_ptr());
+        here.dedup_by(|one, other| Arc::ptr_eq(one, other));
+        let file =
+            |pict: &Arc<[u8]>| word.pictures.iter().find(|(made, _)| made == pict).map(|(_, file)| file);
+        word.pictures =
+            here.iter().filter_map(|pict| Some((Arc::clone(pict), Arc::clone(file(pict)?)))).collect();
         for (n, _) in &mut word.style_ids {
             *n = same.iter().find(|(_, other)| other == n).map_or(0, |(own, _)| *own);
         }

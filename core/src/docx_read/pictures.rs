@@ -6,11 +6,13 @@
 //! were nothing but an image. Words say what was there.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use super::Package;
-use crate::docx::POINT;
 use crate::docx::xml::{Element, Node, Ns};
+use crate::docx::{POINT, ending};
 use crate::graphic::Graphic;
+use crate::of_word::MadeOf;
 use crate::rtf_read::Image;
 
 /// The largest side of a picture, in points.
@@ -79,6 +81,8 @@ pub(super) struct Pictures<'p> {
     count: usize,
     /// How many bytes all of them have.
     bytes: usize,
+    /// The files that a shell decoded: [`crate::of_word::WordFile::pictures`].
+    pub(super) made_of: Vec<MadeOf>,
 }
 
 impl<'p> Pictures<'p> {
@@ -109,7 +113,12 @@ impl<'p> Pictures<'p> {
     pub(super) fn placed(&mut self, package: &Package, place: &Place) -> Option<Graphic> {
         let original = place.original.as_ref().filter(|_| package.ours);
         let (picture, turn) = match original.and_then(|name| self.get(package, name, Turn::default())) {
-            Some(picture) => (picture, Turn::default()),
+            Some(picture) => {
+                if place.is_made {
+                    self.is_made_of(&picture, package.part(&place.name).unwrap_or_default());
+                }
+                (picture, Turn::default())
+            }
             None => (self.get(package, &place.name, place.turn)?, place.turn),
         };
         let [top, left, bottom, right] = picture.frame();
@@ -157,19 +166,25 @@ impl<'p> Pictures<'p> {
                 return Graphic::from_jpeg(&bytes, (points(size.0), points(size.1)));
             }
         }
-        let is_image = [&b"\x89PNG"[..], b"\xff\xd8", b"GIF8", b"BM", b"II*\0", b"MM\0*"]
-            .iter()
-            .any(|begins| bytes.starts_with(begins))
-            || bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP");
-        if !is_image {
-            return None;
-        }
+        ending(&bytes)?;
         self.count += 1;
         if let Some(wanted) = &mut self.wanted {
             wanted.push(Wanted { bytes: unturned(bytes), turn });
             return None;
         }
-        self.decoded.get(self.count - 1)?.clone()
+        let picture = self.decoded.get(self.count - 1)?.clone()?;
+        // One that was turned here is none that the file has.
+        if turn == Turn::default() {
+            self.is_made_of(&picture, bytes);
+        }
+        Some(picture)
+    }
+
+    fn is_made_of(&mut self, picture: &Graphic, file: Vec<u8>) {
+        let pict = picture.shared_pict();
+        if self.made_of.iter().all(|(made, _)| !Arc::ptr_eq(made, &pict)) {
+            self.made_of.push((pict, file.into()));
+        }
     }
 }
 
@@ -232,6 +247,8 @@ pub(super) struct Place {
     name: String,
     /// The picture that it is a form of, in WriteThen's own files.
     original: Option<String>,
+    /// And it was made of this one.
+    is_made: bool,
     turn: Turn,
     size: Option<[f64; 2]>,
     /// The parts of it that are cut off at the top, left, bottom and right.
@@ -331,10 +348,12 @@ impl Drawing {
     /// The same of an `a:blip` by itself, with which a shape is filled.
     pub(super) fn blip(&self, node: &Node, part: impl Fn(&str) -> Option<String>) -> Option<Place> {
         let own = node.child("extLst").into_iter().flat_map(|n| &n.children).flat_map(|n| &n.children);
-        let own = own.filter(|n| n.is(Ns::Own, "original")).find_map(|n| part(n.get_in(Ns::R, "embed")?));
+        let mut own = own.filter(|n| n.is(Ns::Own, "original"));
+        let own = own.find_map(|n| Some((part(n.get_in(Ns::R, "embed")?)?, n.get("made").is_some())));
+        let (original, is_made) = own.map_or((None, false), |(name, made)| (Some(name), made));
         // One that is a file elsewhere has no part.
         let name = node.get_in(Ns::R, "embed").and_then(part).unwrap_or_default();
-        Some(Place { name, original: own, size: self.size, ..Place::default() })
+        Some(Place { name, original, is_made, size: self.size, ..Place::default() })
     }
 
     /// The same of a `v:imagedata`.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::graphic::Graphic;
 use crate::rtf_read::Image;
 
 const NAMES: &str = "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\"
@@ -141,6 +142,47 @@ fn photographs() {
     // On its side the shell has to.
     let turned = with(&pic("r0", (40, 20), "", "rot=\"5400000\""), &[&jpeg]);
     assert_eq!(images(&turned).unwrap().len(), 1);
+}
+
+/// Nor does a PNG file change, which can have more pixels than WriteThen shows and let through what is behind it: it goes
+/// back as it was. So it does after a crash. One that was turned here is another picture.
+#[test]
+fn a_decoded_file_goes_back() {
+    let png = [&[0x89], &PNG.as_bytes()[2..]].concat();
+    let gif = b"GIF89a and so on";
+    let runs = pic("r0", (30, 20), "", "") + &pic("r1", (3, 2), "", "") + &pic("r0", (6, 4), "", "");
+    let drawn = |_: &Graphic| Some(Arc::from(&b"\x89PNG drawn"[..]));
+    let media = |doc: &Document| -> Vec<(String, Vec<u8>)> {
+        let written = crate::docx::to_docx_with(doc, &Even, &drawn).bytes;
+        let zip = crate::docx::zip::Zip::open(&written).unwrap();
+        let names = ["1.png", "2.gif", "1.gif", "2.png", "2.pict", "3.png", "3.pict"];
+        let part = |name| Some((String::from(name), zip.part(&format!("word/media/image{name}"))?.bytes));
+        names.into_iter().filter_map(part).collect()
+    };
+    let as_it_was = [("1.png".to_owned(), png.clone()), ("2.gif".to_owned(), gif.to_vec())];
+    let (red, blue) = (two(), Image { rgba: [0, 0, 255, 255].repeat(2), ..two() });
+    let decoded = |file: &[u8]| -> Vec<_> {
+        images(file).unwrap().iter().zip([&red, &blue]).map(|(w, image)| w.graphic(image)).collect()
+    };
+    let file = with(&runs, &[&png, gif]);
+    let doc = read(&file, &decoded(&file), &Even).unwrap().document;
+    assert_eq!(media(&doc), as_it_was);
+    let file = to_docx(&doc, &Even);
+    let back = read(&file, &decoded(&file), &Even).unwrap().document;
+    assert_eq!(back.pictures(), doc.pictures());
+    assert_eq!(media(&back), as_it_was);
+
+    let session = crate::session::Session::open(doc.clone(), Even);
+    let copy = session.to_write(&crate::place::WindowPlace::start(&doc.paper)).copy(&Default::default());
+    let mut back = crate::wn::read(&copy).unwrap();
+    assert!(crate::of_word::copy::take(&copy, &mut back).is_some());
+    let media_of_copy = media(&back);
+    assert_eq!(media_of_copy[..2], as_it_was);
+    assert_eq!(media_of_copy[2..], [("3.png".to_owned(), png.clone())]);
+
+    let doc = shown(&pic("r0", (30, 20), "", "flipH=\"1\""), &[&png]).document;
+    let [(name, file), (beside, _)] = &media(&doc)[..] else { panic!() };
+    assert_eq!((name.as_str(), &file[..], beside.as_str()), ("1.png", &b"\x89PNG drawn"[..], "2.pict"));
 }
 
 #[test]

@@ -243,9 +243,15 @@ pub struct WordFile {
     pub(crate) unseen: Vec<(u8, String, Arc<Unseen>)>,
     /// What the file says of a font that helps a program to find another one where it is missing.
     pub(crate) fonts: Vec<(String, String)>,
+    /// The files that pictures were made of, by what QuickDraw picture each became: of a PNG file that has fewer
+    /// colours, more pixels or lets through what is behind it.
+    pub(crate) pictures: Vec<MadeOf>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
 }
+
+/// A QuickDraw picture, and the file that it was made of.
+pub(crate) type MadeOf = (Arc<[u8]>, Arc<[u8]>);
 
 /// Line spacing in a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

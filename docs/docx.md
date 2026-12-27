@@ -29,6 +29,7 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - The titles and descriptions of pictures and tables, for a screen reader.
 - Tabs that go to the middle or the end of the line by themselves, as in the headers that Word offers, for as long as the paragraph has the tab stops that it had.
 - Line spacing in lines, such as Word's 1.08 or 1.5, and in twentieths of a point, for as long as it is as high here.
+- The file of a picture, byte for byte, unless it was turned or mirrored in the document. So a PNG picture has all of its pixels, of which a document here has at most 2000 in a row, and lets through what it let through.
 - Lines that end within a paragraph, as with Shift-Return in Word. A document here has none, so each is a paragraph of its own, without room between them, and in the file they are one paragraph again. One of them that somebody gives another style, ruler or spacing is a paragraph there too.
 - What is kept with the next paragraph, is all on one page or begins one, of paragraphs and of styles. *Keep on Same Page* keeps all of the text below a heading with it, where Word does so with its first lines; Word goes on doing that, unless somebody chooses *Keep on Same Page* or *Allow to Cross Page* there.
 - What else a paragraph or a style says that shows nowhere here: at which level of the outline it stands, whether its first and last lines may stand alone on a page, whether its words are hyphenated and its lines numbered.
@@ -94,7 +95,7 @@ The file is in the form that Word itself writes. Whoever opens it can go on with
 - Styles are Word's styles. *Normal*, *Header*, *Footer* and *Footnote Text* are Word's own, a style by the name of *Heading 1* to *Heading 9* is Word's heading, which its outline and table of contents go by, and the others have their names. A paragraph says only what differs from its style.
 - Footnotes are footnotes, and page number, date and time are fields that Word keeps up to date.
 - Tables are tables, with their joined cells, lines and shades.
-- A picture is a PNG file, or the JPEG that it was. Beside it is the QuickDraw picture of the document, which Word does not see and with which WriteThen opens it again as it was.
+- A picture is the file that it was in the Word document or the JPEG that it is, and otherwise a PNG file. Beside that is the QuickDraw picture of the document, which Word does not see and with which WriteThen opens it again as it was.
 - The language of the text is there for Word's spelling: Dutch or English, whichever its small words (*het*, *van*, *the*, *that*) show most of it to be, and beside it each paragraph that is clearly in the other. Where they do not tell, the file says nothing. English is American on American paper.
 - The number of a footnote is raised by Word's own superscript, for Word in a browser knows no other (it passes over `w:position`). Read back, or saved by Word, it has WriteNow's size and height again. A number that somebody gave another size or height, and other text that is raised by more or less than *Superscript* does it, says by how much; that shows in Word on a computer and in LibreOffice, and stands on the line in Word in a browser.
 - The page has the margins that most of the text has, so that it needs no indents.

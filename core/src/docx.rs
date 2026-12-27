@@ -40,7 +40,7 @@ use crate::units::Twips;
 use language::Languages;
 use lists::Numbers;
 use pictures::Media;
-pub(crate) use pictures::{ORIGINAL, POINT};
+pub(crate) use pictures::{ORIGINAL, POINT, ending};
 use styles::{Height, Styles};
 pub(crate) use styles::{OWN_STYLES, number};
 pub(crate) use tables::{BESIDE_TEXT, OWN_ROOM};
@@ -72,8 +72,17 @@ pub fn to_docx(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
     to_docx_with(doc, metrics, &|_| None).bytes
 }
 
+/// The same for [`crate::of_word::copy`], which reads it without a shell that decodes images.
+pub(crate) fn to_docx_whole(doc: &Document, metrics: &dyn Metrics) -> Vec<u8> {
+    written(doc, metrics, &|_| None, true).bytes
+}
+
 /// The same with the PNG files that `png` has of the pictures. No program of today shows one without.
 pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written {
+    written(doc, metrics, png, false)
+}
+
+fn written(doc: &Document, metrics: &dyn Metrics, png: Pngs, whole: bool) -> Written {
     let of_page = of_page(doc);
     let origin = Edges::of(doc, of_page);
     let margins = margins_of_word(doc, metrics);
@@ -92,7 +101,7 @@ pub fn to_docx_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> Written
         section: String::new(),
         below_footer: 0,
         margins,
-        media: Media::new(png),
+        media: Media::new(doc, png, whole),
         languages: Languages::new(doc),
         numbers: Numbers::new(doc),
         own: has_own(doc),
