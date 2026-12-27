@@ -68,7 +68,7 @@ Nobody sees these in the text, or Word makes them itself: the colours and fonts 
 | Tables in tables and in text boxes | The paragraphs of their cells, one after the other |
 | PNG, JPEG, GIF, BMP and TIFF pictures, those that the system or the browser can read, and QuickDraw's | The same, in the size and with the parts cut off that the file says. One with text around it stands in the line. |
 | Windows' own drawings (EMF, WMF), charts, spreadsheets in the text | Words in their place, such as `[Picture: Our house]`, `[Chart: Sales]` and `[Object: Excel]`, *and their number is said* |
-| Headers and footers, also those of left and right pages, of the first page and of sections | The same, on the pages where Word has them. A section that begins in the middle of a page has its own from the next page on, as in Word. Those of the first page of a later section have no place, *and their number is said*. |
+| Headers and footers, also those of left and right pages, of the first page and of sections | The same, on the pages where Word has them. A letterhead that only the first page has stays there. A section that begins in the middle of a page has its own from the next page on, as in Word. Those of the first page of a later section have no place, *and their number is said*. |
 | Sections | The first one's paper, margins and columns are the document's. A section that starts on a new page or in a new column does so. |
 | Whole documents within the document (`altChunk`, `subDoc`) | Left out, *and their number is said* |
 | Background colours, frames around paragraphs, watermarks | Left out. Text that could not be read without them is black. |

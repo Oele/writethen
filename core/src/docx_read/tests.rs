@@ -490,16 +490,23 @@ fn bands_of_sections() {
     let ends =
         |text: &str, inside: &str| p(text).replace("<w:p>", &format!("<w:p><w:pPr>{}</w:pPr>", sect(inside)));
     let relation = |id: &str| format!("<Relationship Id=\"{id}\" Type=\"x/header\" Target=\"{id}.xml\"/>");
-    let relations =
-        format!("<Relationships>{}{}{}</Relationships>", relation("a"), relation("b"), relation("c"));
+    let relations = format!(
+        "<Relationships>{}{}{}</Relationships>",
+        relation("a"),
+        relation("b"),
+        relation("c") + &relation("none")
+    );
     let head = |text: &str| format!("<w:hdr {SPACES}>{}</w:hdr>", p(text));
     let (a, b, c) = (head("one"), head("two"), head("three"));
+    let none =
+        "<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p/></w:hdr>";
     let of = |body: &str, settings: &str| {
         let parts = [
             ("word/_rels/document.xml.rels", relations.as_str()),
             ("word/a.xml", &a),
             ("word/b.xml", &b),
             ("word/c.xml", &c),
+            ("word/none.xml", none),
             ("settings", settings),
         ];
         let read = opened(body, &parts);
@@ -526,6 +533,24 @@ fn bands_of_sections() {
     // With one page only there is none for the header of the others.
     let body = p("x") + &sect(&(refers("default", "a") + "<w:titlePg/>"));
     assert_eq!(of(&body, "").1, 1);
+    // One of the first page only ends with it, whether the others have an empty one or none.
+    let long = p("x") + "<w:p><w:r><w:br w:type=\"page\"/><w:t>y</w:t></w:r></w:p>";
+    let body = |more: &str| long.clone() + &sect(&(more.to_owned() + &titled));
+    let first = is("three", Pages::Both);
+    let ends = |pages: Pages| (vec![first.clone(), is("", pages)], 0);
+    assert_eq!(of(&body(""), ""), ends(Pages::Both));
+    assert_eq!(of(&body(&refers("default", "none")), ""), ends(Pages::Both));
+    assert_eq!(of(&body(""), facing), ends(Pages::Both));
+    let with_even = (vec![first.clone(), is("two", Pages::Even), is("", Pages::Odd)], 0);
+    assert_eq!(of(&body(&refers("even", "b")), facing), with_even);
+    let with_odd = (vec![first.clone(), is("one", Pages::Odd), is("", Pages::Even)], 0);
+    assert_eq!(of(&body(&refers("default", "a")), facing), with_odd);
+    // The same when it is saved and opened again.
+    let read = |data: &[u8]| read(data, &[], &Even).unwrap().document;
+    let parts = [("word/_rels/document.xml.rels", relations.as_str()), ("word/c.xml", &c)];
+    let doc = read(&file(&body(""), &parts));
+    let back = read(&to_docx(&doc, &Even));
+    assert_eq!(bands_differ([&doc, &back], Document::clone, &Even), (None, false));
 }
 
 /// A page has the headers of the section at its top. Those of one that starts further down are for the pages after it.

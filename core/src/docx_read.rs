@@ -674,6 +674,7 @@ impl<'p> Walker<'p> {
         }
         self.names.r.section = page;
         let (titled, facing) = (sect.page.title_page, self.names.r.facing);
+        let bands = sect.bands.clone();
         let before = at.checked_sub(1).map_or(&[][..], |i| &self.sections[i].bands);
         // Those of the section before go on.
         let new: Vec<_> = sect.bands.iter().filter(|band| !before.contains(band)).cloned().collect();
@@ -685,7 +686,9 @@ impl<'p> Walker<'p> {
         let is_new = |footer: bool, kind: &str, part: &str| {
             new.iter().any(|(f, k, p)| (*f, k.as_str(), p.as_str()) == (footer, kind, part))
         };
-        for (footer, kind, part) in &new {
+        // The first page's comes first: after it one without text counts too, as it ends that one.
+        let (firsts, others): (Vec<_>, Vec<_>) = new.iter().partition(|(_, kind, _)| kind == "first");
+        for (footer, kind, part) in firsts.into_iter().chain(others) {
             let footer = *footer;
             let pages = match kind.as_str() {
                 // One that the first page has too is there from the start.
@@ -710,6 +713,26 @@ impl<'p> Walker<'p> {
             self.left_out.damaged |= xml.broken;
             self.part = around;
             self.names.r.end_band(footer, pages, first);
+            self.end_story();
+        }
+        if titled && at == 0 {
+            self.only_first(&bands);
+        }
+    }
+
+    /// Where only the first page has a header or a footer, the pages after it have an empty one.
+    fn only_first(&mut self, bands: &[(bool, String, String)]) {
+        for footer in [false, true] {
+            let has = |kind: &str| bands.iter().any(|(f, k, _)| (*f, k.as_str()) == (footer, kind));
+            let without = match (has("default"), has("even") || !self.names.r.facing) {
+                _ if !has("first") => continue,
+                (true, true) => continue,
+                (true, false) => Pages::Even,
+                (false, _) if !self.names.r.facing || !has("even") => Pages::Both,
+                (false, _) => Pages::Odd,
+            };
+            self.begin_story(Ends::Band { footer, pages: without, first: false });
+            self.names.r.end_band(footer, without, false);
             self.end_story();
         }
     }
