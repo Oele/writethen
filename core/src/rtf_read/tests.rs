@@ -77,7 +77,8 @@ fn characters() {
     assert_eq!(text("{\\rtf1\\ansicpg65001 \\'c3\\'a9\\'f0\\'9f\\'91\\'8d}"), "é👍");
     // A character without its end.
     assert_eq!(text("{\\rtf1\\ansicpg936 \\'d6 a\\'d6}"), "\u{fffd} a");
-    assert_eq!(text("{\\rtf1 a\\~b\\-c\\_d\\{\\}\\\\\\tab e\\emdash\\bullet}"), "a\u{a0}b\u{ad}c–d{}\\\te—•");
+    assert_eq!(text("{\\rtf1 a\\~b\\-c\\_d\\{\\}\\\\\\tab e\\emdash\\bullet}"), "a\u{a0}b\u{ad}c-d{}\\\te—•");
+    assert_eq!(text("{\\rtf0\\mac c\\_d}"), "c–d");
     assert_eq!(text("{\\rtf1 a\\par b\\\rc\\line d\\par}"), "a\nb\nc\nd");
     assert_eq!(text("{\\rtf1 a\\uc0\\u8232 b\\par}"), "a\nb");
 }

@@ -1944,8 +1944,8 @@ impl<'a> Reader<'a> {
             b'*' => self.starred = true,
             b'~' => self.put('\u{a0}'),
             b'-' => self.put(special::SOFT_HYPHEN),
-            // As WriteNow has it (RT2 text): Mac OS Roman has no hyphen that does not break.
-            b'_' => self.put('–'),
+            // A hyphen that does not break, which WriteNow makes an en dash (RT2 text).
+            b'_' => self.put(if self.of_writenow { '–' } else { '\u{2011}' }),
             b'\r' | b'\n' => self.word("par", None, false),
             b'\t' => self.put('\t'),
             b'\\' | b'{' | b'}' => self.byte(b),

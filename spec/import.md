@@ -41,7 +41,7 @@ Where the last column is empty, WriteThen does the same. Elsewhere WriteNow lose
 | `\embo \impr \lang` (look) | left out | |
 | `\mac` and `\ansi` (text, ansi) | both read as Mac OS Roman, so that é of `\ansi` is another letter | as `\ansicpg` and the font's `\fcharset` say, also those for Chinese, Japanese and Korean, and UTF-8 |
 | `\u8364?` (text) | the question mark | the character |
-| Dashes, quotation marks, bullet, `\~ \- \_` (text) | kept; `\_` is an en dash | |
+| Dashes, quotation marks, bullet, `\~ \- \_` (text) | kept; `\_` is an en dash | `\_` is a hyphen, but in WriteNow's own files |
 
 ### Paragraphs
 
