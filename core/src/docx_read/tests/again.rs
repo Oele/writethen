@@ -2,7 +2,7 @@
 //! said of that.
 
 use super::*;
-use crate::document::{Break, Document, Paper, Position, Run, Table};
+use crate::document::{Break, Cell, Document, Paper, Position, Run, Table};
 use crate::docx_read::{Loss, Losses};
 use crate::format::Tab;
 use crate::session::Session;
@@ -1295,6 +1295,17 @@ fn a_number_of_two_looks() {
     assert_eq!(differs(&doc, &back, &Even), None);
 }
 
+/// A tab after a number that goes to the indent has no tab stop, so what fills it has no place in Word.
+#[test]
+fn a_leader_to_the_indent() {
+    let mut doc = list();
+    let own = |doc: &Document| crate::docx::to_docx_with(doc, &Even, &|_| None).lost().has(Loss::Own);
+    assert!(!own(&doc));
+    let at = doc.body.paragraphs[1].text().find('\t').unwrap();
+    doc.body.paragraphs[1].set_leaders(&[(at, '.')]);
+    assert!(own(&doc));
+}
+
 /// The page has the margins that most of the text has. A table stays where it is when these change, there and here.
 #[test]
 fn a_table_while_the_margins_change() {
@@ -1348,6 +1359,22 @@ fn a_table_on_another_page() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
         assert_eq!(left(&doc), here);
     }
+}
+
+/// An empty line is as high as its end, whatever somebody chose there to type in.
+#[test]
+fn the_height_of_an_empty_line() {
+    let spaced = "<w:p><w:pPr><w:spacing w:line=\"360\" w:lineRule=\"auto\"/><w:rPr><w:sz w:val=\"48\"/></w:rPr></w:pPr>\
+                  <w:r><w:t>text</w:t></w:r></w:p>";
+    let doc = opened(&(p("above") + spaced + &p("end")), &[]).document;
+    // Its mark is higher than what stood there, and is all that Word goes by now.
+    let doc = edited(doc, |s| {
+        choose(s, (1, 0), (1, 4));
+        s.cut();
+    });
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(back.body.paragraphs[1].text(), "");
+    assert_eq!(back.body.paragraphs[1].format.line_spacing, doc.body.paragraphs[1].format.line_spacing);
 }
 
 /// A row that somebody has made higher stays so, also beside a cell with more text that goes on in the next one.
@@ -1407,6 +1434,32 @@ fn a_row_longer_than_a_page() {
     // In a file of another program it is text, and that is said.
     let long = table("", 0..3).replace("a1", &"line</w:t><w:br/><w:t>".repeat(80));
     assert_eq!(opened(&(long + &p("end")), &[]).left_out.tall_rows, 1);
+}
+
+/// A tab behind the last tab stop goes to none, also in a cell: then a document has none of Word's own in Word either.
+#[test]
+fn no_tab_stops_of_words_own_in_a_cell() {
+    let settings = [("settings", "<w:defaultTabStop w:val=\"709\"/>")];
+    let every =
+        |doc: &Document| saved(doc).part("word/settings.xml").contains("<w:defaultTabStop w:val=\"709\"/>");
+    let of_word =
+        opened(&(table("", 0..1).replace("a0", "a</w:t><w:tab/><w:t>") + &p("end")), &settings).document;
+    assert!(every(&of_word));
+    let mut own = of_word.clone();
+    let cells = |doc: &mut Document, change: &dyn Fn(&mut Cell)| {
+        let table = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+        table.cells.iter_mut().for_each(change);
+    };
+    cells(&mut own, &|cell| {
+        cell.of_word = None;
+        let last = Tab { position: Twips::points(144), kind: crate::format::TabKind::Left };
+        cell.story.paragraphs[0].format.tabs.push(last);
+    });
+    for mut doc in [of_word, own] {
+        assert!(every(&doc));
+        cells(&mut doc, &|cell| cell.story.paragraphs[0].format.tabs.clear());
+        assert!(!every(&doc));
+    }
 }
 
 /// The room that binds the pages is not added to the margins once more each time that the document is saved.

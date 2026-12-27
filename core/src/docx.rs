@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
-use crate::document::{Break, Cell, Document, Paper, Paragraph, Story, Table, special};
+use crate::document::{Break, Cell, Document, Paper, Paragraph, Run, Story, Table, special};
 use crate::format::{
     Alignment, CharFormat, LineSpacing, ParaFormat, Room, TabKind, Underline, VerticalPosition,
 };
@@ -191,7 +191,20 @@ impl<'a> Edges<'a> {
         let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (of_page[0], every));
         let edges = Edges { left, right, exact: of_page, places: places(doc), every };
         let width = doc.paper.column_width();
-        let ends = |p: &Paragraph| edges.ends(p, width);
+        let ends = |p: &Paragraph| {
+            let ends = |cell: &Cell| {
+                // One of WriteThen's own has all its tab stops said, but Word has more behind them.
+                let every = every.map(|(_, every)| (0, every));
+                let edges = if cell.of_word.is_some() {
+                    edges.in_cell(doc, cell)
+                } else {
+                    Edges { every, ..IN_CELL }
+                };
+                let width = crate::table::text_width(cell);
+                cell.story.paragraphs.iter().all(|p| edges.ends(p, width))
+            };
+            edges.ends(p, width) && p.table_before.iter().flat_map(|table| &table.cells).all(ends)
+        };
         let notes = doc.footnotes.iter().chain(&doc.headers).chain(&doc.footers);
         let all = [&doc.body].into_iter().chain(notes).flat_map(|story| &story.paragraphs).all(ends);
         Edges { every: every.filter(|_| all), ..edges }
@@ -742,7 +755,10 @@ impl Writer<'_> {
         if p.runs().iter().any(|r| r.leader.is_some()) {
             let width = cell.map_or(self.doc.paper.column_width(), |(width, _)| width);
             let stops = layout::stops(p, self.metrics, width);
-            let tabs: Vec<_> = stops.into_iter().map(|(at, stop)| (stop, p.leader_at(at))).collect();
+            // The indent of the lines below the first one is not one of its own, and has no leader in Word.
+            let own = |stop: &Twips| p.format.tabs.iter().any(|tab| tab.position == *stop);
+            let tabs: Vec<_> =
+                stops.into_iter().map(|(at, stop)| (stop.filter(own), p.leader_at(at))).collect();
             self.own |= has_own_leaders(&tabs);
             leaders.extend(tabs.into_iter().filter_map(|(stop, leader)| stop.zip(leader)));
         }
@@ -764,8 +780,17 @@ impl Writer<'_> {
         let format = ParaFormat { room, ..p.format.clone() };
         let leaders: Vec<_> =
             leaders.into_iter().map(|(at, c)| (origin.place(origin.exact[0], at - origin.left), c)).collect();
-        let tallest = p.runs().iter().map(|r| &r.format).max_by_key(|f| f.half_points()).or(p.mark.as_ref());
-        let spacing = self.styles.spacing(&format, tallest.unwrap_or(&CharFormat::default()), n);
+        // What brings in a header is no text there, and a line without any is as high as its mark.
+        let mut from = 0;
+        let has_text = |run: &&Run| {
+            from += run.len;
+            let is_band = |c: char| matches!(c, special::HEADER | special::FOOTER);
+            !p.text()[from - run.len..from].chars().all(is_band)
+        };
+        let formats = p.runs().iter().filter(has_text).map(|run| &run.format);
+        let tallest = formats.max_by_key(|f| f.half_points()).or(p.mark.as_ref());
+        let tallest = tallest.unwrap_or_else(|| p.format_at(0));
+        let spacing = self.styles.spacing(&format, tallest, n);
         let ruler = Ruler { spacing, ..Ruler::new(&format, origin) };
         paragraph_format(&mut says, &ruler, &leaders, self.styles.ruler(n), in_full);
         // The mark's own format, which an empty line is as high as and the next text may go on with.

@@ -103,6 +103,7 @@ Word's fonts and its way of breaking lines are its own, so a line or a page may 
 | Rows and places of tab stops beyond 22 inches | Rows are 22 inches, and the tab stops go |
 | A tab with another leader than `.`, `-`, `_` and `·`, for instance `=` | One with dots, or with the sign of those that is like it, *and that is asked about* |
 | Tabs of one paragraph that go to the same stop, one with a leader and one without, or with another | They have the same one, *and that is asked about* |
+| A tab with a leader that goes to the indent of the lines below the first | One without, *and that is asked about* |
 | A table that is to stay on the page of the text before it | It may begin on the next one |
 | A header with a fixed height and more text than fits | The header grows |
 | A header or footer that begins within a paragraph that is longer than a page | It begins a page later |
