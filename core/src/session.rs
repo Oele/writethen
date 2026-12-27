@@ -481,15 +481,16 @@ mod find_window {
     pub const BOXES: std::ops::RangeInclusive<i32> = 585..=600;
 }
 
-/// Takes a style's number from a story's text, whose format stays.
-fn forget_style(story: &mut Story, number: u8) {
-    story.rulers_mut().filter(|r| r.style == number).for_each(|r| r.style = 0);
+/// Takes a style's number from a story's text, whose format stays. Its paragraphs get the number `to`: 0, for
+/// the story's own style, or Body Style in a table's cell, where each names one (as ST9 delstyle).
+fn forget_style(story: &mut Story, number: u8, to: u8) {
+    story.rulers_mut().filter(|r| r.style == number).for_each(|r| r.style = to);
     for p in &mut story.paragraphs {
         p.change_format_on(0, |f| {
             if f.style == number { CharFormat { style: 0, ..f.clone() } } else { f.clone() }
         });
         let cells = p.table_before.as_deref_mut().into_iter().flat_map(|t| &mut t.cells);
-        cells.for_each(|c| forget_style(&mut c.story, number));
+        cells.for_each(|c| forget_style(&mut c.story, number, style::BODY));
     }
 }
 
@@ -2992,7 +2993,7 @@ impl<M: Metrics> Session<M> {
         if let Some(clip) = &mut self.clipboard {
             let Attached { headers, footers, notes, .. } = &mut clip.attached;
             let stories = headers.iter_mut().chain(footers).map(|(s, _)| s).chain(notes);
-            stories.chain([&mut clip.story]).for_each(|s| forget_style(s, number));
+            stories.chain([&mut clip.story]).for_each(|s| forget_style(s, number, 0));
         }
         if let Some(f) = self.copied_chars.as_mut().filter(|f| f.style == number) {
             f.style = 0;
@@ -7501,6 +7502,34 @@ mod tests {
         for p in &s.document().body.paragraphs {
             assert!(p.runs().iter().all(|r| r.format.style != made), "{p:?}");
         }
+    }
+
+    /// A copied table's cells name Body Style once the style of their text is deleted, as those in the
+    /// document do (ST9 delstyle).
+    #[test]
+    fn copied_cells_name_a_style_after_theirs_is_deleted() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.insert_table_with(1, 2, 1);
+        s.select(Selection::caret(Position::new(0, 0)));
+        s.new_paragraph_style();
+        s.key("Return").unwrap();
+        let made = s.shown_ruler().style;
+        assert!(made > style::TABLE, "{made}");
+        let Part::Cell(..) = s.target else { panic!("{:?}", s.target) };
+        s.retarget(Part::Body);
+        s.key("alt+a").unwrap();
+        s.key("alt+c").unwrap();
+        s.edit_delete_style();
+        s.select_listed_style(made);
+        s.delete_listed_style();
+        s.key("alt+v").unwrap();
+        let doc = s.document();
+        let tables: Vec<_> = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref()).collect();
+        assert!(!tables.is_empty());
+        for c in tables.iter().flat_map(|t| &t.cells) {
+            assert!(c.story.paragraphs.iter().all(|p| [style::BODY, style::TABLE].contains(&p.format.style)));
+        }
+        assert_eq!(tables[0].cells[0].story.paragraphs[0].format.style, style::BODY);
     }
 
     /// Body Style's inch in a cell 94 points wide (T21): chosen there, pasted with a ruler, and left by a
