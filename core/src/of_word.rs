@@ -233,9 +233,9 @@ pub struct WordFile {
     /// Where tab stops are and how wide indents are, in twips, where a document has quarters of a point. The most
     /// frequent are first.
     pub(crate) places: Vec<i32>,
-    /// Line spacing that the file has in lines, 240 to one, where a document has points: by the numbers of the styles
-    /// that say it, and by 0 those of the text, the most frequent first.
-    pub(crate) lines: Vec<(u8, i32)>,
+    /// The line spacing that the file has, where a document has points and quarters of them: by the numbers of the styles
+    /// that have it, and that of text, which is the most often used first, by 0.
+    pub(crate) lines: Vec<(u8, Lines)>,
     /// The styles, by number and name, that keep a paragraph with the next one, keep all of it on one page or begin a
     /// page, which WriteNow's styles cannot.
     pub(crate) keeps: Vec<(u8, String, [bool; 3])>,
@@ -245,6 +245,15 @@ pub struct WordFile {
     pub(crate) fonts: Vec<(String, String)>,
     pub(crate) settings: Settings,
     pub(crate) properties: Properties,
+}
+
+/// Line spacing in a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Lines {
+    /// As many times what a line needs, 240 to one.
+    Times(i32),
+    /// In twips, at least, or exactly if it is less than 0.
+    Twips(i32),
 }
 
 /// How a file of Word names a style. Names here have 31 characters, and no two of them are the same but for their

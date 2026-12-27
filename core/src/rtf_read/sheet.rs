@@ -3,6 +3,7 @@
 use super::{Chars, Ends, Para, Reader, apply, plain};
 use crate::document::Story;
 use crate::format::{CharFormat, Kerning, ParaFormat};
+use crate::of_word::Lines;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
 /// The words kept of one style, and how far what it is based on is followed.
@@ -193,9 +194,11 @@ impl<'a> Reader<'a> {
         self.count_places(&para);
         let number = self.entries[i].number.filter(|_| !character);
         self.keeps_of_styles.extend(number.map(|n| (n, [para.keep_next, para.keep, para.new_page])));
-        if para.multiple && para.spacing > 0 {
-            self.lines_of_styles.extend(number.map(|n| (n, para.spacing)));
-            ruler.line_spacing = super::spaced(para.spacing, &self.format(chars), self.metrics);
+        if let Some(lines) = para.lines() {
+            self.lines_of_styles.extend(number.map(|n| (n, lines)));
+            if let Lines::Times(_) = lines {
+                ruler.line_spacing = super::spaced(lines, &self.format(chars), self.metrics);
+            }
         }
         (self.format(chars), ruler)
     }

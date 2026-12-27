@@ -28,7 +28,7 @@ What a document of Word has and WriteThen does not show, but which can be told a
 - The form of page numbers, dates and times.
 - The titles and descriptions of pictures and tables, for a screen reader.
 - Tabs that go to the middle or the end of the line by themselves, as in the headers that Word offers, for as long as the paragraph has the tab stops that it had.
-- Line spacing in lines, such as Word's 1.08 or 1.5, for as long as it is as high here.
+- Line spacing in lines, such as Word's 1.08 or 1.5, and in twentieths of a point, for as long as it is as high here.
 - Lines that end within a paragraph, as with Shift-Return in Word. A document here has none, so each is a paragraph of its own, without room between them, and in the file they are one paragraph again. One of them that somebody gives another style, ruler or spacing is a paragraph there too.
 - What is kept with the next paragraph, is all on one page or begins one, of paragraphs and of styles. *Keep on Same Page* keeps all of the text below a heading with it, where Word does so with its first lines; Word goes on doing that, unless somebody chooses *Keep on Same Page* or *Allow to Cross Page* there.
 - What else a paragraph or a style says that shows nowhere here: at which level of the outline it stands, whether its first and last lines may stand alone on a page, whether its words are hyphenated and its lines numbered.

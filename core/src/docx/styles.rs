@@ -14,7 +14,7 @@ use crate::format::{
     CharFormat, Exact, FontName, Kerning, LineSpacing, ParaFormat, Rgb, TabKind, Underline, VerticalPosition,
 };
 use crate::layout::Metrics;
-use crate::of_word::Unseen;
+use crate::of_word::{Lines, Unseen};
 use crate::rtf_read::spaced;
 use crate::style::{self, Style, StyleKind, StyleSheet, affects};
 
@@ -353,7 +353,7 @@ pub(super) struct Styles<'a> {
     says: Vec<Option<Says>>,
     sheet: StyleSheet,
     /// Line spacing in lines, of a document that came from Word.
-    lines: Vec<(u8, i32)>,
+    lines: Vec<(u8, Lines)>,
     /// What the styles of its file keep together: [`crate::of_word::WordFile::keeps`].
     keeps: Vec<(u8, [bool; 3])>,
     /// What else they say there: [`crate::of_word::WordFile::unseen`].
@@ -650,13 +650,15 @@ impl<'a> Styles<'a> {
         self.keeps.iter().find(|(style, _)| *style == n).map(|(_, keeps)| *keeps).unwrap_or_default()
     }
 
-    /// The line spacing of a paragraph of style `n` with text of this format, its tallest. In lines, as the file that
-    /// the document came from had it, if that is as high as it is here.
+    /// The line spacing of a paragraph of style `n` with text of this format, its tallest. As the file that the document
+    /// came from had it, if that is as high as it is here.
     pub(super) fn spacing(&self, f: &ParaFormat, text: &CharFormat, n: u8) -> Option<Spacing> {
         let of = |style: u8| self.lines.iter().filter(move |(n, _)| *n == style).map(|(_, lines)| *lines);
         let lines = of(n).chain(of(0)).find(|&lines| spaced(lines, text, self.metrics) == f.line_spacing);
         Some(match (lines, f.line_spacing) {
-            (Some(lines), _) => (lines, "auto"),
+            (Some(Lines::Times(lines)), _) => (lines, "auto"),
+            (Some(Lines::Twips(twips)), _) if twips < 0 => (twips.saturating_neg(), "exact"),
+            (Some(Lines::Twips(twips)), _) => (twips, "atLeast"),
             (None, LineSpacing::Flexible(t)) => (t.0, "atLeast"),
             (None, LineSpacing::Fixed(t)) => (t.0, "exact"),
         })

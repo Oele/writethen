@@ -7,7 +7,7 @@ use super::{Package, Walker, lists};
 use crate::document::Document;
 use crate::docx::xml::{Event, Ns, Xml};
 use crate::docx::{compat_setting, margins};
-use crate::of_word::{Page, Properties, Settings, WordFile};
+use crate::of_word::{Lines, Page, Properties, Settings, WordFile};
 use crate::rtf_read::Reader;
 
 /// Characters of a property, and how many of them somebody can have named.
@@ -81,12 +81,18 @@ fn places(r: &Reader) -> Vec<i32> {
     places.into_iter().take(MOST_PLACES).map(|(&at, _)| at).collect()
 }
 
-fn lines(r: &Reader) -> Vec<(u8, i32)> {
-    // A document has none that is less than one line, so only a style can say of itself that it had one.
-    let mut of_text: Vec<_> = r.lines_of_text.iter().filter(|(lines, _)| **lines > 240).collect();
+fn lines(r: &Reader) -> Vec<(u8, Lines)> {
+    // A document has none that is less than one line, so only a style can say of itself that it had one. A point at least
+    // is what each line has.
+    let is_told = |lines: &Lines| match lines {
+        Lines::Times(n) => *n > 240,
+        Lines::Twips(n) => !(0..=22).contains(n),
+    };
+    let mut of_text: Vec<_> = r.lines_of_text.iter().filter(|(lines, _)| is_told(lines)).collect();
     of_text.sort_by_key(|(_, often)| std::cmp::Reverse(**often));
     // Without a word on it there is one line. WriteThen says that in points.
-    let one = (!r.ours || !of_text.is_empty()).then_some((0, 240));
+    let in_lines = of_text.iter().any(|(lines, _)| matches!(lines, Lines::Times(_)));
+    let one = (!r.ours || in_lines).then_some((0, Lines::Times(240)));
     let of_styles = r.lines_of_styles.iter().map(|(&n, &lines)| (n, lines));
     of_styles.chain(of_text.into_iter().take(MOST).map(|(&lines, _)| (0, lines))).chain(one).collect()
 }

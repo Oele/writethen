@@ -27,7 +27,7 @@ use crate::graphic::Graphic;
 use crate::layout::{self, Metrics};
 use crate::mac_roman;
 use crate::of_word::table::OfPlace;
-use crate::of_word::{OfWord, Unseen};
+use crate::of_word::{Lines, OfWord, Unseen};
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
@@ -208,6 +208,15 @@ impl Default for Para {
 const IN_WEB: Twips = Twips::points(14);
 
 impl Para {
+    /// What it says of its lines, if it does.
+    fn lines(&self) -> Option<Lines> {
+        match self.spacing {
+            0 => None,
+            n if self.multiple && n > 0 => Some(Lines::Times(n)),
+            n => Some(Lines::Twips(n)),
+        }
+    }
+
     fn room(&self, in_web: Twips) -> Room {
         let [above, below] = self.as_in_web.map(|web| web.then_some(in_web));
         let Room { above: own_above, below: own_below, .. } = self.room;
@@ -483,9 +492,9 @@ pub(crate) struct Reader<'a> {
     pub(crate) languages: Vec<FontName>,
     /// What there is at the text that is being read, in a document of Word.
     pub(crate) of_word: Option<Arc<OfWord>>,
-    /// Spacing in lines, 240 to one, by the document's number of the style that has it, and in text how often.
-    pub(crate) lines_of_styles: BTreeMap<u8, i32>,
-    pub(crate) lines_of_text: BTreeMap<i32, usize>,
+    /// The line spacing in the file, by the document's number of the style that has it, and in text how often.
+    pub(crate) lines_of_styles: BTreeMap<u8, Lines>,
+    pub(crate) lines_of_text: BTreeMap<Lines, usize>,
     /// The styles that keep a paragraph with the next one, keep all of it on one page or begin a page.
     pub(crate) keeps_of_styles: BTreeMap<u8, [bool; 3]>,
     /// Where tab stops are and how wide indents are in the file, and how often.
@@ -528,8 +537,18 @@ pub(crate) struct Reader<'a> {
     formats: HashMap<Chars, CharFormat>,
 }
 
-/// Spacing in lines, 240 to one, for text whose tallest letters are in this format: WriteNow's is in points.
-pub(crate) fn spaced(lines: i32, format: &CharFormat, metrics: &dyn Metrics) -> LineSpacing {
+/// Line spacing in twips as RTF has it: at least, or exactly if it is less than 0.
+fn in_twips(n: i32) -> LineSpacing {
+    let twips = quarter(n.saturating_abs().clamp(20, 10_000));
+    if n < 0 { LineSpacing::Fixed(twips) } else { LineSpacing::Flexible(twips) }
+}
+
+/// The line spacing for text whose tallest letters are in this format: WriteNow's is in points.
+pub(crate) fn spaced(lines: Lines, format: &CharFormat, metrics: &dyn Metrics) -> LineSpacing {
+    let lines = match lines {
+        Lines::Times(lines) => lines,
+        Lines::Twips(n) => return in_twips(n),
+    };
     if lines <= 240 {
         return LineSpacing::Flexible(Twips::points(1));
     }
@@ -1091,9 +1110,11 @@ impl<'a> Reader<'a> {
         if self.literal {
             self.count_places(&para);
         }
-        if para.multiple && para.spacing > 0 {
-            *self.lines_of_text.entry(para.spacing).or_default() += 1;
-            format.line_spacing = spaced(para.spacing, &self.format(tallest), self.metrics);
+        if let Some(lines) = para.lines() {
+            *self.lines_of_text.entry(lines).or_default() += 1;
+            if let Lines::Times(_) = lines {
+                format.line_spacing = spaced(lines, &self.format(tallest), self.metrics);
+            }
         }
         format.style = self.paragraph_style(para.style, in_cell);
         let mut made = Vec::with_capacity(pieces.len());
@@ -1687,8 +1708,7 @@ impl<'a> Reader<'a> {
                 // Another way to say that the text decides, in the first versions of RTF.
                 1000 if !self.ours && !self.literal => LineSpacing::Flexible(Twips::points(1)),
                 0 => LineSpacing::Flexible(Twips::points(1)),
-                n if n < 0 => LineSpacing::Fixed(quarter(n.saturating_neg().clamp(20, 10_000))),
-                n => LineSpacing::Flexible(quarter(n.clamp(20, 10_000))),
+                n => in_twips(n),
             },
             tabs: Vec::new(),
             room: p.room(self.in_web),

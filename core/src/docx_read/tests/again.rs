@@ -5,6 +5,7 @@ use super::*;
 use crate::document::{Break, Cell, Document, Paper, Position, Run, Table};
 use crate::docx_read::{Loss, Losses};
 use crate::format::Tab;
+use crate::of_word::Lines;
 use crate::session::Session;
 
 /// The parts of a file by their names.
@@ -333,7 +334,8 @@ fn the_room_between_lines() {
     let twice = "<w:spacing w:line=\"480\"/>";
     let single = "<w:spacing w:line=\"240\" w:lineRule=\"auto\"/>";
     let least = "<w:spacing w:line=\"400\" w:lineRule=\"atLeast\"/>";
-    let exact = "<w:spacing w:line=\"300\" w:lineRule=\"exact\"/>";
+    // In quarters of a point it is another one.
+    let exact = "<w:spacing w:line=\"303\" w:lineRule=\"exact\"/>";
     let tight = "<w:pStyle w:val=\"Tight\"/>";
     let body =
         [of("", 22), of("", 48), of(twice, 22), of(single, 22), of(least, 22), of(exact, 22), of(tight, 22)];
@@ -350,7 +352,7 @@ fn the_room_between_lines() {
         "w:line=\"480\" w:lineRule=\"auto\"",
         "w:line=\"240\" w:lineRule=\"auto\"",
         "w:line=\"400\" w:lineRule=\"atLeast\"",
-        "w:line=\"300\" w:lineRule=\"exact\"",
+        "w:line=\"303\" w:lineRule=\"exact\"",
         "",
     ];
     assert_eq!(said(&doc), as_it_was);
@@ -1237,7 +1239,9 @@ fn a_copy_for_a_crash() {
          </w:r>{link}<w:r><w:commentReference w:id=\"1\"/></w:r></w:p>"
     );
     let long = table("<w:tblInd w:w=\"1063\" w:type=\"dxa\"/><w:tblCaption w:val=\"Prices\"/>", 0..150);
-    let heading = "<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:t>Heading</w:t></w:r></w:p>".to_owned();
+    let heading = "<w:p><w:pPr><w:keepNext/><w:spacing w:line=\"236\" w:lineRule=\"exact\"/></w:pPr>\
+                   <w:r><w:t>Heading</w:t></w:r></w:p>"
+        .to_owned();
     let body = [
         item(7, 0, "one"),
         words,
@@ -1275,7 +1279,7 @@ fn a_copy_for_a_crash() {
         assert!(both[0] == both[1], "{name}: {:?}", both.map(|t| t.get(at..(at + 200).min(t.len()))));
     }
     let lines = |doc: &Document| doc.word.as_ref().unwrap().lines.clone();
-    assert_eq!(lines(&back), [(0, 360), (0, 240)]);
+    assert_eq!(lines(&back), [(0, Lines::Times(360)), (0, Lines::Twips(-236)), (0, Lines::Times(240))]);
     assert_eq!(lines(&doc), lines(&back));
     // Without anything of Word there is nothing behind it, and what is cut off is nothing.
     let plain = Session::open(Document::from_text("a", false), Even);

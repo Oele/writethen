@@ -13,7 +13,7 @@ use crate::docx::to_docx;
 use crate::docx_read::{self, Losses};
 use crate::format::{CharFormat, Exact, LineSpacing, ParaFormat};
 use crate::layout::Metrics;
-use crate::of_word::{OfCell, WordFile};
+use crate::of_word::{Lines, OfCell, WordFile};
 use crate::style::{self, StyleSheet};
 use crate::units::Twips;
 
@@ -71,7 +71,14 @@ fn has_of_word(story: &Story) -> bool {
 /// table. Without `word` the document is not one of Word's, which the first line says instead.
 fn beside(doc: &Document, word: Option<&WordFile>) -> String {
     let Some(word) = word else { return OWN.to_owned() + &of_cells(doc) };
-    let mut out: String = word.lines.iter().map(|(style, lines)| format!("{style} {lines};")).collect();
+    let mut out: String = String::new();
+    for (style, lines) in &word.lines {
+        match lines {
+            Lines::Times(n) => write!(out, "{style} {n};"),
+            Lines::Twips(n) => write!(out, "{style} {n} t;"),
+        }
+        .unwrap();
+    }
     out.push('|');
     if let Some(([left, right], [then_left, then_right])) = word.margins {
         write!(out, "{left} {right} {} {}", then_left.0, then_right.0).unwrap();
@@ -111,7 +118,11 @@ pub fn take(copy: &[u8], doc: &mut Document) -> Option<Told> {
         let mut beside = std::str::from_utf8(beside).ok()?.split('\n');
         let of_line = |line: &str| {
             let (style, lines) = line.split_once(' ')?;
-            Some((style.parse().ok()?, lines.parse().ok()?))
+            let lines = match lines.strip_suffix(" t") {
+                Some(twips) => Lines::Twips(twips.parse().ok()?),
+                None => Lines::Times(lines.parse().ok()?),
+            };
+            Some((style.parse().ok()?, lines))
         };
         let says = beside.next()?;
         let mut first = says.split('|');
