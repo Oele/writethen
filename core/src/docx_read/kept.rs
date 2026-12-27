@@ -29,7 +29,9 @@ impl WordFile {
         });
         let page = walker.sections[0].page;
         let between = if page.columns > 1 { page.gap / 2 } else { i32::MAX };
-        let of_page = [page.left.min(between), page.right.min(between)];
+        // What binds the pages at the right is told apart there, and written beside the margin again.
+        let outer = page.outer.filter(|_| r.ours && page.columns <= 1).unwrap_or(0);
+        let of_page = [page.left.min(between), (page.right - outer).max(0).min(between)];
         let keeps = r.keeps_of_styles.iter().filter(|(_, keeps)| **keeps != [false; 3]);
         let keeps = keeps.filter_map(|(&n, &keeps)| Some((n, document.styles.get(n)?.name.clone(), keeps)));
         WordFile {

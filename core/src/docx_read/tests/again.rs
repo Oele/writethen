@@ -1243,3 +1243,24 @@ fn own_words_are_told_in_each_part() {
     doc.paper.header += Twips::points(20);
     check(&doc);
 }
+
+/// The room that binds the pages is not added to the margins once more each time that the document is saved.
+#[test]
+fn margins_that_bind_the_pages() {
+    for (columns, binding) in [(1, [0, 720]), (1, [360, 720]), (2, [360, 720])] {
+        let mut doc = Document::default();
+        doc.paper.columns = columns;
+        doc.paper.binding = binding.map(Twips);
+        doc.body.paragraphs[0].insert(0, "text", &CharFormat::default());
+        let mut files = Vec::new();
+        for _ in 0..3 {
+            let file = to_docx(&doc, &Even);
+            let parts = Parts::of(&file);
+            let document = parts.part("word/document.xml");
+            files.push(after(document, "<w:pgMar").split('>').next().unwrap().to_owned());
+            doc = read(&file, &[], &Even).unwrap().document;
+            assert_eq!(doc.paper.binding, binding.map(Twips));
+        }
+        assert_eq!(files, vec![files[0].clone(); 3]);
+    }
+}
