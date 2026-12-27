@@ -14,7 +14,10 @@ impl Parts {
     fn of(file: &[u8]) -> Parts {
         let zip = crate::docx::zip::Zip::open(file).unwrap();
         let text = |name: &str| String::from_utf8_lossy(&zip.part(name).unwrap().bytes).into_owned();
-        Parts(zip.names().map(|name| (name.to_owned(), text(name))).collect())
+        let parts = Parts(zip.names().map(|name| (name.to_owned(), text(name))).collect());
+        let all = parts.0.iter().map(|(name, text)| (name.clone(), text.clone().into_bytes()));
+        assert_eq!(crate::docx::strict::fault_in_parts(all), None);
+        parts
     }
 
     fn part(&self, name: &str) -> &str {

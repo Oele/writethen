@@ -9,6 +9,8 @@
 mod language;
 mod links;
 mod lists;
+#[cfg(test)]
+pub(crate) mod strict;
 pub(crate) mod xml;
 pub(crate) mod zip;
 

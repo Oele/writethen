@@ -867,38 +867,11 @@ fn as_high(doc: &Document, back: &Document) -> Document {
     doc
 }
 
-/// What is not well-formed in the parts of a file: an end without its start, or a name of a space that is not told.
+/// What a reader that is strict about XML has against a file, as Word is.
 fn is_wrong_xml(file: &[u8]) -> Option<String> {
     let zip = crate::docx::zip::Zip::open(file)?;
-    let is_xml = |name: &&str| name.ends_with(".xml") || name.ends_with(".rels");
-    zip.names().filter(is_xml).find_map(|name| {
-        let bytes = zip.part(name)?.bytes;
-        let Ok(text) = std::str::from_utf8(&bytes) else { return Some(format!("{name} is no text")) };
-        let mut open = Vec::new();
-        for tag in text.split('<').skip(1).filter(|tag| !tag.starts_with('?')) {
-            let (tag, _) = tag.split_once('>')?;
-            if let Some(end) = tag.strip_prefix('/') {
-                if open.pop() != Some(end) {
-                    return Some(format!("{name}: </{end}>"));
-                }
-                continue;
-            }
-            // Between the signs that stand round what the attributes say.
-            let names = tag.split('"').step_by(2).flat_map(str::split_whitespace);
-            let spaces = names.filter_map(|name| name.split_once(':')).map(|(space, _)| space);
-            let is_told =
-                |space: &str| space.starts_with("xml") || text.contains(&format!(" xmlns:{space}=\""));
-            if let Some(space) =
-                spaces.map(|space| space.trim_start_matches('/')).find(|space| !is_told(space))
-            {
-                return Some(format!("{name}: nobody says what {space} is"));
-            }
-            if !tag.ends_with('/') {
-                open.push(tag.split_whitespace().next().unwrap_or_default());
-            }
-        }
-        (!open.is_empty()).then(|| format!("{name}: no end of {open:?}"))
-    })
+    let part = |name: &str| (name.to_owned(), zip.part(name).map(|part| part.bytes).unwrap_or_default());
+    crate::docx::strict::fault_in_parts(zip.names().map(part))
 }
 
 /// Saves the document and looks at the file: gives it, as it is opened again.

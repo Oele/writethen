@@ -10,8 +10,10 @@ use crate::words::Language;
 /// A part of the file that a document becomes.
 fn part(doc: &Document, name: &str) -> String {
     let file = to_docx(doc, &Even);
-    let part = zip::Zip::open(&file).unwrap().part(name).unwrap();
-    String::from_utf8(part.bytes).unwrap()
+    let zip = zip::Zip::open(&file).unwrap();
+    let bytes = |name: &str| zip.part(name).unwrap().bytes;
+    assert_eq!(strict::fault_in_parts(zip.names().map(|name| (name.to_owned(), bytes(name)))), None);
+    String::from_utf8(bytes(name)).unwrap()
 }
 
 /// A document that Word has saved since, after `change` was at its styles.
