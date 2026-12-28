@@ -816,6 +816,7 @@ impl Writer<'_> {
             p.same_in_word
                 && p.break_before == Break::None
                 && p.table_before.is_none()
+                && !(p.keep && p.keep_anew)
                 && !p.runs().iter().any(has_label)
                 && !starts_section(*n)
         };

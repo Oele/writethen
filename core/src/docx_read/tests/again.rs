@@ -2396,6 +2396,13 @@ fn a_paragraph_of_lines_on_one_page() {
         );
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
+    // Somebody lets go of the last line and keeps it again, by itself.
+    doc.body.allow_to_cross(2..=2);
+    doc.body.keep_on_page(2..=2);
+    let kept = |doc: &Document| doc.body.paragraphs.iter().map(|p| (p.keep, p.keep_anew)).collect::<Vec<_>>();
+    assert_eq!(kept(&doc), [(true, false), (true, false), (true, true), (false, false)]);
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!((back.body.text(), kept(&back)), (doc.body.text(), kept(&doc)));
 }
 
 /// Cells that were cut into halves again and again are as narrow as they were when a document is opened again.
