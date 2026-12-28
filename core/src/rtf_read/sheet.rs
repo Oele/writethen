@@ -297,7 +297,8 @@ impl<'a> Reader<'a> {
                 let Some(under) = sheet.get(base).filter(|_| sheet.can_base(n, base)).cloned() else {
                     continue;
                 };
-                let Some(own) = sheet.get_mut(n).filter(|s| !s.is_marker()) else { continue };
+                // Those of a note's numbers say nothing of what they are based on in another program's file.
+                let Some(own) = sheet.get_mut(n).filter(|s| self.ours || !s.is_marker()) else { continue };
                 own.based_on = base;
                 own.char_sets &= style::differing_chars(&own.chars, &under.chars) | !under.char_defines;
                 continue;

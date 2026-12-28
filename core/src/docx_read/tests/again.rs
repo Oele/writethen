@@ -2428,3 +2428,24 @@ fn room_above_the_line_below_a_footer() {
         assert_eq!(shown(&doc), [line("foot", 0), line("", 120), line("", 0)]);
     }
 }
+
+/// The style of a note's number is based on the one that somebody based it on.
+#[test]
+fn a_style_under_that_of_the_numbers_of_notes() {
+    let strong = "<w:style w:type=\"character\" w:styleId=\"Strong\"><w:name w:val=\"Strong\"/><w:qFormat/>\
+                  <w:rPr><w:b/></w:rPr></w:style>";
+    let mut doc = opened(&p("a"), &[("styles", strong)]).document;
+    let named = |doc: &Document, name: &str| {
+        doc.styles.numbers().find(|&n| doc.styles.get(n).is_some_and(|s| s.name == name))
+    };
+    let base = named(&doc, "Strong").unwrap();
+    for n in [style::FOOTNOTE_NUMBER, style::FOOTNOTE_REFERENCE] {
+        doc.styles.get_mut(n).unwrap().based_on = base;
+    }
+    for _ in 0..2 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        for n in [style::FOOTNOTE_NUMBER, style::FOOTNOTE_REFERENCE] {
+            assert_eq!(doc.styles.get(n).map(|s| s.based_on), named(&doc, "Strong"));
+        }
+    }
+}
