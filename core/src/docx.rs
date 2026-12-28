@@ -362,6 +362,7 @@ fn without_blanks(story: &Story, footer: bool, edges: [i32; 2]) -> Option<&[Para
             && p.table_before.is_none()
             && p.format.line_spacing == LineSpacing::Fixed(BLANK)
             && p.format.alignment == Alignment::Center
+            && p.format.room == Room::default()
     };
     blanks.iter().all(is_blank).then_some(rest)
 }

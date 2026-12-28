@@ -2400,3 +2400,31 @@ fn a_wide_table_without_its_last_column() {
         assert_eq!(places(&doc), before);
     }
 }
+
+/// The empty lines that keep a footer from the paper's edge are in the file as how far that is. One that somebody gave
+/// room is there itself, and keeps it.
+#[test]
+fn room_above_the_line_below_a_footer() {
+    let body = p("a")
+        + "<w:sectPr><w:footerReference w:type=\"default\" r:id=\"f\"/><w:pgSz w:w=\"11906\" w:h=\"16838\"/>\
+           <w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" \
+           w:gutter=\"0\"/></w:sectPr>";
+    let relations =
+        "<Relationships><Relationship Id=\"f\" Type=\"x/footer\" Target=\"foot.xml\"/></Relationships>";
+    let foot = format!("<w:ftr {SPACES}>{}</w:ftr>", p("foot"));
+    let parts = [("word/_rels/document.xml.rels", relations), ("word/foot.xml", &foot)];
+    let mut doc = opened(&body, &parts).document;
+    let shown = |doc: &Document| {
+        let footer = doc.footers.iter().find(|story| story.shows()).unwrap();
+        let lines = footer.paragraphs.iter().map(|p| (p.text().to_owned(), p.format.room.above.0));
+        lines.collect::<Vec<_>>()
+    };
+    let line = |text: &str, above: i32| (text.to_owned(), above);
+    assert_eq!(shown(&doc), [line("foot", 0), line("", 0), line("", 0)]);
+    let footer = doc.footers.iter_mut().find(|story| story.shows()).unwrap();
+    footer.paragraphs[1].format.room.above = Twips(120);
+    for _ in 0..2 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(shown(&doc), [line("foot", 0), line("", 120), line("", 0)]);
+    }
+}
