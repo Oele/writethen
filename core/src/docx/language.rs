@@ -7,7 +7,7 @@ use crate::docx_read::primary;
 
 /// A language that text is known by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Known {
+pub(crate) enum Known {
     Dutch,
     English,
 }
@@ -42,7 +42,7 @@ fn count(text: &str) -> [usize; 3] {
 
 /// The language that a paragraph is clearly in: with two of its small words, a sixth of all, and few of the
 /// other's.
-pub(super) fn of(text: &str) -> Option<Known> {
+pub(crate) fn of(text: &str) -> Option<Known> {
     let [dutch, english, all] = count(text);
     let clearly = |own: usize, other: usize| own >= 2 && own >= 3 * other && own * 6 >= all;
     match () {
@@ -83,7 +83,7 @@ pub(super) struct Languages {
 }
 
 impl Known {
-    fn of_name(name: &str) -> Option<Known> {
+    pub(crate) fn of_name(name: &str) -> Option<Known> {
         match primary(name).as_str() {
             "nl" => Some(Known::Dutch),
             "en" => Some(Known::English),

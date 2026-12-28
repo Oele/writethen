@@ -8,7 +8,7 @@
 //! Most seeds go on in the file itself, one of eight in a new document with all of the file's text in it, and one in what
 //! a .wn has kept of it; WORD_MONKEY_BEGINS=2, 0 or 1 has all of them do so.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic;
 use std::sync::Mutex;
 
@@ -16,6 +16,7 @@ use super::again::{LINKS, NUMBERS, item, link, table};
 use super::*;
 use crate::cluster;
 use crate::document::{Break, Cell, Content, Document, Position, Run, Story, Table};
+use crate::docx::language::{self, Known};
 use crate::find::FindOptions;
 use crate::format::{Exact, ParaFormat, Tab};
 use crate::layout::{Metrics, ScreenMetrics};
@@ -63,10 +64,15 @@ fn open_file(file: &[u8], metrics: &ScreenMetrics) -> Result<Opened, Refusal> {
     read(file, &greys(file)?, metrics)
 }
 
-/// Its pictures, all of them grey.
+/// Its pictures, all of them greyish and of each file another one, as a document knows by its picture which file it was.
 fn greys(file: &[u8]) -> Result<Vec<Option<Graphic>>, Refusal> {
-    let grey = crate::rtf_read::Image { width: 2, height: 2, rgba: vec![0x80; 16] };
-    Ok(images(file)?.iter().map(|wanted| wanted.graphic(&grey)).collect())
+    let grey = |wanted: &Wanted| {
+        let sum =
+            wanted.bytes.iter().fold(0_u32, |sum, byte| sum.wrapping_mul(31).wrapping_add((*byte).into()));
+        let [red, green, blue, _] = sum.to_le_bytes();
+        crate::rtf_read::Image { width: 2, height: 2, rgba: [red, green, blue, 0x80].repeat(4) }
+    };
+    Ok(images(file)?.iter().map(|wanted| wanted.graphic(&grey(wanted))).collect())
 }
 
 // What a document has of Word.
@@ -146,11 +152,6 @@ fn things(p: &Paragraph, lists: Option<u64>) -> Vec<Thing> {
             let tabs = text(&(n..n + 1)).matches('\t').count();
             (0..tabs).for_each(|k| out.push(("tab", format!("{} at {}", tab.says, at + k))));
         }
-        if let Some(language) = &run.format.exact.language {
-            for (k, _) in text(&(n..n + 1)).char_indices() {
-                out.push(("language", format!("{language} at {}", at + k)));
-            }
-        }
         let (half_points, spacing) = (run.format.half_points(), run.format.spacing());
         if half_points % 2 == 1 || !matches!(spacing, -20 | 0 | 20) {
             for (k, _) in text(&(n..n + 1)).char_indices() {
@@ -186,11 +187,28 @@ fn things_of_table(table: &Table, margin: i32) -> Vec<Thing> {
         of_words[n].is_some_and(|of| of.place.sides_here == [rect.left, rect.right])
     };
     let is_as_wide = (0..table.cells.len()).all(here);
+    // Two sides that are less than a point or two apart in the file can be one here, or the other way round. Of these
+    // one goes where the other is.
+    let mut sides: BTreeMap<i16, BTreeSet<i32>> = BTreeMap::new();
+    for (cell, of) in table.cells.iter().zip(&of_words).filter_map(|(cell, of)| Some((cell, (*of)?))) {
+        sides.entry(cell.rect.left).or_default().insert(of.place.sides[0]);
+        sides.entry(cell.rect.right - 1).or_default().insert(of.place.sides[1]);
+    }
+    let of_one: Vec<_> =
+        sides.iter().map(|(at, of)| (*at, *of.first().unwrap(), *of.last().unwrap())).collect();
+    let is_plain = |at: i16| {
+        let n = of_one.iter().position(|one| one.0 == at).unwrap();
+        of_one[n].1 == of_one[n].2
+            && of_one[..n].iter().all(|before| before.2 < of_one[n].1)
+            && of_one[n + 1..].iter().all(|next| of_one[n].1 < next.1)
+    };
     for (n, (cell, of)) in table.cells.iter().zip(&of_words).enumerate() {
         let Some(of) = of else { continue };
         if is_as_wide {
-            let first = of_words.iter().flatten().map(|of| of.place.sides[0]).min().unwrap_or(0);
-            out.push(("cell's sides", format!("{:?} of {n}", of.place.sides.map(|side| side - first))));
+            let first = of_one.iter().find(|one| is_plain(one.0)).map_or(0, |one| one.1);
+            let is_plain = is_plain(cell.rect.left) && is_plain(cell.rect.right - 1);
+            let kind = if is_plain { "cell's sides" } else { MAYBE };
+            out.push((kind, format!("{:?} of {n}", of.place.sides.map(|side| side - first))));
         }
         if !of.more.is_empty() {
             out.push(("cell", format!("{} of {n}", of.more)));
@@ -249,8 +267,12 @@ fn numbers_elsewhere(all: &mut [(String, Vec<Thing>)]) {
         let number: String = text.chars().filter(|c| c.is_alphanumeric() || *c == '.').collect();
         let number = number.trim_end_matches(['.', 't']).to_owned();
         above.truncate(level);
-        if number.contains('.') && above.last().is_none_or(|above| !number.starts_with(&format!("{above}.")))
-        {
+        // Levels between them that have no item yet begin at 1.
+        let is_under = above.iter().rposition(|above| !above.is_empty()).is_some_and(|at| {
+            let between = ".1".repeat(level - at - 1);
+            number.starts_with(&format!("{}{between}.", above[at]))
+        });
+        if number.contains('.') && !is_under {
             *kind = MAYBE;
         }
         above.resize(level, String::new());
@@ -277,21 +299,9 @@ fn things_differ(doc: &Document, back: &Document) -> Option<String> {
         let has = |of: &[Thing], (kind, says): &Thing| {
             let kinds = [*kind, "number", MAYBE];
             let kinds = if *kind == "number" { &kinds[1..] } else { &kinds[..1] };
-            // Two sides that are at the same point here are at one place in the file.
-            let numbers = |s: &str| {
-                let words =
-                    s.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|word| !word.is_empty());
-                words.map(|word| word.parse::<i32>().unwrap()).collect::<Vec<_>>()
-            };
-            let is_near = |s: &str| {
-                let [a, b] = [s, says].map(numbers);
-                a[2] == b[2] && a[..2].iter().zip(&b[..2]).all(|(a, b)| (a - b).abs() <= 20)
-            };
-
             // The lists have other names in another file.
             let of_word = |s: &str| s.split(IN_LIST).next().unwrap().to_owned();
-            let is_same = |s: &str| of_word(s) == of_word(says) || *kind == "cell's sides" && is_near(s);
-            of.iter().any(|(k, s)| kinds.contains(k) && is_same(s))
+            of.iter().any(|(k, s)| kinds.contains(k) && of_word(s) == of_word(says))
         };
         is_parted |= own.iter().any(|thing| thing.0 == MAYBE && !has(read, thing));
         let is_parted = |(kind, says): &Thing| {
@@ -303,9 +313,8 @@ fn things_differ(doc: &Document, back: &Document) -> Option<String> {
             let same: Vec<_> = read.iter().filter(|(k, _)| k == kind).take(3).collect();
             return Some(format!("{kind} gone: {gone} in {n} {:?}, which has {same:?}", what(text)));
         }
-        // A language that a file says is one that WriteThen may have found by itself, and every table in a file has its
-        // measures.
-        const USUAL: [&str; 7] = ["language", "table", "table's place", "cell's sides", "line", "row", MAYBE];
+        // Every table in a file has its measures.
+        const USUAL: [&str; 6] = ["table", "table's place", "cell's sides", "line", "row", MAYBE];
         let more = read
             .iter()
             .filter(|(kind, _)| !USUAL.contains(kind) && !parts(kind))
@@ -313,6 +322,57 @@ fn things_differ(doc: &Document, back: &Document) -> Option<String> {
         if let Some((kind, new)) = more {
             let same: Vec<_> = own.iter().filter(|(k, _)| k == kind).take(3).collect();
             return Some(format!("{kind} new: {new} in {n} {:?}, which had {same:?}", what(text)));
+        }
+    }
+    None
+}
+
+/// Whether text has another language than it had. A file says nothing of text that is in the language of most of it, and
+/// between Dutch and English the words of a paragraph count for more than what Word made of it.
+fn languages_differ(doc: &Document, back: &Document) -> Option<String> {
+    fn all(doc: &Document) -> Vec<&Paragraph> {
+        let stories = [&doc.body].into_iter().chain(&doc.footnotes);
+        let paragraphs = stories.flat_map(|story| &story.paragraphs);
+        let with_cells = paragraphs.flat_map(|p| {
+            let cells = p.table_before.iter().flat_map(|table| &table.cells);
+            cells.flat_map(|cell| &cell.story.paragraphs).chain([p])
+        });
+        with_cells.collect()
+    }
+    let main = back.word.as_ref().and_then(|word| word.language.as_deref());
+    let [doc, back] = [doc, back].map(as_word_holds_it);
+    let own_all = all(&doc);
+    for (n, (own, read)) in own_all.iter().copied().zip(all(&back)).enumerate() {
+        // By letters, as a header's marker can be elsewhere.
+        let letters = |p: &Paragraph| {
+            let mut out: Vec<(char, usize)> = Vec::new();
+            let mut from = 0;
+            for (i, run) in p.runs().iter().enumerate() {
+                let shown = p.text()[from..from + run.len].chars();
+                out.extend(
+                    shown.filter(|c| !matches!(*c, special::HEADER | special::FOOTER)).map(|c| (c, i)),
+                );
+                from += run.len;
+            }
+            out
+        };
+        // Lines with only a line break between them are one paragraph there.
+        let is_line = |k: usize| own_all.get(k).is_some_and(|p| p.same_in_word);
+        let first = (0..=n).rev().find(|k| !is_line(*k)).unwrap_or(0);
+        let last = (n..).find(|k| !is_line(k + 1)).unwrap_or(n);
+        let around: String = own_all[first..=last].iter().map(|p| format!("{}\n", p.text())).collect();
+        for ((c, i), (_, k)) in letters(own).into_iter().zip(letters(read)) {
+            let Some(said) = own.runs()[i].format.exact.language.as_deref() else { continue };
+            let now = read.runs()[k].format.exact.language.as_deref().or(main);
+            let by_its_words = || {
+                [own.text(), &around].into_iter().filter_map(language::of).any(|known| {
+                    now.and_then(Known::of_name) == Some(known)
+                        && Known::of_name(said).is_some_and(|said| said != known)
+                })
+            };
+            if now != Some(said) && !by_its_words() {
+                return Some(format!("language: {now:?} for {said} at {c:?} in {n} {:.80?}", own.text()));
+            }
         }
     }
     None
@@ -634,7 +694,9 @@ struct Count {
 /// - what is kept on a page is compared as Word has it;
 /// - the number of an item looks as the end of its paragraph does;
 /// - the tab stops that Word has by itself go on behind the last one that somebody has set, up to some place;
-/// - a row of Word's is as high as its text, unless it says otherwise. Here one stays as high as it was.
+/// - a row of Word's is as high as its text, unless it says otherwise. Here one stays as high as it was;
+/// - a tab stop beyond the end of the lines, which a paragraph has of a style that somebody chose for it, is at their end
+///   once the file is read.
 fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     let [mut own, mut read] = [doc, back].map(without_bands);
     // The room that a header had which nothing brings in any more.
@@ -655,8 +717,19 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
             let right = table.cells.iter().map(|cell| cell.rect.right).max();
             table.rect.right = right.unwrap_or(table.rect.right);
         }
+        // One in the middle or at the right stands between the margins of its own page the first time, and then of the
+        // first one's. These are in quarters of a point.
+        let [here, there] = [&own.ruler, &read.ruler].map(|f| [f.left_margin, f.first_line, f.right_margin]);
+        if own.ruler.alignment != Alignment::Left
+            && own.ruler.alignment == read.ruler.alignment
+            && here.iter().zip(&there).all(|(a, b)| (a.0 - b.0).abs() <= 5)
+        {
+            read.ruler = own.ruler.clone();
+        }
+        // Nor can Word be told of one that is higher than 22 inches.
         let is_as_text = |cell: &Cell| {
             cell.of_word.as_ref().is_some_and(|of| of.row.height.is_none_or(|(_, exact)| !exact))
+                || i32::from(cell.rect.bottom - cell.rect.top) > 22 * 72
         };
         if own.cells.len() == read.cells.len()
             && own.cells.iter().any(is_as_text)
@@ -678,7 +751,8 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     };
     let mut both = [stories(&mut own), stories(&mut read)];
     let [a, b] = &mut both;
-    a.iter_mut().zip(b).for_each(|(own, read)| alike_text(own, read));
+    let margin = back.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
+    a.iter_mut().zip(b).for_each(|(own, read)| alike_text(own, read, margin));
     let [a, b] = both;
     for (doc, mut all) in [(&mut own, a), (&mut read, b)] {
         doc.footnotes = all.split_off(1);
@@ -692,12 +766,23 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     [own, read]
 }
 
-fn alike_text(own: &mut Story, read: &mut Story) {
+/// Puts a tab stop beyond the end of the lines at their end, where it is in what was read.
+fn to_the_end(own: &mut Content, read: &Content, margin: i32) {
+    if let Some((here, there)) = read.unseen.as_ref().and_then(|unseen| unseen.1)
+        && let Some(at) = read.format.tabs.iter().position(|tab| tab.position == here)
+        && let Some(tab) = own.format.tabs.get_mut(at).filter(|tab| tab.kind == TabKind::Right)
+        && tab.position == crate::rtf_read::quarter(margin + there)
+    {
+        tab.position = here;
+    }
+}
+
+fn alike_text(own: &mut Story, read: &mut Story, margin: i32) {
     for (own, read) in own.paragraphs.iter_mut().zip(&mut read.paragraphs) {
         let (own, read) = (&mut **own, &mut **read);
         if let (Some(own), Some(read)) = (&mut own.table_before, &mut read.table_before) {
             let cells = own.cells.iter_mut().zip(&mut read.cells);
-            cells.for_each(|(own, read)| alike_text(&mut own.story, &mut read.story));
+            cells.for_each(|(own, read)| alike_text(&mut own.story, &mut read.story, margin));
         }
         // Three signs are twice in one font, and a letter in a font that has only signs is a sign in Word.
         let count = |p: &Content| p.text().chars().count();
@@ -707,6 +792,12 @@ fn alike_text(own: &mut Story, read: &mut Story) {
         }
         if own.runs().iter().any(|run| run.of_word.as_ref().is_some_and(|of| of.label.is_some())) {
             read.mark.clone_from(&own.mark);
+        }
+        // Behind a line break the end of an empty line is that of text before it, and is raised only as that is.
+        if own.same_in_word && own.text().is_empty() {
+            for mark in [&mut own.mark, &mut read.mark].into_iter().flatten() {
+                mark.vertical = VerticalPosition::Normal;
+            }
         }
         // An end that looks as the last letter does, however much it is raised.
         let level = |f: &CharFormat| CharFormat {
@@ -726,17 +817,31 @@ fn alike_text(own: &mut Story, read: &mut Story) {
         if is_between(own) && is_between(read) {
             (read.format, read.mark) = (own.format.clone(), own.mark.clone());
         }
+        to_the_end(own, read, margin);
         // Of two at one place it is the first that counts, and one at the very left never does.
         own.format.tabs.dedup_by_key(|tab| tab.position);
         for p in [&mut *own, &mut *read] {
             p.format.tabs.retain(|tab| tab.position > Twips(0));
         }
         cut_tabs(&mut own.format, &mut read.format);
-        // Nor has a number a style of characters.
-        for p in [own, read] {
-            let is_label = |run: &&Run| run.of_word.as_ref().is_some_and(|of| of.label.is_some());
-            let end = p.runs().iter().take_while(is_label).map(|run| run.len).sum::<usize>();
-            p.change_format(0..end, |f| CharFormat { style: 0, ..f.clone() });
+        // Nor has a number a style of characters, also if it is text by now, or a line under it that is under the end of
+        // its paragraph.
+        let labels = [&*own, &*read].map(|p| {
+            let of = p.runs().iter().map_while(|run| Some((run.len, run.of_word.as_ref()?.label.as_ref()?)));
+            of.fold((0, true), |(end, no_line), (len, label)| {
+                (end + len, no_line && label.look.underline == Underline::None)
+            })
+        });
+        let end = labels[0].0.max(labels[1].0);
+        let no_line = labels.iter().all(|(end, no_line)| *end > 0 && *no_line);
+        if own.text() == read.text() {
+            for p in [own, read] {
+                p.change_format(0..end, |f| CharFormat {
+                    style: 0,
+                    underline: if no_line { Underline::None } else { f.underline },
+                    ..f.clone()
+                });
+            }
         }
     }
 }
@@ -768,7 +873,11 @@ fn cut_tabs(own: &mut ParaFormat, read: &mut ParaFormat) {
 
 /// Whether a document has a table of Word's that is longer than a page: that is several when it is opened again, each on
 /// its page.
-fn has_long_table(doc: &Document, metrics: &dyn Metrics) -> bool {
+fn has_long_table<'a>(
+    doc: &Document,
+    mut stories: impl Iterator<Item = &'a Story>,
+    metrics: &dyn Metrics,
+) -> bool {
     let window = crate::paginate::PageFrame::of(&doc.paper).window() as i32;
     let is_long = |table: &Table| {
         let longest = crate::table::needs(table, metrics).into_iter().max().unwrap_or(0);
@@ -776,7 +885,9 @@ fn has_long_table(doc: &Document, metrics: &dyn Metrics) -> bool {
         longest.max(i32::from(table.rect.bottom)) >= window && of_word().next().is_some()
             || of_word().any(|of| of.part > 0)
     };
-    doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref()).any(|table| is_long(table))
+    stories.any(|story| {
+        story.paragraphs.iter().filter_map(|p| p.table_before.as_ref()).any(|table| is_long(table))
+    })
 }
 
 /// The text of a document alone.
@@ -795,13 +906,14 @@ fn only_text(doc: &Document) -> String {
 
 /// Where the document that was read differs from that which was written.
 fn all_differs(doc: &Document, back: &Document, metrics: &dyn Metrics) -> Option<String> {
-    if has_long_table(doc, metrics) {
+    if has_long_table(doc, [&doc.body].into_iter(), metrics) {
         return parted(&only_text(doc), &only_text(back)).map(|d| format!("text: {d}"));
     }
     let [own, read] = alike(doc, back);
     differs(&own, &read, metrics)
         .map(|d| format!("differs: {d}"))
         .or_else(|| things_differ(doc, back))
+        .or_else(|| languages_differ(doc, back))
         .or_else(|| files_differ(doc, back))
 }
 
@@ -858,7 +970,8 @@ fn band_as_word_holds_it(doc: &Document) -> Document {
     doc
 }
 
-/// The document with tables as high as they are in what was read, so that its pages begin where those do.
+/// The document with tables as high as they are in what was read, so that its pages begin where those do. In its headers
+/// and footers a tab stop beyond the end of the lines is at their end.
 fn as_high(doc: &Document, back: &Document) -> Document {
     let mut doc = doc.clone();
     for (own, read) in doc.body.paragraphs.iter_mut().zip(&back.body.paragraphs) {
@@ -867,6 +980,11 @@ fn as_high(doc: &Document, back: &Document) -> Document {
             own.rect = read.rect;
             own.cells.iter_mut().zip(&read.cells).for_each(|(own, read)| own.rect = read.rect);
         }
+    }
+    let margin = back.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
+    let bands = doc.headers.iter_mut().chain(&mut doc.footers).zip(back.headers.iter().chain(&back.footers));
+    for (own, read) in bands.flat_map(|(own, read)| own.paragraphs.iter_mut().zip(&read.paragraphs)) {
+        to_the_end(own, read, margin);
     }
     doc
 }
@@ -896,11 +1014,18 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     // One of the file's own is there as it was, and only a shell can read it.
     let pictures = greys(&written.bytes).map_err(|e| format!("opens: {e:?}"))?;
     let back = read(&written.bytes, &pictures, metrics).map_err(|e| format!("opens: {e:?}"))?;
+    // A table with so much text in one row that it is as high as any can be here, which is 45 pages, is text again.
+    let tables = doc.stories().flat_map(|story| &story.paragraphs).filter_map(|p| p.table_before.as_ref());
+    let is_at_its_end = tables.map(|table| table.rect.bottom).max() == Some(i16::MAX);
+    let tall_rows = if is_at_its_end { back.left_out.tall_rows } else { 0 };
     // Of a link whose address does not show it is always told.
-    if back.left_out != (LeftOut { links: back.left_out.links, ..LeftOut::default() })
+    if back.left_out != (LeftOut { links: back.left_out.links, tall_rows, ..LeftOut::default() })
         || !back.lost.is_empty()
     {
         return Err(format!("left out: {:?}", back.left_out));
+    }
+    if is_at_its_end {
+        return Ok((written.bytes, back));
     }
     if let Some(d) = all_differs(&doc, &back.document, metrics) {
         return Err(d);
@@ -909,7 +1034,7 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     let is_beside =
         |p: &Paragraph| p.text().contains(special::GRAPHIC) && !p.text().starts_with(special::GRAPHIC);
     let has_picture = back.document.body.paragraphs.iter().any(is_beside);
-    if !has_long_table(&doc, metrics)
+    if !has_long_table(&doc, doc.stories(), metrics)
         && !has_picture
         && let (Some(d), _) =
             bands_differ([&as_high(&doc, &back.document), &back.document], band_as_word_holds_it, metrics)
@@ -1000,15 +1125,25 @@ fn copied(s: &Edited, doc: &Document, told: &Told, file: &[u8], count: &mut Coun
         return Ok(());
     }
     // Runs that say the same may be parted elsewhere.
-    let [mut is, was] = [&again[..], file].map(|file| read(file, &[], s.metrics()).unwrap().document);
+    let [mut is, was] =
+        [&again[..], file].map(|file| read(file, &greys(file).unwrap(), s.metrics()).unwrap().document);
     // It has places in whole points. A table that is not where Word had it goes on with these, and so can an empty line.
+    // Nor is a ruler found again that has a tab stop beyond the end of the lines, by a style that somebody chose.
     fn in_points(is: &mut Story, was: &Story, column: f64, has_two: bool) {
         for (is, was) in is.paragraphs.iter_mut().zip(&was.paragraphs) {
+            let is_far =
+                [&*is, was].iter().any(|p| p.unseen.as_ref().is_some_and(|unseen| unseen.1.is_some()));
+            let are_near = |a: &ParaFormat, b: &ParaFormat| {
+                let two = a.tabs.iter().zip(&b.tabs);
+                a.tabs.len() == b.tabs.len()
+                    && two.into_iter().all(|(a, b)| (a.position.0 - b.position.0).abs() < 20)
+            };
             let is_near = |a: &ParaFormat, b: &ParaFormat| {
                 let [a, b] = [a, b].map(|f| [f.left_margin, f.first_line, f.right_margin]);
                 a.iter().zip(&b).all(|(a, b)| (a.0 - b.0).abs() < 20)
             };
-            let is_found = !is.text().is_empty() && !has_two;
+            let is_found =
+                !is.text().is_empty() && !has_two && !(is_far && are_near(&is.format, &was.format));
             if is.text() == was.text() && !is_found && is_near(&is.format, &was.format) {
                 is.format = was.format.clone();
             }

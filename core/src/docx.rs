@@ -6,7 +6,7 @@
 //! the order of the standard's schemas, on which Word insists. `docx_read.rs` reads it back the same but for
 //! what its test names.
 
-mod language;
+pub(crate) mod language;
 mod links;
 mod lists;
 #[cfg(test)]
