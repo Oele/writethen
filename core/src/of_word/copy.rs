@@ -27,12 +27,13 @@ const OWN: &str = "own";
 /// What would be lost of a file if the document were saved there, and what the user has agreed to lose.
 pub type Told = [Losses; 2];
 
-/// Nobody measures what is only looked through for what belongs to its text.
+/// Nobody measures what is only looked through for what belongs to its text. No line is parted, and so no table but
+/// one that is longer than a page in the document too.
 struct Unmeasured;
 
 impl Metrics for Unmeasured {
-    fn advance(&self, format: &CharFormat, _: char) -> f64 {
-        f64::from(format.size) / 2.0
+    fn advance(&self, _: &CharFormat, _: char) -> f64 {
+        0.0
     }
 }
 

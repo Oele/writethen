@@ -2340,3 +2340,38 @@ fn a_copy_of_letters_that_are_signs() {
     assert!(before.contains("<w:hyperlink"), "{before}");
     assert_eq!(after, before);
 }
+
+/// A copy for a crash is not measured, but a table that is on one page is on one there too. In parts, with an empty
+/// cell in each for one that goes on, an empty cell below took what belongs to these.
+#[test]
+fn a_copy_of_a_table_as_high_as_a_page() {
+    use crate::of_word::copy;
+    struct Narrow;
+    impl Metrics for Narrow {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            2.0
+        }
+    }
+    let row = |merge: &str| {
+        let beside = format!("<w:tc><w:tcPr>{merge}</w:tcPr><w:p/></w:tc>");
+        format!("<w:tr>{beside}<w:tc>{}</w:tc></w:tr>", p(&"many words ".repeat(100)))
+    };
+    let last = format!(
+        "<w:tr><w:tc><w:p><w:pPr><w:keepNext/></w:pPr></w:p></w:tc><w:tc>{}</w:tc></w:tr>",
+        p("last")
+    );
+    let rows = row("<w:vMerge w:val=\"restart\"/>") + &row("<w:vMerge/>").repeat(2) + &last;
+    let grid = "<w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>";
+    let body = format!("<w:tbl>{grid}{rows}</w:tbl>{}", p("end"));
+    let doc = read(&file(&body, &[]), &[], &Narrow).unwrap().document;
+    let session = Session::open(doc.clone(), Narrow);
+    let bytes = session.to_write(&crate::place::WindowPlace::start(&doc.paper)).copy(&copy::Told::default());
+    let mut back = crate::wn::read(&bytes).unwrap();
+    assert!(copy::take(&bytes, &mut back).is_some());
+    let keeps = |doc: &Document| {
+        let table = doc.body.paragraphs[0].table_before.as_ref().unwrap();
+        table.cells.iter().map(|cell| cell.story.paragraphs[0].keeps_in_word).collect::<Vec<_>>()
+    };
+    assert_eq!(keeps(&doc), [None, None, None, None, Some([true, false]), None]);
+    assert_eq!(keeps(&back), keeps(&doc));
+}
