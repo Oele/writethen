@@ -94,7 +94,7 @@ fn element(name: &str, says: &str, out: &mut String) {
     // The time is in a form that it has to be told of.
     let kind = if name == "dcterms:created" { " xsi:type=\"dcterms:W3CDTF\"" } else { "" };
     write!(out, "<{name}{kind}>").unwrap();
-    for (i, line) in says.lines().enumerate() {
+    for (i, line) in says.split('\n').enumerate() {
         if i > 0 {
             out.push('\n');
         }

@@ -2196,3 +2196,24 @@ fn a_raised_number_before_text_that_is_not() {
         assert_eq!(heights(&doc), first);
     }
 }
+
+/// What a file says of itself beside its text can be more than a line, also with nothing on the last one.
+#[test]
+fn words_about_a_file_in_lines() {
+    let rels = "<Relationships><Relationship Id=\"a\" Type=\"/officeDocument\" Target=\"word/document.xml\"/>\
+        <Relationship Id=\"c\" Type=\"/custom-properties\" Target=\"docProps/custom.xml\"/></Relationships>";
+    let custom = |says: &str| {
+        format!(
+            "<Properties xmlns:vt=\"v\"><property fmtid=\"x\" pid=\"2\" name=\"To\"><vt:lpwstr>{says}</vt:lpwstr></property>\
+             </Properties>"
+        )
+    };
+    let own = custom("one\r\n\r\ntwo&#13;\r\n");
+    let mut doc = opened(&p("a"), &[("_rels/.rels", rels), ("docProps/custom.xml", &own)]).document;
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        let text = parts.part("docprops/custom.xml");
+        assert!(text.contains("<vt:lpwstr>one\n\ntwo&#13;\n</vt:lpwstr>"), "{text}");
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}

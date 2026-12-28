@@ -214,7 +214,13 @@ impl<'a> Xml<'a> {
                 if self.over > 0 {
                     continue;
                 }
-                return Some(Event::Text(self.unescape(&rest[..end])));
+                let text = &rest[..end];
+                if text.contains('\r') {
+                    // Windows ends a line with two signs, which are one in XML; one that is meant has a number.
+                    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+                    return Some(Event::Text(Cow::Owned(self.unescape(&text).into_owned())));
+                }
+                return Some(Event::Text(self.unescape(text)));
             };
             if let Some(inside) = tag.strip_prefix("![CDATA[") {
                 let end = self.past(inside, "]]>");
@@ -351,7 +357,7 @@ impl<'a> Xml<'a> {
         (known.map_or_else(usual, |(_, ns)| *ns), name)
     }
 
-    fn unescape(&mut self, text: &'a str) -> Cow<'a, str> {
+    fn unescape<'t>(&mut self, text: &'t str) -> Cow<'t, str> {
         if !text.contains('&') {
             return Cow::Borrowed(text);
         }
