@@ -692,6 +692,28 @@ struct Count {
     asked: usize,
 }
 
+/// The document with its styles numbered as in a file, where one that somebody deleted leaves no gap.
+fn without_gaps(mut doc: Document) -> Document {
+    fn story(of: &mut Story, number: &impl Fn(u8) -> u8) {
+        for p in &mut of.paragraphs {
+            let p = &mut **p;
+            p.format.style = number(p.format.style);
+            p.change_format_on(0, |f| CharFormat { style: number(f.style), ..f.clone() });
+            let Some(table) = &mut p.table_before else { continue };
+            table.ruler.style = number(table.ruler.style);
+            table.cells.iter_mut().for_each(|cell| story(&mut cell.story, number));
+        }
+    }
+    let numbers: Vec<u8> = doc.styles.numbers().collect();
+    let number = |n: u8| (1..).zip(&numbers).find(|(_, was)| **was == n).map_or(0, |(now, _)| now);
+    doc.styles.0.retain(Option::is_some);
+    for style in doc.styles.0.iter_mut().flatten() {
+        (style.based_on, style.next) = (number(style.based_on), number(style.next));
+    }
+    std::iter::once(&mut doc.body).chain(&mut doc.footnotes).for_each(|s| story(s, &number));
+    doc
+}
+
 /// Two documents, of which one was written and the other is what was read, without what Word has another way for:
 /// - what is kept on a page is compared as Word has it;
 /// - the number of an item looks as the end of its paragraph does;
@@ -700,7 +722,7 @@ struct Count {
 /// - a tab stop beyond the end of the lines, which a paragraph has of a style that somebody chose for it, is at their end
 ///   once the file is read.
 fn alike(doc: &Document, back: &Document) -> [Document; 2] {
-    let [mut own, mut read] = [doc, back].map(without_bands);
+    let [mut own, mut read] = [doc, back].map(without_bands).map(without_gaps);
     // The room that a header had which nothing brings in any more.
     let shown = |stories: &[Story]| stories.iter().filter(|story| story.shows()).count();
     let has_room = |doc: &[Story], back: &[Story]| shown(doc) != shown(back) || shown(doc) == 0;
@@ -710,6 +732,7 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     if has_room(&doc.footers, &back.footers) {
         read.paper.footer = own.paper.footer;
     }
+    let [own_width, read_width] = [&own, &read].map(|doc| doc.paper.column_width().as_points());
     for (own, read) in own.body.paragraphs.iter_mut().zip(&mut read.body.paragraphs) {
         let (own, read) = (&mut **own, &mut **read);
         (read.keep, read.keep_anew) = (own.keep, own.keep_anew);
@@ -724,7 +747,8 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
         let [here, there] = [&own.ruler, &read.ruler].map(|f| [f.left_margin, f.first_line, f.right_margin]);
         if own.ruler.alignment != Alignment::Left
             && own.ruler.alignment == read.ruler.alignment
-            && here.iter().zip(&there).all(|(a, b)| (a.0 - b.0).abs() <= 5)
+            && (here.iter().zip(&there).all(|(a, b)| (a.0 - b.0).abs() <= 5)
+                || (own.left(own_width) - read.left(read_width)).abs() <= 0.25)
         {
             read.ruler = own.ruler.clone();
         }
@@ -803,6 +827,7 @@ fn alike_text(own: &mut Story, read: &mut Story, margin: i32) {
         let label =
             |p: &Content| Some((p.text().to_owned(), p.runs().first()?.of_word.as_ref()?.label.clone()?));
         if let (Some((text, own_label)), Some((back, label))) = (label(own), label(read))
+            && own_label.text != own_label.said
             && own_label.text == in_signs(&own_label.said)
             && back
                 .strip_prefix(&label.text)
@@ -833,6 +858,20 @@ fn alike_text(own: &mut Story, read: &mut Story, margin: i32) {
             let last = p.runs().last().filter(|run| run.len > 0).map(|run| level(&run.format));
             let is_other = |mark: &CharFormat| last.is_none() || last != Some(level(mark));
             p.mark = p.mark.take().filter(is_other);
+        }
+        // A picture that somebody made so small that it has no width or height has a point of it in Word.
+        let at: Vec<_> = own.text().char_indices().map(|(at, _)| at).collect();
+        for at in at {
+            let side = |[top, left, bottom, right]: [f64; 4]| (bottom - top).min(right - left);
+            if let (Some(small), Some(back)) = (own.graphic_at(at), read.graphic_at(at))
+                && side(small.picture()).min(side(small.frame())) < 1.0
+                && small.pict() == back.pict()
+                && back.width() == small.width().max(1.0)
+                && back.ascent() == small.ascent().max(1.0)
+            {
+                let small = Arc::clone(small);
+                read.set_graphic(at, small);
+            }
         }
         // The line between two tables is no text.
         let is_between = |p: &Content| {
@@ -1143,8 +1182,9 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     let is_at_its_end = tables.map(|table| table.rect.bottom).max() == Some(i16::MAX);
     let tall_rows = if is_at_its_end { back.left_out.tall_rows } else { 0 };
     // Word has no place for how near the text comes to a footer, which is asked about: then its pages begin elsewhere,
-    // and there can be none left for a header.
-    let has_other_pages = doc.paper.wrap != back.document.paper.wrap;
+    // and there can be none left for a header. So it is when the room was that of a header which no page has any more.
+    let room = |doc: &Document| [doc.paper.wrap, doc.paper.header, doc.paper.footer];
+    let has_other_pages = room(&doc) != room(&back.document);
     let bands = if has_other_pages { back.left_out.bands } else { 0 };
     // Of a link whose address does not show it is always told.
     if back.left_out != (LeftOut { links: back.left_out.links, tall_rows, bands, ..LeftOut::default() })
