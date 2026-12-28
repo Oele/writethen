@@ -60,9 +60,13 @@ fn png(_: &Graphic) -> Option<Arc<[u8]>> {
 
 /// Opens a file as a shell does, with a grey picture for each that it would decode.
 fn open_file(file: &[u8], metrics: &ScreenMetrics) -> Result<Opened, Refusal> {
+    read(file, &greys(file)?, metrics)
+}
+
+/// Its pictures, all of them grey.
+fn greys(file: &[u8]) -> Result<Vec<Option<Graphic>>, Refusal> {
     let grey = crate::rtf_read::Image { width: 2, height: 2, rgba: vec![0x80; 16] };
-    let pictures: Vec<_> = images(file)?.iter().map(|wanted| wanted.graphic(&grey)).collect();
-    read(file, &pictures, metrics)
+    Ok(images(file)?.iter().map(|wanted| wanted.graphic(&grey)).collect())
 }
 
 // What a document has of Word.
@@ -889,9 +893,8 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     if let Some(wrong) = is_wrong_xml(&written.bytes) {
         return Err(format!("XML: {wrong}"));
     }
-    let grey = |_: &Wanted| None;
-    let pictures: Vec<_> =
-        images(&written.bytes).map_err(|e| format!("opens: {e:?}"))?.iter().map(grey).collect();
+    // One of the file's own is there as it was, and only a shell can read it.
+    let pictures = greys(&written.bytes).map_err(|e| format!("opens: {e:?}"))?;
     let back = read(&written.bytes, &pictures, metrics).map_err(|e| format!("opens: {e:?}"))?;
     // Of a link whose address does not show it is always told.
     if back.left_out != (LeftOut { links: back.left_out.links, ..LeftOut::default() })

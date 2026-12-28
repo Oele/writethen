@@ -7,6 +7,7 @@ use crate::docx_read::{Loss, Losses};
 use crate::format::Tab;
 use crate::of_word::Lines;
 use crate::session::Session;
+use crate::style;
 
 /// The parts of a file by their names.
 struct Parts(Vec<(String, String)>);
@@ -1914,6 +1915,34 @@ fn how_a_paragraph_stands_in_the_outline() {
         s.type_text("\n");
     });
     assert_eq!(saved(&doc).part("word/document.xml").matches("<w:outlineLvl w:val=\"2\"/>").count(), 2);
+}
+
+/// The styles that every document has are there again too, though the text has none of them and Word does not list them,
+/// and the others keep their numbers behind them.
+#[test]
+fn styles_that_no_text_has() {
+    let styles = [
+        "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:qFormat/><w:rPr><w:b/>\
+            <w:sz w:val=\"28\"/></w:rPr></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Header\"><w:name w:val=\"header\"/><w:uiPriority w:val=\"99\"/><w:pPr>\
+            <w:jc w:val=\"right\"/></w:pPr></w:style>",
+    ];
+    let of = |id: &str| p("a").replace("<w:p>", &format!("<w:p><w:pPr><w:pStyle w:val=\"{id}\"/></w:pPr>"));
+    let mut doc = opened(&(of("Heading1") + &of("Header")), &[("styles", &styles.concat())]).document;
+    doc.body.paragraphs.pop();
+    let looks = |doc: &Document| {
+        let heading = doc.styles.get(doc.body.paragraphs[0].format.style).unwrap().clone();
+        let header = doc.styles.get(style::HEADER).unwrap().clone();
+        assert_eq!((&heading.name[..], heading.chars.size, heading.chars.bold), ("Heading 1", 14, true));
+        assert!(doc.body.paragraphs[0].runs()[0].format.bold);
+        (heading, header, doc.styles.get(style::TABLE).unwrap().clone())
+    };
+    let before = looks(&doc);
+    for _ in 0..2 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(looks(&doc), before);
+    }
 }
 
 /// Styles have the names that they had in the file, also those that are longer than names are here, and Word lists them

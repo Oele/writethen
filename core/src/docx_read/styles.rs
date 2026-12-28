@@ -184,12 +184,12 @@ impl Styles {
 
         let normal =
             normal.or_else(|| raw.iter().find(|s| !s.character && s.name == "Normal").map(|s| s.id.clone()));
-        let wanted = wanted(&raw, used, normal.as_deref());
+        let wanted = wanted(&raw, used, normal.as_deref(), names.r.ours);
         // Those that every document has go by their numbers, and the others come after them. Older documents
         // have styles of their own under some of these.
         let mut next = i32::from(style::TABLE) + 1;
-        let in_order = raw.iter().filter(|s| wanted.contains(&(s.character, s.id.as_str())));
-        for (s, at) in in_order.zip(1..) {
+        let is_wanted = |s: &Raw| wanted.contains(&(s.character, s.id.as_str()));
+        for (s, at) in raw.iter().zip(1..).filter(|(s, _)| is_wanted(s)) {
             let own = OWN_STYLES.iter().find(|own| own.id == s.id).map(|own| i32::from(own.number));
             let own = own.or((at <= i32::from(style::TABLE)).then_some(at)).filter(|_| names.r.ours);
             let n = own.unwrap_or(next);
@@ -212,7 +212,7 @@ impl Styles {
         });
         styles.shown_tabs = (has_own && as_written).then(HashMap::new);
         styles.once_ours = names.r.ours || raw.iter().any(|s| s.character && s.name == OF_NUMBERS);
-        for s in raw.iter().filter(|s| wanted.contains(&(s.character, s.id.as_str()))) {
+        for s in raw.iter().filter(|s| is_wanted(s)) {
             let n = styles.number(&s.id, s.character).expect("just numbered");
             let own = OWN_STYLES.iter().find(|own| names.r.ours && own.id == s.id);
             let name = own.map_or_else(
@@ -386,14 +386,21 @@ impl Styles {
 
 /// The styles that a document gets: those its text has, those the user of Word sees in the list, and what they
 /// are based on. Where these are more than a document can have, it has none that only stands in the list.
-fn wanted<'a>(raw: &'a [Raw], used: &HashSet<String>, normal: Option<&str>) -> HashSet<(bool, &'a str)> {
+/// A file of WriteThen's own has those that every document has, also where Word does not list them.
+fn wanted<'a>(
+    raw: &'a [Raw],
+    used: &HashSet<String>,
+    normal: Option<&str>,
+    ours: bool,
+) -> HashSet<(bool, &'a str)> {
     let has = |s: &Raw, name: &str| s.node.child(name).is_some_and(|n| on(n));
     let is_shown = |s: &Raw| {
         // Half of a style for both paragraphs and characters.
         let half = s.character && s.node.child("link").is_some();
         (has(s, "qFormat") || is_custom(s)) && !has(s, "semiHidden") && !half
     };
-    let is_used = |s: &Raw| used.contains(&s.id) || normal == Some(s.id.as_str());
+    let is_own = |s: &Raw| ours && OWN_STYLES.iter().any(|own| own.id == s.id);
+    let is_used = |s: &Raw| used.contains(&s.id) || normal == Some(s.id.as_str()) || is_own(s);
     let all = with_bases(raw, |s| is_shown(s) || is_used(s));
     // They are numbered in a byte, and each document has some of its own.
     if all.len() + OWN_STYLES.len() < usize::from(u8::MAX) { all } else { with_bases(raw, is_used) }
