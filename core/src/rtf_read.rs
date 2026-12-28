@@ -1139,10 +1139,8 @@ impl<'a> Reader<'a> {
             return self.put_boxes();
         }
         // The table stays on its page if the text below it begins another one.
-        if self.literal && para.new_page && self.in_body() && !self.builder().rows.is_empty() {
-            let between = self.between();
-            let between = self.end_table(between);
-            self.done(between);
+        if self.literal && para.new_page && self.in_body() {
+            self.end_rows();
         }
         if !self.builder().rows.is_empty() {
             paragraph = self.end_table(paragraph);
@@ -1340,6 +1338,17 @@ impl<'a> Reader<'a> {
             }
         }
         paragraph
+    }
+
+    /// The table that was read ends here, whatever comes now.
+    pub(crate) fn end_rows(&mut self) {
+        // In a text box it is text.
+        if self.in_box || self.builder().rows.is_empty() {
+            return;
+        }
+        let between = self.between();
+        let between = self.end_table(between);
+        self.done(between);
     }
 
     fn done(&mut self, mut paragraph: Paragraph) {

@@ -1168,6 +1168,8 @@ impl<'p> Walker<'p> {
         }
         self.end_text();
         let r = &mut self.names.r;
+        // Nothing need be between two tables.
+        r.end_rows();
         let of = [self.old_tables, r.ours];
         self.tables += 1;
         let table = tables::plan(xml.clone(), &self.styles.tables, r.text_width(), of, self.tables);

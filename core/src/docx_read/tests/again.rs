@@ -2103,3 +2103,31 @@ fn letters_that_fit_together() {
     let own = saved(&Document::from_text("a", false));
     assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
 }
+
+/// Two tables with nothing between them are two, each with its own room in the cells and its own place on the page.
+#[test]
+fn two_tables_in_a_row() {
+    let place = |x: usize| {
+        format!("<w:tblpPr w:vertAnchor=\"text\" w:horzAnchor=\"margin\" w:tblpX=\"{x}\" w:tblpY=\"20\"/>")
+    };
+    let room = |wide: usize| {
+        format!(
+            "<w:tblCellMar><w:left w:w=\"{wide}\" w:type=\"dxa\"/><w:right w:w=\"{wide}\" w:type=\"dxa\"/></w:tblCellMar>"
+        )
+    };
+    let of = |x: usize, wide: usize, n: usize| {
+        table(&place(x), n..n + 1).replace("</w:tblPr>", &format!("{}</w:tblPr>", room(wide)))
+    };
+    let mut doc = opened(&(of(100, 70, 1) + &of(300, 200, 2) + &p("after")), &[]).document;
+    for _ in 0..2 {
+        assert_eq!(doc.body.paragraphs.iter().filter(|p| p.table_before.is_some()).count(), 2);
+        let parts = saved(&doc);
+        let tables: Vec<_> = parts.part("word/document.xml").split("<w:tbl>").skip(1).collect();
+        for (text, (x, wide)) in tables.iter().zip([(100, 70), (300, 200)]) {
+            assert!(text.contains(&place(x)), "{text}");
+            assert!(text.contains(&format!("<w:left w:w=\"{wide}\" w:type=\"dxa\"/>")), "{text}");
+        }
+        assert_eq!(tables.len(), 2);
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}
