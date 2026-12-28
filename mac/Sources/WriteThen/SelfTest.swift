@@ -283,6 +283,7 @@ final class SelfTest {
         try clusters()
         try textInPictures()
         try placesOnPaper()
+        linesOfCells()
         try newYork()
         try fractionalWidths()
         try zoom()
@@ -1374,6 +1375,25 @@ final class SelfTest {
             expect(zip(ink, place).allSatisfy { abs($0 - $1) < 2 }, "a line's place on paper \(name): \(ink) for \(place)")
         }
         document.close()
+    }
+
+    /// A line that only the upper of two cells has is there on paper, though the lower one covers its place. A document
+    /// of Word may have it so: WriteThen's own commands give both cells the line between them.
+    private func linesOfCells() {
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 50, pixelsHigh: 41, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        guard let image = rep, let context = NSGraphicsContext(bitmapImageRep: image)?.cgContext, let bytes = image.bitmapData
+        else { return expect(false, "a picture of two cells") }
+        let white = Colour(red: 65535, green: 65535, blue: 65535)
+        let line = Rect(x: 0, y: 20, width: 50, height: 1)
+        let upper = Printed.Box(Rect(x: 0, y: 0, width: 50, height: 21), fill: white, rules: [line])
+        let lower = Printed.Box(Rect(x: 0, y: 20, width: 50, height: 21), fill: white)
+        Drawing(context: context, picture: { _ in nil }).draw([upper, lower])
+        context.flush()
+        // Rows as far from the middle on both sides, whichever of them is the first.
+        let inks = [10, 20, 30].map { bytes[$0 * image.bytesPerRow + 4 * 25] }
+        expect(inks == [255, 0, 255], "the line that only the upper of two cells has: \(inks)")
     }
 
     /// New York, whose place another font takes: larger, so that its letters need not stand far apart, on lines as

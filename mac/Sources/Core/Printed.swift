@@ -7,6 +7,11 @@ public final class Printed {
         public let fill: Colour
         public let rules, dotted: [Rect]
 
+        public init(_ rect: Rect, fill: Colour, rules: [Rect] = [], dotted: [Rect] = []) {
+            (x, y, width, height) = (rect.x, rect.y, rect.width, rect.height)
+            (self.fill, self.rules, self.dotted) = (fill, rules, dotted)
+        }
+
         public var rect: Rect { Rect(x: x, y: y, width: width, height: height) }
     }
 

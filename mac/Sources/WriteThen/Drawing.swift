@@ -86,19 +86,24 @@ struct Drawing {
 
     /// A printed page, from the paper's corner.
     func draw(_ page: Printed.Page) {
+        draw(page.boxes)
+        page.lines.forEach(draw)
+        context.setFillColor(Self.black)
+        page.rules.forEach { context.fill($0.cg) }
+    }
+
+    /// The cells of a printed page's tables.
+    func draw(_ boxes: [Printed.Box]) {
         // A cell covers the edge of the one above it, whose line is there.
-        for box in page.boxes {
+        for box in boxes {
             context.setFillColor(box.fill.cg)
             context.fill(box.rect.cg)
         }
         context.setFillColor(Self.black)
-        for box in page.boxes {
+        for box in boxes {
             box.rules.forEach { context.fill($0.cg) }
             box.dotted.forEach(drawDotted)
         }
-        page.lines.forEach(draw)
-        context.setFillColor(Self.black)
-        page.rules.forEach { context.fill($0.cg) }
     }
 
     // MARK: Lines
