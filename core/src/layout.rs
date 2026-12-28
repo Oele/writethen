@@ -1328,6 +1328,8 @@ fn width_styles(f: &CharFormat) -> u8 {
 #[derive(Default)]
 pub struct ScreenMetrics {
     families: HashMap<String, i32>,
+    /// The family that all others are measured as; otherwise nothing is known of them, and they have no size.
+    others: Option<i32>,
     /// (family, size, style) to the first character code and the widths from there.
     bitmaps: HashMap<(i32, u16, u8), (u32, Vec<i32>)>,
     /// (family, size, style) to the bitmap font's ascent and descent.
@@ -1358,6 +1360,16 @@ const OWN_EXTRAS: i32 = 0x1000;
 const NO_TABLES: i32 = 0x4000;
 
 impl ScreenMetrics {
+    /// Every font that it does not know is as wide and as high as this one, for documents with the fonts of today.
+    pub fn with_others_as(mut self, font: &str) -> ScreenMetrics {
+        self.others = self.families.get(font).copied();
+        self
+    }
+
+    fn family(&self, format: &CharFormat) -> Option<i32> {
+        self.families.get(&*format.font).copied().or(self.others)
+    }
+
     pub fn parse(text: &str) -> ScreenMetrics {
         let mut m = ScreenMetrics::default();
         for line in text.lines() {
@@ -1469,7 +1481,7 @@ impl ScreenMetrics {
 
     /// The family's number and the character's code.
     fn family_and_code(&self, format: &CharFormat, c: char) -> Option<(i32, u32)> {
-        let family = *self.families.get(&*format.font)?;
+        let family = self.family(format)?;
         Some((family, crate::mac_roman::encode_char(c).map_or(u32::from(b'?'), u32::from)))
     }
 }
@@ -1495,7 +1507,7 @@ impl Metrics for ScreenMetrics {
     /// down, shadow one up and two down. (The sums give WriteNow's line heights for Geneva 12,
     /// 17 and 18 pixels; how they split around the baseline is an assumption.)
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
-        let Some(&family) = self.families.get(&*format.font) else { return (0.0, 0.0) };
+        let Some(family) = self.family(format) else { return (0.0, 0.0) };
         let wanted = width_styles(format);
         let drawn = self.drawn(family, format.size, wanted);
         let added = wanted & !drawn.0;
@@ -1514,7 +1526,7 @@ impl Metrics for ScreenMetrics {
     /// What the bitmap font says its widest character is, or the outline font, rounded up; the
     /// styles add to it what they add to a character (LD2).
     fn widest(&self, format: &CharFormat) -> f64 {
-        let Some(&family) = self.families.get(&*format.font) else { return 0.0 };
+        let Some(family) = self.family(format) else { return 0.0 };
         let wanted = width_styles(format);
         let (style, bitmap) = self.drawn(family, format.size, wanted);
         let of = |size: u16| self.widest.get(&(family, size, style)).copied().map_or(0.0, f64::from);

@@ -1407,8 +1407,7 @@ fn go_on(
     let begins = std::env::var("WORD_MONKEY_BEGINS").ok().and_then(|n| n.parse().ok()).unwrap_or(seed % 8);
     if begins < 2 {
         let doc = if begins == 1 {
-            crate::wn::read(&crate::wn_write::write(&s.document(), metrics))
-                .map_err(|e| format!("own: {e:?}"))?
+            crate::wn::read(&s.saved(&s.place())).map_err(|e| format!("own: {e:?}"))?
         } else {
             Document::default()
         };
@@ -1495,7 +1494,8 @@ fn edited_and_saved_again_and_again() {
     let (seeds, steps, start) = (of(0, 40), of(1, 60), of(2, 0));
     let metrics = std::env::var("WRITETHEN_LAB").ok().filter(|_| !numbers.is_empty());
     let metrics = metrics.map(|lab| std::fs::read_to_string(format!("{lab}/metrics.txt")).unwrap());
-    let metrics = metrics.map_or_else(ScreenMetrics::default, |text| ScreenMetrics::parse(&text));
+    let metrics = metrics
+        .map_or_else(ScreenMetrics::default, |text| ScreenMetrics::parse(&text).with_others_as("Times"));
     let files = files();
     let watch = Watch::new(std::time::Duration::from_secs(if numbers.is_empty() { 60 } else { 30 }));
     let folder = std::env::var("WORD_MONKEY_OUT").ok();
