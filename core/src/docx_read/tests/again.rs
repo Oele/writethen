@@ -2297,3 +2297,25 @@ fn a_stop_at_an_end_that_moved() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
 }
+
+/// Between the items of a list there is often none of the room that they have. A table that somebody puts there is as
+/// one of them, and there is still none when the file is opened again.
+#[test]
+fn no_room_above_a_table_between_items() {
+    let styles = "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>\
+        <w:style w:type=\"paragraph\" w:styleId=\"Items\"><w:name w:val=\"Items\"/><w:pPr><w:spacing w:before=\"60\" \
+        w:after=\"200\"/><w:contextualSpacing/></w:pPr></w:style>";
+    let item = p("a").replace("<w:p>", "<w:p><w:pPr><w:pStyle w:val=\"Items\"/></w:pPr>");
+    let doc = opened(&(item.repeat(3) + &p("b")), &[("styles", styles)]).document;
+    let mut doc = edited(doc, |s| {
+        s.caret(Position::new(1, 1));
+        s.insert_table_with(1, 2, 2);
+    });
+    let gaps = |doc: &Document| (0..doc.body.paragraphs.len()).map(|i| doc.body.gaps(i)).collect::<Vec<_>>();
+    let first = gaps(&doc);
+    assert!(doc.body.paragraphs.iter().any(|p| p.table_before.is_some()));
+    for _ in 0..2 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(gaps(&doc), first);
+    }
+}

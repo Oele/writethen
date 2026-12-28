@@ -568,12 +568,22 @@ fn one_picture(out: &mut String, graphic: &Graphic, form: &str, size: [i64; 2], 
     out.push('}');
 }
 
-/// A paragraph's room with that of the tables next to it, which have none in RTF and in Word.
+/// A paragraph's room with that of the tables next to it, which have none in RTF and in Word, and no style: what there is
+/// between them here.
 pub(crate) fn room_beside_tables(story: &Story, i: usize) -> Room {
-    let table = |i: usize| story.paragraphs.get(i)?.table_before.as_deref().map(|t| t.ruler.room);
-    let mut room = story.paragraphs[i].format.room;
-    room.above = room.above.max(table(i).map_or(Twips(0), |t| t.below));
-    room.below = room.below.max(table(i + 1).map_or(Twips(0), |t| t.above));
+    let table = |i: usize| story.paragraphs.get(i)?.table_before.as_deref().map(|t| &t.ruler);
+    let own = &story.paragraphs[i].format;
+    let (mut room, plain) = (own.room, ParaFormat::default());
+    let differs = |two: [&ParaFormat; 2], then: [&ParaFormat; 2]| {
+        let room = Room::exactly_between(two[0], two[1]);
+        Some(room).filter(|room| *room != Room::exactly_between(then[0], then[1]))
+    };
+    if let Some(above) = table(i).and_then(|table| differs([table, own], [&plain, own])) {
+        room.above = above;
+    }
+    if let Some(below) = table(i + 1).and_then(|table| differs([own, table], [own, &plain])) {
+        room.below = below;
+    }
     room
 }
 

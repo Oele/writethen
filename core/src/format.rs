@@ -350,10 +350,15 @@ impl Room {
     /// What there is of it between two paragraphs, in whole points as all heights are: the larger one of what the
     /// upper one has below it and the lower one above.
     pub fn between(upper: &ParaFormat, lower: &ParaFormat) -> f64 {
+        Room::points(Room::exactly_between(upper, lower))
+    }
+
+    /// The same before it is rounded.
+    pub(crate) fn exactly_between(upper: &ParaFormat, lower: &ParaFormat) -> Twips {
         let own = |f: &ParaFormat, room: Twips| {
             if f.room.none_between && upper.style == lower.style { Twips(0) } else { room }
         };
-        Room::points(own(upper, upper.room.below).max(own(lower, lower.room.above)))
+        own(upper, upper.room.below).max(own(lower, lower.room.above))
     }
 
     /// It with each of its parts that is as it `was` become as it is `now`.
