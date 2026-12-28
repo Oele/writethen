@@ -2143,7 +2143,7 @@ fn dots_to_a_tab_stop_beyond_the_lines() {
     assert_eq!(back.body.paragraphs[0].leader_at(11), Some('.'));
 
     // With more room for headers the margins are no longer those of the file, and the stop stays where it is.
-    doc.paper.header = doc.paper.header + Twips(400);
+    doc.paper.header += Twips(400);
     let written = crate::docx::to_docx_with(&doc, &Even, &|_| None);
     assert!(!written.own);
     let back = read(&written.bytes, &[], &Even).unwrap().document;
@@ -2231,6 +2231,17 @@ fn a_stop_beyond_the_lines_of_another_page() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
         assert_eq!(end(&doc), Twips(1800 + 8300));
     }
+
+    // With a line that begins farther to the left all of the page's text does so in the file, and the stop stays there.
+    let mut wide = doc.body.paragraphs[0].clone();
+    (wide.format.left_margin, wide.format.first_line) = (Twips(400), Twips(400));
+    (wide.format.tabs, wide.unseen) = (Vec::new(), None);
+    doc.body.paragraphs.push(wide);
+    let parts = saved(&doc);
+    assert!(parts.part("word/document.xml").contains(" w:left=\"400\""));
+    assert!(parts.paragraphs()[0].contains("w:pos=\"10401\""), "{}", parts.paragraphs()[0]);
+    doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    assert_eq!(end(&doc), Twips(1800 + 8300));
 }
 
 /// The number of an item is raised or lowered as its paragraph's mark is, which can be otherwise than the text.

@@ -786,8 +786,7 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     };
     let mut both = [stories(&mut own), stories(&mut read)];
     let [a, b] = &mut both;
-    let margin = back.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
-    a.iter_mut().zip(b).for_each(|(own, read)| alike_text(own, read, margin));
+    a.iter_mut().zip(b).for_each(|(own, read)| alike_text(own, read));
     let [a, b] = both;
     for (doc, mut all) in [(&mut own, a), (&mut read, b)] {
         doc.footnotes = all.split_off(1);
@@ -802,24 +801,24 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
 }
 
 /// Puts a tab stop beyond the end of the lines at their end, where it is in what was read.
-fn to_the_end(own: &mut Content, read: &Content, margin: i32) {
+fn to_the_end(own: &mut Content, read: &Content) {
     if let Some((here, there)) = read.unseen.as_ref().and_then(|unseen| unseen.1)
         && let Some(at) = read.format.tabs.iter().position(|tab| tab.position == here)
         && let Some(tab) = own.format.tabs.get_mut(at).filter(|tab| tab.kind == TabKind::Right)
-        && tab.position == crate::rtf_read::quarter(margin + there)
+        && tab.position == crate::rtf_read::quarter(there)
     {
         tab.position = here;
     }
 }
 
-fn alike_text(own: &mut Story, read: &mut Story, margin: i32) {
+fn alike_text(own: &mut Story, read: &mut Story) {
     // Whether a number is before the text of the paragraph in Word.
     let mut is_item = false;
     for (own, read) in own.paragraphs.iter_mut().zip(&mut read.paragraphs) {
         let (own, read) = (&mut **own, &mut **read);
         if let (Some(own), Some(read)) = (&mut own.table_before, &mut read.table_before) {
             let cells = own.cells.iter_mut().zip(&mut read.cells);
-            cells.for_each(|(own, read)| alike_text(&mut own.story, &mut read.story, margin));
+            cells.for_each(|(own, read)| alike_text(&mut own.story, &mut read.story));
         }
         // Three signs are twice in one font, and a letter in a font that has only signs is a sign in Word.
         let count = |p: &Content| p.text().chars().count();
@@ -883,7 +882,7 @@ fn alike_text(own: &mut Story, read: &mut Story, margin: i32) {
         if is_between(own) && is_between(read) {
             (read.format, read.mark) = (own.format.clone(), own.mark.clone());
         }
-        to_the_end(own, read, margin);
+        to_the_end(own, read);
         // Of two at one place it is the first that counts, and one at the very left never does.
         own.format.tabs.dedup_by_key(|tab| tab.position);
         for p in [&mut *own, &mut *read] {
@@ -1136,11 +1135,10 @@ fn as_high(doc: &Document, back: &Document) -> Document {
         }
     }
     // One that nothing brings in is left out, so that others have their numbers.
-    let margin = back.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
     let bands = back.headers.iter().chain(&back.footers).flat_map(|story| &story.paragraphs);
     let far: Vec<(Twips, Twips)> = bands
         .filter_map(|p| p.unseen.as_ref()?.1)
-        .map(|(here, there)| (crate::rtf_read::quarter(margin + there), here))
+        .map(|(here, there)| (crate::rtf_read::quarter(there), here))
         .collect();
     let column = doc.paper.column_width();
     for p in doc.headers.iter_mut().chain(&mut doc.footers).flat_map(|story| &mut story.paragraphs) {

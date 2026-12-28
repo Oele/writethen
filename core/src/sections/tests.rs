@@ -77,8 +77,9 @@ pub(crate) fn bands_differ(
         let (word, read) = std::iter::from_fn(|| Some((word.next()?, read.next().unwrap_or("nothing"))))
             .find(|(a, b)| a != b)
             .unwrap_or_default();
+        let parted = crate::random::parted(word, read).unwrap_or_default();
         format!(
-            "page {page}:\n  own {own:.300}\n  word {word:.300}\n  read {read:.300}\n  {sections:.300?}\n  {doc:.2000}\n  {back:.2000}"
+            "page {page}, in the file and read:{parted}\n  own {own:.300}\n  {sections:.300?}\n  {doc:.2000}\n  {back:.2000}"
         )
     };
     // A marker beside a large picture or in a word that is parted may give the line another end.

@@ -28,7 +28,8 @@ pub struct OfWord {
 
 /// What the file says of a paragraph or a style that shows nowhere here: how it stands in the outline, whether its words
 /// are hyphenated, and the like. The words are in the order in which they stand there, by their place among others.
-/// And a tab stop beyond the end of the lines: where it is here, which is at their end, and where it is in the file.
+/// And a tab stop beyond the end of the lines: where it is here, which is at their end, and how far from the paper's
+/// left edge it is in the file.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Unseen([String; 5], pub(crate) Option<(Twips, i32)>);
 

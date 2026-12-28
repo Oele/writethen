@@ -1173,7 +1173,7 @@ impl<'a> Reader<'a> {
         let there =
             para.tabs.iter().map(|t| t.at).find(|at| quarter(left.saturating_add(*at)) == stop.position)?;
         stop.position = end;
-        Some((end, there))
+        Some((end, left.saturating_add(there)))
     }
 
     /// There is no room in a web page above what a page or a cell begins with, and none between the items of a list.
@@ -1225,7 +1225,7 @@ impl<'a> Reader<'a> {
         let beyond = paragraph.unseen.as_ref().and_then(|unseen| unseen.1);
         let leader = |stop: Twips| {
             let to = para.tabs.iter().find(|t| match beyond {
-                Some((here, there)) if stop == here => t.at == there,
+                Some((here, there)) if stop == here => origin.0.saturating_add(t.at) == there,
                 _ => quarter(origin.0.saturating_add(t.at)) == stop,
             });
             to.and_then(|t| t.leader)

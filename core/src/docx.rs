@@ -1281,7 +1281,7 @@ fn beyond(p: &Paragraph, edges: Edges) -> Option<(i32, i32)> {
     if here != end_of_lines(edges.column?, &p.format) {
         return None;
     }
-    Some((edges.place(edges.exact[0], here - edges.left), there))
+    Some((edges.place(edges.exact[0], here - edges.left), there.saturating_sub(edges.exact[0])))
 }
 
 /// Where the lines of a paragraph end in a column this wide, as far as a tab stop can be told.
