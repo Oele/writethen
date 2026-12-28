@@ -311,7 +311,7 @@ pub struct Column {
 }
 
 pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
-    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+    let metrics = &Widths::new(metrics, doc.paper.fractional);
     let mut lines = Vec::new();
     let mut body = Vec::new();
     let mut y = 0.0;
@@ -364,13 +364,13 @@ pub fn column(doc: &Document, metrics: &dyn Metrics) -> Column {
 
 /// The footnotes' line heights, in order; a table is one line.
 pub fn note_heights(doc: &Document, metrics: &dyn Metrics) -> Vec<Vec<f64>> {
-    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+    let metrics = &Widths::new(metrics, doc.paper.fractional);
     (0..doc.footnotes.len()).map(|i| StoryLines::note(i, doc, metrics).heights()).collect()
 }
 
 /// How high the text of a header or a footer is.
 pub(crate) fn band_height(doc: &Document, story: &Story, metrics: &dyn Metrics) -> f64 {
-    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let metrics = &OnPaper(Widths::new(metrics, doc.paper.fractional));
     let first = usize::from(doc.numbering.first_page);
     StoryLines::band(story, first, doc, metrics).heights().iter().sum()
 }
@@ -472,7 +472,7 @@ impl<'a> StoryLines<'a> {
 /// The pages of a document. Headers and footers apply from the first page; a header or footer
 /// marker in the main text makes the next one apply from the page the marker is on.
 pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
-    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let metrics = &OnPaper(Widths::new(metrics, doc.paper.fractional));
     let frame = PageFrame::of(&doc.paper);
     let Column { lines: column, body, notes } = column(doc, metrics);
     let windows = paginate(&column, &notes, &frame);
@@ -567,7 +567,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
 
 /// Which header and footer each page shows, as indices into the document's.
 pub(crate) fn bands(doc: &Document, metrics: &dyn Metrics) -> Vec<[usize; 2]> {
-    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let metrics = &OnPaper(Widths::new(metrics, doc.paper.fractional));
     let Column { lines, body, notes } = column(doc, metrics);
     bands_of(doc, &body, &paginate(&lines, &notes, &PageFrame::of(&doc.paper)))
 }
@@ -626,7 +626,7 @@ pub(crate) struct Top {
 }
 
 pub(crate) fn starts(doc: &Document, metrics: &dyn Metrics) -> Starts {
-    let metrics = &OnPaper(Widths { metrics, fractional: doc.paper.fractional });
+    let metrics = &OnPaper(Widths::new(metrics, doc.paper.fractional));
     let Column { lines, body, notes } = column(doc, metrics);
     let windows = paginate(&lines, &notes, &PageFrame::of(&doc.paper));
     let [headers, footers] = markers_of(doc, &body, &windows);

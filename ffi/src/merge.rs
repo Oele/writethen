@@ -31,7 +31,7 @@ pub unsafe extern "C" fn wt_merge_new(
     let Some(mut merge) = Merge::new(letter.document(), number(from), number(to)) else {
         return std::ptr::null_mut();
     };
-    merge.language = letter.language;
+    merge.language = letter.language();
     Box::into_raw(Box::new(WtMerge(merge, ShellMetrics::new(metrics), String::new())))
 }
 

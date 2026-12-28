@@ -225,13 +225,13 @@ impl<M: Metrics> Session<M> {
             fractional: self.metrics.fractional,
         };
         let mut kept = self.kept.borrow_mut();
-        if kept.clock != (self.clock, self.language) {
+        if kept.clock != (self.clock(), self.language()) {
             kept.forget_dated();
-            kept.clock = (self.clock, self.language);
+            kept.clock = (self.clock(), self.language());
         }
         if kept.shows != shows {
             let file = kept.file.take();
-            *kept = Kept { shows, clock: (self.clock, self.language), file, ..Kept::default() };
+            *kept = Kept { shows, clock: (self.clock(), self.language()), file, ..Kept::default() };
         }
         kept
     }
@@ -265,7 +265,8 @@ impl<M: Metrics> Session<M> {
             return there.layout.clone();
         }
         let form = (width, !part.in_main_text());
-        let (date, time) = (&self.clock.date_text(self.language), &self.clock.time_text(self.language));
+        let (date, time) =
+            (&self.clock().date_text(self.language()), &self.clock().time_text(self.language()));
         let shown = &self.shown(form.1, date, time);
         #[expect(clippy::mutable_key_type, reason = "a paragraph is equal, and has its hash, by its content")]
         let lines = kept.lines.entry(form).or_default();
@@ -736,14 +737,24 @@ mod tests {
     #[test]
     fn the_clock_changes_what_shows_it() {
         let s = &mut long(900);
-        let minute = |minute| move |s: &mut Session<Even>| s.clock.minute = minute;
+        let minute = |minute| {
+            move |s: &mut Session<Even>| {
+                s.set_clock(Clock { minute, ..s.clock() });
+            }
+        };
         assert_eq!(work(s, minute(1)), [0, 0, 0]);
         s.type_text(&special::TIME.to_string());
         s.rest.footnotes[7].paragraphs[0].insert(2, &special::DATE.to_string(), &CharFormat::default());
         s.window_view();
         assert_eq!(work(s, minute(2)), [1, 1, 1]);
         s.check_kept();
-        assert_eq!(work(s, |s| s.clock.day += 9), [1, 1, 1], "two digits");
+        assert_eq!(
+            work(s, |s| {
+                s.set_clock(Clock { day: s.clock().day + 9, ..s.clock() });
+            }),
+            [1, 1, 1],
+            "two digits"
+        );
         s.check_kept();
     }
 

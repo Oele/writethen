@@ -182,7 +182,7 @@ mod tests {
         for (name, of, want) in cases {
             let Ok(log) = std::fs::read_to_string(lab.join(format!("docs/N2/{name}.log"))) else { continue };
             let mut s = crate::session::Session::new(&metrics);
-            s.clock = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 7, minute: 30 };
+            s.set_clock(crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 7, minute: 30 });
             log.lines().for_each(|line| s.apply(line).unwrap_or_else(|e| panic!("{name}: {e}")));
             let c = s.count();
             let got = format!(

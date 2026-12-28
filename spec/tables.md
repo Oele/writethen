@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 to T23 and TH1, some 500 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 440 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 to T24 and TH1, some 500 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 440 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
 
 All of it was measured, or measured again, in an emulator without the JIT (from 2026-12-23). With the JIT WriteNow miscounted in tables, and an earlier version of this page described that ([harness/README.md](../harness/README.md), "Pitfalls").
 
@@ -91,6 +91,8 @@ Cells cut in two (tools 5 and 6) or joined (tool 7) leave a table whose lines in
 - When a cell comes to need less, its rows shrink the same way, but not below what the other cells need: 41 and 44 became 33 and 36 for 69 (T15 fourback); 34 and 35 became 21 and 22, and 54 and 31 became 37 and 22, where C1 and C2 needed 21 and 21, or 37 and 21 (four, shrinkpast: the last row gets what is left of the sum of those needs, then each at least its own). A row beside a cell over two rows keeps what that cell needs (besidefull).
 - Only an edit that makes a cell need less shrinks a row: the empty copy of a row of two lines kept its 38 points, also when a letter was typed in it (T10 add, T15 copied).
 - Page Setup's Fractional Widths may take a cell's text another number of lines (T23: a text in Times 12 of one line without them and of two with them, in the first of two rows; `on` twice, the others once). Turned on, the row grew from 22 to 38 points as the dialog closed, and Undo made it 22 again; turned off, the text went back to one line and the row kept its 38. The core does the same with every table of the document.
+- An updating date or time is as wide in a cell as what it shows, and the row as high as that makes it (T24, in the same table; `insert` three times, the others once). Put in behind the nearly full line the date came on a line of its own and the row grew from 22 to 38 points, as with the same date as Fixed Text; Undo made it 22 again. A document whose row had the height of the line without the date (`open`) had one of 38 points as soon as it was opened, and when it was saved after a letter. With Show Markers the date's icon stayed on the second line, and a letter typed behind it too. The core makes such rows higher when the shell tells it the date and time, first as a document opens; that counts as no change to it. A row stays as high when a later date is shorter.
+- With Show Markers the icons of a cell's text show there too, and what they push over the cell's inner edge is cut off (T23 shown; [screen.md](screen.md)): WriteNow cuts through a letter, WriteThen leaves out the letters that do not fit as a whole.
 
 ## The Borders dialog
 

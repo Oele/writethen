@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use crate::clock::Clock;
 use crate::cluster::{self, clusters, compose};
 use crate::definition::Definition;
 use crate::document::{Attached, Break, Document, Marks, Pages, Paper, Paragraph, Position, Story, special};
@@ -272,11 +273,9 @@ pub struct Session<M: Metrics> {
     /// Another one, "Preserve … after Editing Custom Style" turned off: when a style is edited, its
     /// text loses what was changed by hand (PR1).
     pub drop_changes: bool,
-    /// The date and time Insert Date/Time… uses; the shell keeps it current.
-    pub clock: crate::clock::Clock,
     /// The language of what is shown: of dates and times, and of what the core says of styles. A document has nothing
     /// of it.
-    pub language: crate::words::Language,
+    language: crate::words::Language,
     /// The Insert Date/Time… dialog's choices: open while `date_time_open`, and kept for the
     /// next time (MK1: it opened with Updating Marker chosen after a marker was inserted).
     pub date_time: DateTimeChoice,
@@ -638,7 +637,7 @@ impl<M: Metrics> Session<M> {
             typing: None,
             paper,
             rest: document,
-            metrics: Widths { metrics, fractional: paper.fractional },
+            metrics: Widths::new(metrics, paper.fractional),
             ruler: None,
             spacing_dialog: None,
             habits: Habits::default(),
@@ -667,7 +666,6 @@ impl<M: Metrics> Session<M> {
             straight_quotes: false,
             drop_changes: false,
             centimetres: false,
-            clock: crate::clock::Clock::default(),
             language: crate::words::Language::default(),
             date_time: DateTimeChoice::default(),
             date_time_open: false,
@@ -1994,7 +1992,7 @@ impl<M: Metrics> Session<M> {
         let current = self.paragraph_style();
         let styles = &self.rest.styles;
         styles
-            .paragraph_menu_in(self.language)
+            .paragraph_menu_in(self.language())
             .into_iter()
             .map(|(n, depth)| (n, self.style_name(n), depth, n == current))
             .collect()
@@ -2009,8 +2007,8 @@ impl<M: Metrics> Session<M> {
     /// then the document's own, each with its name and whether it is checked (CS1).
     pub fn character_styles_menu(&self) -> Vec<(u8, String, bool)> {
         let current = self.character_style();
-        let own = self.rest.styles.character_menu(self.language);
-        std::iter::once((0, self.language.style_name("No Character Style"), current == 0))
+        let own = self.rest.styles.character_menu(self.language());
+        std::iter::once((0, self.language().style_name("No Character Style"), current == 0))
             .chain(own.into_iter().map(|n| (n, self.style_name(n), n == current)))
             .collect()
     }
@@ -2020,7 +2018,7 @@ impl<M: Metrics> Session<M> {
     /// first selected character, in WriteNow's habits empty for none.
     pub fn style_bar(&self) -> Option<(String, String)> {
         let character = match self.character_style() {
-            0 if self.habits == Habits::Today => self.language.style_name("No Character Style"),
+            0 if self.habits == Habits::Today => self.language().style_name("No Character Style"),
             number => self.style_name(number),
         };
         self.rest.styles.has_own().then(|| (self.style_name(self.paragraph_style()), character))
@@ -2028,7 +2026,7 @@ impl<M: Metrics> Session<M> {
 
     /// What a style is called on the screen, empty for none.
     pub fn style_name(&self, number: u8) -> String {
-        self.rest.styles.get(number).map_or(String::new(), |s| self.language.style_name(&s.name))
+        self.rest.styles.get(number).map_or(String::new(), |s| self.language().style_name(&s.name))
     }
 
     /// The format a character gets in paragraph style `para`: the style's characters, or, for
@@ -2243,7 +2241,7 @@ impl<M: Metrics> Session<M> {
                 base: name(d.based_on),
                 transparent: d.transparent,
                 scale: self.ruler_scale(),
-                language: self.language,
+                language: self.language(),
             }
             .lines();
         }
@@ -2255,7 +2253,7 @@ impl<M: Metrics> Session<M> {
             base: name(s.based_on),
             transparent: s.transparent(),
             scale: self.ruler_scale(),
-            language: self.language,
+            language: self.language(),
         }
         .lines()
     }
@@ -2371,7 +2369,7 @@ impl<M: Metrics> Session<M> {
     /// dialog Base this style on at 347,251.
     fn style_dialog_pick(&mut self, x: i32, y: i32, y2: i32) -> Result<(), String> {
         let menu: Vec<u8> =
-            self.rest.styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| n).collect();
+            self.rest.styles.paragraph_menu_in(self.language()).into_iter().map(|(n, _)| n).collect();
         let steps = (y2 - y + 8).div_euclid(16);
         let base_pick = matches!(
             (self.style_dialog.as_ref().map(|d| d.kind), x, y),
@@ -2442,9 +2440,9 @@ impl<M: Metrics> Session<M> {
         let Some(dialog) = &self.style_dialog else { return Vec::new() };
         let mut menu: Vec<u8> = match dialog.kind {
             StyleKind::Paragraph => {
-                self.rest.styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| n).collect()
+                self.rest.styles.paragraph_menu_in(self.language()).into_iter().map(|(n, _)| n).collect()
             }
-            StyleKind::Character => self.rest.styles.character_menu(self.language),
+            StyleKind::Character => self.rest.styles.character_menu(self.language()),
         };
         menu.retain(|&n| self.offers_base(dialog, n));
         menu
@@ -2571,9 +2569,9 @@ impl<M: Metrics> Session<M> {
     pub fn style_list_rows(&self) -> Vec<Option<u8>> {
         let styles = &self.rest.styles;
         let mut rows: Vec<Option<u8>> =
-            styles.paragraph_menu_in(self.language).into_iter().map(|(n, _)| Some(n)).collect();
+            styles.paragraph_menu_in(self.language()).into_iter().map(|(n, _)| Some(n)).collect();
         rows.push(None);
-        let own = styles.character_menu(self.language);
+        let own = styles.character_menu(self.language());
         if !own.is_empty() {
             rows.extend(own.into_iter().map(Some));
             rows.push(None);
@@ -2584,7 +2582,7 @@ impl<M: Metrics> Session<M> {
                 styles.get(n).is_some_and(|s| s.kind == StyleKind::Character && !s.listed_character())
             })
             .collect();
-        notes.sort_by_key(|&n| styles.get(n).map(|s| s.in_order(self.language)));
+        notes.sort_by_key(|&n| styles.get(n).map(|s| s.in_order(self.language())));
         rows.extend(notes.into_iter().map(Some));
         rows
     }
@@ -4257,7 +4255,8 @@ impl<M: Metrics> Session<M> {
         }
         self.kept_numbered(layout, |layout, notes| {
             let mut numbered = Layout::clone(layout);
-            let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
+            let (date, time) =
+                (self.clock().date_text(self.language()), self.clock().time_text(self.language()));
             let metrics = &self.shown(false, &date, &time);
             let doc = self.document();
             let view = PageView::of_layout(&doc.body, layout, &self.paper, notes);
@@ -4377,8 +4376,8 @@ impl<M: Metrics> Session<M> {
         self.date_time_open = false;
         let DateTimeChoice { time, marker } = self.date_time;
         let text = match (time, marker) {
-            (false, false) => self.clock.date_text(self.language),
-            (true, false) => self.clock.time_text(self.language),
+            (false, false) => self.clock().date_text(self.language()),
+            (true, false) => self.clock().time_text(self.language()),
             (false, true) => special::DATE.to_string(),
             (true, true) => special::TIME.to_string(),
         };
@@ -4956,6 +4955,62 @@ impl<M: Metrics> Session<M> {
         &self.metrics
     }
 
+    /// The date and time that Insert Date/Time… uses and updating ones show.
+    pub fn clock(&self) -> Clock {
+        self.metrics.now.map_or_else(Clock::default, |now| now.0)
+    }
+
+    pub fn language(&self) -> crate::words::Language {
+        self.language
+    }
+
+    /// The shell keeps the clock current, and sets it before anything shows: until then nobody knows how wide a date is.
+    /// Whether rows of tables have grown with it.
+    pub fn set_clock(&mut self, clock: Clock) -> bool {
+        self.show_now(clock, self.language())
+    }
+
+    /// Tells which language to speak. Whether rows of tables have grown with that.
+    pub fn speak(&mut self, language: crate::words::Language) -> bool {
+        self.language = language;
+        let clock = self.metrics.now.map(|(clock, _)| clock);
+        clock.is_some_and(|clock| self.show_now(clock, language))
+    }
+
+    fn show_now(&mut self, clock: Clock, language: crate::words::Language) -> bool {
+        let now = Some((clock, language));
+        std::mem::replace(&mut self.metrics.now, now) != now && self.fit_dated_tables()
+    }
+
+    /// Makes the rows of tables as high as they must be for the updating dates and times in them. WriteNow does so when
+    /// it opens a document (T24 open).
+    fn fit_dated_tables(&mut self) -> bool {
+        let is_dated = |p: &Paragraph| p.has(special::DATE) || p.has(special::TIME);
+        let in_cells = |table: &crate::document::Table| {
+            table.cells.iter().any(|cell| cell.story.paragraphs.iter().any(is_dated))
+        };
+        let mut doc = self.document();
+        let mut grows = false;
+        let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+        for p in std::iter::once(&mut doc.body).chain(others).flat_map(|story| &mut story.paragraphs) {
+            let Some(mut table) = p.table_before.as_deref().filter(|table| in_cells(table)).cloned() else {
+                continue;
+            };
+            let height = table.height();
+            crate::table::refit(&mut table, &self.metrics, &[]);
+            if table.height() != height {
+                p.table_before = Some(table.into());
+                grows = true;
+            }
+        }
+        if grows {
+            self.story = slot(&mut doc, self.target).clone();
+            self.rest = doc;
+            self.fit_bands(true, true);
+        }
+        grows
+    }
+
     /// All that the view has (`view.rs`), in the page view's coordinates (`screen.rs`), or in the
     /// Header/Footer and Footnote views from the top of the window's text area; the headers, footers and
     /// notes are those of the pages in the window.
@@ -5072,7 +5127,7 @@ impl<M: Metrics> Session<M> {
         // (V2).
         let numbering = self.rest.numbering;
         let first_note = usize::from(numbering.first_note.max(1));
-        let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
+        let (date, time) = (self.clock().date_text(self.language()), self.clock().time_text(self.language()));
         let markers = self.show_markers;
         self.worked(|work| work.looked += layout.paragraphs_in(within).len());
         let mut view = crate::view::view_with(
@@ -5093,7 +5148,7 @@ impl<M: Metrics> Session<M> {
                 special::HEADER | special::FOOTER => Some(String::new()),
                 _ => None,
             },
-            Some((&self.metrics, Numbers::of(&self.rest.numbering))),
+            Some((&self.shown(false, &date, &time), Numbers::of(&self.rest.numbering))),
         );
         view.highlight_rooms((&main, &layout), &selection, |r| pages.is_whole(r.y, r.y + r.height));
         if !in_cell && self.leaves_margin() {
@@ -5183,7 +5238,7 @@ impl<M: Metrics> Session<M> {
         }
         let cell = &table.cells[c];
         let (x, y) = cell_corner(table, c, layout, p);
-        let text = crate::table::cell_layout(cell, &self.metrics, self.numbers_at(self.target));
+        let text = self.layout_of(self.target);
         let mut inner = crate::view::view(&cell.story, &text, &self.selection);
         inner.highlight_rooms((&cell.story, &text), &self.selection, |_| true);
         if self.leaves_margin() {
@@ -6148,7 +6203,8 @@ impl<M: Metrics> Session<M> {
                 None => &none,
             };
             let auto = self.rest.numbering.auto_notes;
-            let (date, time) = (self.clock.date_text(self.language), self.clock.time_text(self.language));
+            let (date, time) =
+                (self.clock().date_text(self.language()), self.clock().time_text(self.language()));
             let markers = self.show_markers;
             // In the Header/Footer View a page number field is always an icon (MK2).
             let iconic = |c: char| markers || c == special::PAGE_NUMBER;
@@ -6166,7 +6222,7 @@ impl<M: Metrics> Session<M> {
                     special::HEADER | special::FOOTER => Some(String::new()),
                     _ => None,
                 },
-                Some((&self.metrics, self.numbers_at(part))),
+                Some((&self.shown(true, &date, &time), self.numbers_at(part))),
             );
             view.highlight_rooms((story, &layout), selection, |_| true);
             if in_cell {
@@ -7082,7 +7138,7 @@ impl<M: Metrics> Session<M> {
                 123 => self.new_paragraph_style(),
                 139 => self.remove_paragraph_changes(),
                 y if y >= 171 && (y - 171) % 16 == 0 => {
-                    let menu = self.rest.styles.paragraph_menu_in(self.language);
+                    let menu = self.rest.styles.paragraph_menu_in(self.language());
                     let (number, _) = menu
                         .get(((y - 171) / 16) as usize)
                         .copied()
@@ -7093,7 +7149,7 @@ impl<M: Metrics> Session<M> {
             },
             // A style chosen with Option held (ST12 optionmenu).
             "osubmenu" if (n(0)?, n(3)?) == (200, 123) && n(5)? >= 171 => {
-                let menu = self.rest.styles.paragraph_menu_in(self.language);
+                let menu = self.rest.styles.paragraph_menu_in(self.language());
                 let (number, _) = menu
                     .get(((n(5)? - 171) / 16) as usize)
                     .copied()
@@ -8366,7 +8422,7 @@ mod tests {
             let log = std::fs::read_to_string(path).unwrap();
             // PA1 opens E10's documents, or pastes in a new one. Some have the day in their text.
             let day = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
-            session.clock = day;
+            session.set_clock(day);
             let step = |line: &str| {
                 let next = match line.split_once('\t') {
                     Some(("opendoc", source)) => {
@@ -8377,7 +8433,7 @@ mod tests {
                     _ => return session.apply(line),
                 };
                 let clip = std::mem::replace(&mut session, next).clipboard();
-                session.clock = day;
+                session.set_clock(day);
                 assert!(clip.is_none_or(|c| session.set_clipboard(&c)));
                 Ok(())
             };
@@ -8573,7 +8629,13 @@ mod tests {
                 }
                 let want = crate::wn::read(&data).unwrap();
                 let mut session = Session::new(&metrics);
-                session.clock = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
+                session.set_clock(crate::clock::Clock {
+                    year: 2026,
+                    month: 12,
+                    day: 24,
+                    hour: 2,
+                    minute: 30,
+                });
                 let mut log = std::fs::read_to_string(path).unwrap();
                 if matches!(&*variant, "bsave" | "bwindow") {
                     log = log.replacen('\n', "\nelsewhere\n", 1); // Not in the log.
@@ -9531,7 +9593,7 @@ mod tests {
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
             let want = crate::wn::read(&data).unwrap();
             let mut session = Session::new(&metrics);
-            session.clock = crate::clock::Clock { year: 2026, month: 12, day: 23, hour: 7, minute: 27 };
+            session.set_clock(crate::clock::Clock { year: 2026, month: 12, day: 23, hour: 7, minute: 27 });
             let log = std::fs::read_to_string(path).unwrap();
             if let Err(e) = log.lines().try_for_each(|line| session.apply(line)) {
                 failures.push(format!("MK1 {name}: cannot replay {e}"));

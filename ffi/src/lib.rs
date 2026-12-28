@@ -654,8 +654,19 @@ unsafe fn session<'a>(session: *mut WtSession) -> Option<&'a mut Session<ShellMe
 /// A session with what goes with it, in the language set.
 unsafe fn whole<'a>(session: *mut WtSession) -> Option<&'a mut WtSession> {
     let there = unsafe { session.as_mut() }?;
-    there.0.language = language();
+    let spoken = language();
+    if spoken != there.0.language() {
+        shows_now(there, |s| s.speak(spoken));
+    }
     Some(there)
+}
+
+/// Changes what updating dates and times show. Rows of tables that grow with it are no change of the user's.
+fn shows_now(there: &mut WtSession, change: impl FnOnce(&mut Session<ShellMetrics>) -> bool) {
+    let was = there.0.document();
+    if change(&mut there.0) && was.is_same_but_for_chosen(&there.2) {
+        there.2 = there.0.document();
+    }
 }
 
 unsafe fn text<'a>(s: *const c_char) -> Option<&'a str> {
@@ -833,7 +844,7 @@ fn styles_json(s: &Session<ShellMetrics>) -> String {
             );
             format!(
                 r#"{{"kind":"{kind}","name":{},"selected":{},"editing":{},"number":{},"fixed":{},"affects":{affects},"key":{},"next":{},"based_on":{},"bases":{:?},"transparent":{},"marker":{},"definition":[{}]}}"#,
-                json_string(&s.language.style_name(&d.name)),
+                json_string(&s.language().style_name(&d.name)),
                 d.all,
                 d.editing.is_some(),
                 d.editing.unwrap_or(0),
@@ -977,7 +988,7 @@ pub unsafe extern "C" fn wt_style_dialog_choose(session: *mut WtSession, key: i3
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_style_dialog_name(session: *mut WtSession, name: *const c_char) {
     if let (Some(s), Some(name)) = (unsafe { self::session(session) }, unsafe { self::text(name) }) {
-        s.name_style(&s.language.style_named(name));
+        s.name_style(&s.language().style_named(name));
     }
 }
 
@@ -1439,7 +1450,7 @@ pub unsafe extern "C" fn wt_set_paragraph_space(session: *mut WtSession, above: 
 pub unsafe extern "C" fn wt_palette_json(session: *mut WtSession, cells: bool) -> *mut c_char {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
     let told = |c: writethen_core::format::Rgb| {
-        let name = json_string(&s.language.say(&writethen_core::definition::color_name(c), "colour"));
+        let name = json_string(&s.language().say(&writethen_core::definition::color_name(c), "colour"));
         format!(r#"{{"color":[{},{},{}],"name":{name}}}"#, c.red, c.green, c.blue)
     };
     let all = (0..11)
@@ -2401,8 +2412,11 @@ pub unsafe extern "C" fn wt_set_clock(
     hour: u8,
     minute: u8,
 ) {
-    if let Some(s) = unsafe { self::session(session) } {
-        s.clock = writethen_core::clock::Clock { year, month, day, hour, minute };
+    if let Some(there) = unsafe { whole(session) } {
+        let clock = writethen_core::clock::Clock { year, month, day, hour, minute };
+        if clock != there.0.clock() {
+            shows_now(there, |s| s.set_clock(clock));
+        }
     }
 }
 
@@ -2455,7 +2469,7 @@ pub unsafe extern "C" fn wt_date_time(session: *mut WtSession, action: i32) -> u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_date_text(session: *mut WtSession, time: i32) -> *mut c_char {
     let Some(s) = (unsafe { self::session(session) }) else { return std::ptr::null_mut() };
-    into_c(if time == 0 { s.clock.date_text(language()) } else { s.clock.time_text(language()) })
+    into_c(if time == 0 { s.clock().date_text(language()) } else { s.clock().time_text(language()) })
 }
 
 /// Puts a date or time in the text as the shell writes it.
@@ -2617,8 +2631,11 @@ pub unsafe extern "C" fn wt_save_older(session: *mut WtSession, len: *mut usize)
     let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let doc = s.document();
     let older = wn2::write_at(&doc, &s.place());
-    kept.said =
-        if older.is_some() { wn2::said(&doc, s.language) } else { Some(s.language.say(wn2::TOO_LARGE, "")) };
+    kept.said = if older.is_some() {
+        wn2::said(&doc, s.language())
+    } else {
+        Some(s.language().say(wn2::TOO_LARGE, ""))
+    };
     older.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
 }
 
@@ -2631,10 +2648,10 @@ pub unsafe extern "C" fn wt_save_macwrite(session: *mut WtSession, len: *mut usi
     let Some(WtSession(s, _, _, kept)) = (unsafe { whole(session) }) else { return std::ptr::null_mut() };
     let (bytes, said) = match macwrite::write(&s.document(), s.metrics()) {
         Ok(copy) => {
-            let said = copy.said(s.language);
+            let said = copy.said(s.language());
             (Some(copy.bytes), said)
         }
-        Err(refused) => (None, Some(s.language.say(&refused.to_string(), ""))),
+        Err(refused) => (None, Some(s.language().say(&refused.to_string(), ""))),
     };
     kept.said = said;
     bytes.map_or(std::ptr::null_mut(), |bytes| unsafe { give_bytes(bytes, len) })
@@ -2650,7 +2667,7 @@ pub unsafe extern "C" fn wt_save_docx(session: *mut WtSession, len: *mut usize) 
         return std::ptr::null_mut();
     };
     let written = s.export_docx(&|graphic| pictures.png(graphic));
-    (kept.said, kept.of_copy) = (written.said(s.language), written.lost());
+    (kept.said, kept.of_copy) = (written.said(s.language()), written.lost());
     unsafe { give_bytes(written.bytes, len) }
 }
 
@@ -2676,7 +2693,7 @@ pub unsafe extern "C" fn wt_copy_said(session: *mut WtSession) -> *mut c_char {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_docx_lost(session: *mut WtSession, replaces: bool) -> *mut c_char {
     let said = unsafe { session.as_ref() }
-        .and_then(|WtSession(s, _, _, kept)| kept.lost(replaces).beside(&kept.told[1]).said(s.language));
+        .and_then(|WtSession(s, _, _, kept)| kept.lost(replaces).beside(&kept.told[1]).said(s.language()));
     said.map_or(std::ptr::null_mut(), into_c)
 }
 
@@ -3338,7 +3355,7 @@ impl WtPrinted {
     fn new(s: &Session<ShellMetrics>) -> WtPrinted {
         let doc = s.document();
         // Date and time fields print the time of printing (P16).
-        let (date, time) = (s.clock.date_text(s.language), s.clock.time_text(s.language));
+        let (date, time) = (s.clock().date_text(s.language()), s.clock().time_text(s.language()));
         let pages = print::print(&doc, &printing(s.metrics(), &date, &time));
         WtPrinted { doc, pages, date, time }
     }
@@ -4206,6 +4223,46 @@ mod tests {
         assert!(json.contains(r#""invisibles":[{"kind":"space","x":"#), "{json}");
         assert!(json.contains(r#"{"kind":"paragraph","x":"#), "{json}");
         unsafe { wt_session_free(s) };
+    }
+
+    /// A row that grows with the times in it, when they are longer, is nothing that the user must save (T24).
+    #[test]
+    fn a_longer_time_in_a_table_is_no_change() {
+        let c = |s: &str| CString::new(s).unwrap();
+        let height = |s: *mut WtSession| {
+            let doc = unsafe { &*s }.0.document();
+            doc.body.paragraphs.iter().find_map(|p| p.table_before.as_ref()).expect("a table").height()
+        };
+        let mut grown = 0;
+        for letters in 1..40 {
+            unsafe {
+                let s = wt_session_new(metrics());
+                wt_set_clock(s, 2026, 12, 23, 7, 27);
+                wt_insert_table(s, 1, 3, 1);
+                wt_type(s, c(&format!("\u{e012}\u{e012}{}", "n".repeat(letters))).as_ptr());
+                let typed = height(s);
+                let mut len = 0;
+                let bytes = wt_save(s, &mut len);
+                wt_session_free(s);
+                let s = wt_session_open(bytes, len, metrics());
+                wt_bytes_free(bytes, len);
+                // Before it is told what time it is, it takes no other for that.
+                let saved = height(s);
+                assert_eq!(saved, typed, "{letters}");
+                wt_set_clock(s, 2026, 12, 23, 7, 28);
+                assert_eq!((height(s), wt_changed(s)), (saved, false), "{letters}");
+                wt_set_clock(s, 2026, 12, 23, 10, 28);
+                grown += usize::from(height(s) > saved);
+                assert!(!wt_changed(s), "{letters}");
+                // What the user has changed stays changed.
+                wt_type(s, c("a").as_ptr());
+                wt_set_clock(s, 2026, 12, 23, 7, 29);
+                wt_set_clock(s, 2026, 12, 23, 10, 29);
+                assert!(wt_changed(s), "{letters}");
+                wt_session_free(s);
+            }
+        }
+        assert!(grown > 0);
     }
 
     #[test]

@@ -25,9 +25,10 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
     for line in pages.iter().flat_map(|page| &page.lines) {
         let all = line.story(doc).paragraphs[line.paragraph].text();
         let text = &all[line.range.clone()];
-        // Spaces hang beyond the margin, a picture may be wider than the text (G1 wide), and a tab stop stays
-        // where it was set when the columns get narrower.
-        let end = line.range.start + text.trim_end().len();
+        // Spaces hang beyond the margin, with a header's marker behind them (G5 hanging), a picture may be wider than
+        // the text (G1 wide), and a tab stop stays where it was set when the columns get narrower.
+        let hangs = |c: char| c.is_whitespace() || matches!(c, special::HEADER | special::FOOTER);
+        let end = line.range.start + text.trim_end_matches(hangs).len();
         let right = line.edges.iter().filter(|e| e.0 <= end).map(|e| e.1).fold(0.0, f64::max);
         let left = line.edges.first().map_or(0.0, |e| e.1);
         let wide = match line.part {

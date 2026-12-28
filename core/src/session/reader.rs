@@ -168,7 +168,7 @@ impl<M: Metrics> Session<M> {
                 }
             }
         };
-        self.language.say(&name, "")
+        self.language().say(&name, "")
     }
 
     /// The page of the main text with the moving end of the selection, from 0, and its number on paper.
@@ -220,7 +220,7 @@ impl<M: Metrics> Session<M> {
                     let rows = crate::table::rows(table);
                     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
                     let table = format!("[table of {} rows and {columns} columns]", rows.len());
-                    from = say(&(self.language.say(&table, "") + "\n"));
+                    from = say(&(self.language().say(&table, "") + "\n"));
                 }
                 for (k, c) in paragraph.text()[line.range.clone()].char_indices() {
                     let place = Position::new(p, line.range.start + k);
@@ -260,18 +260,18 @@ impl<M: Metrics> Session<M> {
                 let before = self.layout().before(at.paragraph).notes
                     + story.paragraphs[at.paragraph].table_marks().notes;
                 let number = numbers.reference + before + story.paragraphs[at.paragraph].notes_to(at.offset);
-                self.language.say(&format!("[footnote {number}]"), "")
+                self.language().say(&format!("[footnote {number}]"), "")
             }
-            special::FOOTNOTE => self.language.say("[footnote]", ""),
+            special::FOOTNOTE => self.language().say("[footnote]", ""),
             special::FOOTNOTE_NUMBER if numbers.auto => numbers.note.to_string(),
             special::PAGE_NUMBER if page > 0 => page.to_string(),
-            special::PAGE_NUMBER => self.language.say("[page number]", ""),
-            special::DATE => self.clock.date_text(self.language),
-            special::TIME => self.clock.time_text(self.language),
-            special::GRAPHIC => self.language.say("[picture]", ""),
-            special::HEADER => self.language.say("[header]", ""),
-            special::FOOTER => self.language.say("[footer]", ""),
-            _ => self.language.say("[field]", ""),
+            special::PAGE_NUMBER => self.language().say("[page number]", ""),
+            special::DATE => self.clock().date_text(self.language()),
+            special::TIME => self.clock().time_text(self.language()),
+            special::GRAPHIC => self.language().say("[picture]", ""),
+            special::HEADER => self.language().say("[header]", ""),
+            special::FOOTER => self.language().say("[footer]", ""),
+            _ => self.language().say("[field]", ""),
         })
     }
 }

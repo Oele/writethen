@@ -302,7 +302,9 @@ fn main() {
                 selection_in_text(&session)?;
                 // The minutes go by, and what is kept of the last step is what it would be anew.
                 if k % 7 == 6 {
-                    session.clock.minute = (session.clock.minute + 1) % 60;
+                    let clock = session.clock();
+                    session
+                        .set_clock(writethen_core::clock::Clock { minute: (clock.minute + 1) % 60, ..clock });
                 }
                 session.check_kept();
                 check_reading(&session);

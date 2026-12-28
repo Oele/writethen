@@ -289,3 +289,47 @@ fn cells_chosen_over_a_joined_one() {
     let [first, last] = [copied.cells[0].rect, copied.cells[1].rect];
     assert_eq!((first.top, first.bottom - 1, last.bottom), (0, last.top, copied.rect.bottom));
 }
+
+/// Text in a cell stands where the insertion point has it, whatever shows in it: an updating date is as wide as what it
+/// shows, and the row is as high as that makes it (T24). Icons push what stands behind them on, and are not seen outside
+/// the cell (T23 shown).
+#[test]
+fn what_shows_in_a_cell() {
+    let line = |s: &S, start: &str| {
+        let view = s.view();
+        let line = view.lines.iter().find(|l| l.pieces.first().is_some_and(|p| p.text.starts_with(start)));
+        (line.expect("the cell's line").clone(), view.caret.expect("the insertion point"))
+    };
+    let mut s = with_table(2, 1);
+    s.set_clock(Clock::default());
+    s.type_text("words in a cell ");
+    assert_eq!(table(&s).height(), 22.0);
+    s.type_text(&special::DATE.to_string());
+    s.type_text("b");
+    let (there, caret) = line(&s, "Sat");
+    assert_eq!(there.pieces[0].text, "Sat, Jan 1, 2000b");
+    assert_eq!((caret.x, table(&s).height()), (there.pieces[0].x + 170.0, 38.0));
+    // A longer date on another day has room too.
+    s.click_view(there.pieces[0].x + 165.0, there.top + 5.0, 1);
+    s.type_text("fives");
+    assert_eq!(table(&s).height(), 38.0);
+    assert!(s.set_clock(Clock { year: 2000, month: 1, day: 10, hour: 9, minute: 0 }));
+    assert_eq!(table(&s).height(), 54.0);
+    s.set_clock(Clock { year: 2000, month: 1, day: 1, hour: 9, minute: 0 });
+
+    s.toggle_markers();
+    let view = s.view();
+    let there = view.lines.iter().find(|l| !l.icons.is_empty()).expect("the date's line");
+    let (date, text) = (there.icons[0].rect.x, &there.pieces[0]);
+    assert_eq!((text.text.as_str(), text.x, view.caret.unwrap().x), ("bfives", date + 10.0, text.x + 60.0));
+
+    // Three icons in a line that has room for a letter more.
+    let mut s = with_table(2, 1);
+    s.type_text("wo\u{ad}rds\u{ad} in a ce\u{ad}ll full");
+    let (hidden, _) = line(&s, "wo");
+    s.toggle_markers();
+    let (shown, _) = line(&s, "wo");
+    let text = |line: &crate::view::ViewLine| line.pieces.iter().map(|p| p.text.as_str()).collect::<String>();
+    assert_eq!((text(&hidden), text(&shown)), ("words in a cell full".into(), "words in a cell ful".into()));
+    assert_eq!((shown.icons.len(), table(&s).height()), (3, 22.0));
+}

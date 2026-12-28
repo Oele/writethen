@@ -85,7 +85,7 @@ struct Heights {
 
 impl Heights {
     fn of(doc: &Document, metrics: &dyn Metrics, known_heights: &KnownHeights) -> Heights {
-        let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+        let metrics = &Widths::new(metrics, doc.paper.fractional);
         let known = |list: &[Option<f64>], i: usize| list.get(i).copied().flatten();
         let first = numbers(doc);
         let mut numbers = first;
@@ -573,7 +573,7 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
 /// Makes the rows of tables as high as their text needs in a file. There rulers are in whole points, and the text of a
 /// cell that is a little narrower for that can take a line more. A document with only such rulers stays as it is.
 pub(crate) fn fit_rows(doc: &mut Document, metrics: &dyn Metrics) {
-    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+    let metrics = &Widths::new(metrics, doc.paper.fractional);
     let whole = |t: Twips| Twips::points(points(t).into());
     let in_points = |f: &ParaFormat| ParaFormat {
         left_margin: whole(f.left_margin),

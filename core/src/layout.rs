@@ -148,15 +148,37 @@ impl<T: Metrics + ?Sized> Metrics for Box<T> {
 }
 
 /// The metrics of a document: with Page Setup's Fractional Widths on, `metrics`' fractional
-/// advances take the place of the others.
+/// advances take the place of the others. An updating date or time is as wide as what it shows `now`, if that is known.
 #[derive(Clone, Copy, Debug)]
 pub struct Widths<M> {
     pub metrics: M,
     pub fractional: bool,
+    pub now: Option<(crate::clock::Clock, crate::words::Language)>,
+}
+
+impl<M: Metrics> Widths<M> {
+    pub fn new(metrics: M, fractional: bool) -> Widths<M> {
+        Widths { metrics, fractional, now: None }
+    }
+
+    /// What such a field shows now.
+    fn shows(&self, c: char) -> Option<String> {
+        let (clock, language) = self.now?;
+        match c {
+            special::DATE => Some(clock.date_text(language)),
+            special::TIME => Some(clock.time_text(language)),
+            _ => None,
+        }
+    }
 }
 
 impl<M: Metrics> Metrics for Widths<M> {
     fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        if let special::DATE | special::TIME = c
+            && let Some(text) = self.shows(c)
+        {
+            return text.chars().map(|c| self.advance(format, c)).sum();
+        }
         if self.fractional {
             self.metrics.fractional_advance(format, c)
         } else {
@@ -164,7 +186,10 @@ impl<M: Metrics> Metrics for Widths<M> {
         }
     }
     fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
-        self.metrics.fractional_advance(format, c)
+        match self.shows(c) {
+            Some(text) => text.chars().map(|c| self.metrics.fractional_advance(format, c)).sum(),
+            None => self.metrics.fractional_advance(format, c),
+        }
     }
     fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
         if self.fractional { None } else { self.metrics.drawn(format, c) }
@@ -179,7 +204,7 @@ impl<M: Metrics> Metrics for Widths<M> {
         self.metrics.on_paper()
     }
     fn field(&self, c: char) -> Option<String> {
-        self.metrics.field(c)
+        self.shows(c).or_else(|| self.metrics.field(c))
     }
     fn widest(&self, format: &CharFormat) -> f64 {
         self.metrics.widest(format)
@@ -2036,7 +2061,7 @@ pub(crate) mod tests {
         let mut p = Paragraph::new("aaaaa", CharFormat::default(), ParaFormat::default());
         let x = |p: &Paragraph, fractional: bool| {
             let frame = Frame { first: 0.0, left: 0.0, right: 100.0, tabs: Vec::new() };
-            let line = lay_out(p, &Widths { metrics: Parts, fractional }, &frame).remove(0);
+            let line = lay_out(p, &Widths::new(Parts, fractional), &frame).remove(0);
             line.edges.iter().map(|e| e.1).collect::<Vec<_>>()
         };
         assert_eq!(x(&p, false), [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
@@ -2222,7 +2247,7 @@ pub(crate) mod tests {
                 let name = path.file_stem().unwrap().to_string_lossy().into_owned();
                 let source = lab.join("sources").join(experiment).join(&name);
                 let doc = crate::wn::read(&std::fs::read(source).unwrap()).unwrap();
-                let metrics = Widths { metrics: &metrics, fractional: doc.paper.fractional };
+                let metrics = Widths::new(&metrics, doc.paper.fractional);
                 let text = crate::mac_roman::decode(&std::fs::read(&path).unwrap()).replace('\n', "\r");
                 let mut theirs = text.split('\r').map(str::trim_end);
                 documents += 1;

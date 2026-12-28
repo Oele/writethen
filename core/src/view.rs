@@ -436,7 +436,7 @@ pub fn view_with(
         columns: Vec::new(),
         chosen: None,
     };
-    tables(&mut view, story, layout, within, metrics, |p, note, c| {
+    tables(&mut view, (story, layout), within, metrics, &iconic, |p, note, c| {
         if Marker::of(c).is_some() && iconic(c) {
             Some(String::new())
         } else {
@@ -551,10 +551,10 @@ impl View {
 /// `special` is `view_with`'s, with the paragraph after the table instead of a line.
 fn tables(
     view: &mut View,
-    story: &Story,
-    layout: &Layout,
+    (story, layout): (&Story, &Layout),
     within: &Range<f64>,
     metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
+    iconic: impl Fn(char) -> bool,
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
 ) {
     let Some((metrics, numbers)) = metrics else { return };
@@ -585,21 +585,45 @@ fn tables(
                 continue;
             }
             let cell = &table.cells[c];
-            let pieces = pieces(&cell.story.paragraphs[l.paragraph], &l.laid(), l.last, |c| {
+            let paragraph = &cell.story.paragraphs[l.paragraph];
+            let mut pieces = pieces(paragraph, &l.laid(), l.last, |c| {
                 let before = note;
                 note += usize::from(c == crate::document::special::FOOTNOTE);
                 special(p, before, c)
             });
+            let mut icons = icons(paragraph, &l.laid(), &iconic);
+            if !icons.is_empty() {
+                let inner = cell_box(cell, x, y);
+                cut_off(&mut pieces, &mut icons, inner.x + inner.width, metrics);
+            }
             view.lines.push(ViewLine {
                 top: l.top,
                 height: l.height,
                 baseline: l.baseline,
                 pieces,
-                icons: Vec::new(),
+                icons,
                 invisibles: Vec::new(),
             });
         }
     }
+}
+
+/// Leaves out what icons push over the inner edge of a cell at `right`. WriteNow cuts through the letter there (T23 shown);
+/// here it goes as a whole.
+fn cut_off(pieces: &mut Vec<Piece>, icons: &mut Vec<Icon>, right: f64, metrics: &dyn crate::layout::Metrics) {
+    icons.retain(|icon| icon.rect.x + icon.rect.width <= right);
+    for piece in pieces.iter_mut().filter(|piece| piece.graphic.is_none()) {
+        let mut x = piece.x;
+        let over = piece.text.char_indices().find(|&(_, c)| {
+            x += metrics.advance(&piece.format, c);
+            x > right
+        });
+        if let Some((at, _)) = over {
+            piece.text.truncate(at);
+            piece.words.retain(|word| word.from < at);
+        }
+    }
+    pieces.retain(|piece| piece.graphic.is_some() || !piece.text.is_empty());
 }
 
 /// The icons of a line's markers for which `iconic` holds (MK1).
@@ -824,7 +848,7 @@ mod tests {
         }
         assert!(shown(&story, &Closer).iter().all(|p| words(p) == [(0, 0.0, -0.25)]));
         // With Fractional Widths on they are drawn as they are laid out.
-        let fractional = crate::layout::Widths { metrics: &Drawn, fractional: true };
+        let fractional = crate::layout::Widths::new(&Drawn, true);
         assert!(shown(&story, &fractional).iter().all(|p| p.words.is_empty()));
         // On paper the same.
         let mut doc = crate::document::Document { body: story, ..Default::default() };
