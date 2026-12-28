@@ -604,7 +604,8 @@ impl Trail {
         // A change after one Undo leaves as many steps as Redo does.
         let (again, back) = (done == "redo" && redo < redone, undo + 1 == undone && redo == redone + 1);
         let mut wrong = None;
-        if done != "undo" && undo + 1 == undone && !self.given_up.is_empty() && redo == self.given_up.len() {
+        let undoes = matches!(done.as_str(), "undo" | "key alt+z");
+        if !undoes && undo + 1 == undone && !self.given_up.is_empty() && redo == self.given_up.len() {
             self.past.pop();
             self.future = std::mem::take(&mut self.given_up);
         } else if (again || back)
