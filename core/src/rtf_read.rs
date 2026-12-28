@@ -1221,7 +1221,7 @@ impl<'a> Reader<'a> {
     fn fill_tabs(&self, paragraph: &mut Paragraph, para: &Para, in_cell: bool) {
         let (origin, width) = self.width(in_cell);
         let width = if in_cell { self.cell_width().unwrap_or(width) } else { width };
-        let stops = layout::stops(paragraph, self.metrics, width);
+        let stops = layout::stops_in_word(paragraph, self.metrics, width);
         let beyond = paragraph.unseen.as_ref().and_then(|unseen| unseen.1);
         let leader = |stop: Twips| {
             let to = para.tabs.iter().find(|t| match beyond {

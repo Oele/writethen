@@ -2141,6 +2141,14 @@ fn dots_to_a_tab_stop_beyond_the_lines() {
     assert!(!written.own);
     let back = read(&written.bytes, &[], &Even).unwrap().document;
     assert_eq!(back.body.paragraphs[0].leader_at(11), Some('.'));
+
+    // With more room for headers the margins are no longer those of the file, and the stop stays where it is.
+    doc.paper.header = doc.paper.header + Twips(400);
+    let written = crate::docx::to_docx_with(&doc, &Even, &|_| None);
+    assert!(!written.own);
+    let back = read(&written.bytes, &[], &Even).unwrap().document;
+    let p = &back.body.paragraphs[0];
+    assert_eq!((p.format.tabs[0].position, p.leader_at(11)), (far, Some('.')));
 }
 
 /// A paragraph below a table that begins the text gets a style by which Word begins a page, but it begins none here: so
