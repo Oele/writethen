@@ -21,6 +21,8 @@ A build is known by its number, the number of commits up to it: `git rev-list --
 
 It refuses a tag that is not on `main` or has another number than its commit, a build that is no longer in `preview`, one that Apple has not approved, one that is older than a release that is there, and a `new.md` that says the same as the last time. Then nothing has happened yet: `git push --delete origin release-N` takes the tag away.
 
+**Microsoft's Store** gets the new version by hand, from the owner: [store.md](store.md#a-next-version). The package is kept for five days.
+
 **The first release** has to follow the commit at once. From that commit on the package for Linux tells apt where new versions are, and as long as nothing is there apt says so as an error. So push both together, when a branch `try/…` has tried that very commit:
 
 ```

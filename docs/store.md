@@ -1,6 +1,6 @@
 # Microsoft's Store
 
-Who installs WriteThen from Microsoft's Store gets no warning, and gets new versions by itself. **It is not there yet**: the name is reserved, and the package is made and tried out with every change. What is left is to hand it in.
+Who installs WriteThen from Microsoft's Store gets no warning, and gets new versions by itself. **It is [there](https://apps.microsoft.com/detail/9P1SCS33Z9HW) since 28 December 2026**, a day after it was handed in. The package is made and tried out with every change; that of a release has to be handed in by hand ([a next version](#a-next-version)).
 
 What is said here of Microsoft's rules and screens was read at Microsoft on 26 December 2026; the page is behind each, with the day that it was last changed. Read it again before you rely on it.
 
@@ -55,7 +55,7 @@ By hand, with a program that main has published:
 
 A version cannot be taken back, only followed by one with a higher number ([packages](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/upload-app-packages)). Every version is looked at again, so a version a week is more sensible than one for every change.
 
-**By itself** it can go too, since Microsoft has a command, `msstore`, for free products ([GitHub Actions](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions)). That is a proposal, and nothing of it is built. It takes a first version that is in the Store; a Microsoft Entra directory, which Partner Center makes for nothing (*Account settings* ▸ *Tenants*); in it an application with the role *Manager*; and four secrets at GitHub: the directory's, the application's and the seller's number, and the application's key, which runs out and has to be made anew, after two years at most. The step itself is `msstore publish WriteThen-windows-x64.msix -id …` after a release was published. Whoever has that key can publish as the owner, so it belongs to an environment that only a release from main can use.
+**By itself** it can go too, since Microsoft has a command, `msstore`, for free products ([GitHub Actions](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions)). That is a proposal, and nothing of it is built. It takes a Microsoft Entra directory, which Partner Center makes for nothing (*Account settings* ▸ *Tenants*); in it an application with the role *Manager*; and four secrets at GitHub: the directory's, the application's and the seller's number, and the application's key, which runs out and has to be made anew, after two years at most. The step itself is `msstore publish WriteThen-windows-x64.msix -id …` after a release was published. Whoever has that key can publish as the owner, so it belongs to an environment that only a release from main can use.
 
 ## Rules that touch WriteThen
 
