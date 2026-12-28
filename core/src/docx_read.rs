@@ -1341,6 +1341,8 @@ impl<'p> Walker<'p> {
         if let Some(kind) = self.flow.breaks.take() {
             self.names.r.page_break(kind);
         }
+        // None of it belongs to a page number or a date that comes now.
+        let dest = std::mem::replace(&mut self.names.r.state.dest, Dest::Text);
         if let Some(label) = self.flow.label.take()
             && self.names.r.builder().pieces.is_empty()
         {
@@ -1371,6 +1373,7 @@ impl<'p> Walker<'p> {
         if let Some(initial) = self.flow.initial.take() {
             initial.chars().for_each(|c| self.names.r.put_text(c));
         }
+        self.names.r.state.dest = dest;
     }
 
     // Text.

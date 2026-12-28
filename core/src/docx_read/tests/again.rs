@@ -2104,6 +2104,25 @@ fn letters_that_fit_together() {
     assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
 }
 
+/// An item of a list begins with a page number or a date: its own number stays in front of that, and goes back.
+#[test]
+fn an_item_that_begins_with_a_field() {
+    let field = |says: &str| {
+        let result = "<w:r><w:t>12</w:t></w:r><w:r><w:t>3</w:t></w:r></w:fldSimple>";
+        let field = format!("</w:pPr><w:fldSimple w:instr=\"{says}\">{result}");
+        item(7, 0, ", as was said").replace("</w:pPr>", &field)
+    };
+    let body = [item(7, 0, "one"), field("PAGE"), field("DATE \\@ &quot;d MMMM&quot;")].concat();
+    let doc = opened(&body, &[("numbering", NUMBERS)]).document;
+    let texts = |doc: &Document| doc.body.paragraphs.iter().map(|p| p.text().to_owned()).collect::<Vec<_>>();
+    let read_as = ["1.\tone", "2.\t\u{e010}, as was said", "3.\t\u{e011}, as was said"];
+    assert_eq!(texts(&doc), read_as);
+    let parts = saved(&doc);
+    assert_eq!(items(&parts), "###");
+    assert!(!parts.part("word/document.xml").contains("2."), "the number is the list's");
+    assert_eq!(texts(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document), read_as);
+}
+
 /// A line of a table of contents from a wider document has its tab stop beyond the end of the lines. Here the tab takes
 /// the rest of the line; in Word it goes to that stop, with its dots, and nothing is asked about it.
 #[test]
