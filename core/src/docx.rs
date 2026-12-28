@@ -101,6 +101,7 @@ fn written(doc: &Document, metrics: &dyn Metrics, png: Pngs, whole: bool) -> Wri
         section: String::new(),
         below_footer: 0,
         margins,
+        has_far_stops: doc.stories().any(has_far_stops),
         media: Media::new(doc, png, whole),
         languages: Languages::new(doc),
         numbers: Numbers::new(doc),
@@ -535,6 +536,8 @@ struct Writer<'a> {
     /// The margins of the document's Word file at the top and at the bottom, and how far headers and footers are from
     /// the paper's edge there, if they hold still.
     margins: Option<[[i32; 2]; 2]>,
+    /// Some of the file's tab stops are beyond the end of the lines.
+    has_far_stops: bool,
     media: Media<'a>,
     languages: Languages,
     numbers: Numbers,
@@ -665,6 +668,9 @@ impl Writer<'_> {
         };
         if self.margins.is_some() {
             own.push_str(" o:word=\"1\"");
+        } else if self.has_far_stops {
+            // These are WriteThen's own by now, and the tab stops are still Word's.
+            own.push_str(" o:tabs=\"word\"");
         }
         let here = [paper.header, paper.footer].map(|room| (room.0 + BELOW_BAND).min(FARTHEST));
         let [[top, bottom], [header, footer]] = self.margins.unwrap_or([here, [0, self.below_footer]]);
@@ -1257,6 +1263,15 @@ pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
 fn beyond(p: &Paragraph, edges: Edges) -> Option<(i32, i32)> {
     let (here, there) = p.unseen.as_ref()?.1?;
     Some((edges.place(edges.exact[0], here - edges.left), there))
+}
+
+/// Whether a story has such a stop.
+fn has_far_stops(story: &Story) -> bool {
+    story.paragraphs.iter().any(|p| {
+        let in_cells =
+            || p.table_before.iter().flat_map(|table| &table.cells).any(|c| has_far_stops(&c.story));
+        p.unseen.as_ref().is_some_and(|unseen| unseen.1.is_some()) || in_cells()
+    })
 }
 
 impl Ruler {

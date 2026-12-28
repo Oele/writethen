@@ -2148,3 +2148,24 @@ fn two_tables_in_a_row() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
 }
+
+/// Where somebody has given the page another header, its margins are WriteThen's own. The tab stops are still Word's, and
+/// one beyond the end of the lines is at their end.
+#[test]
+fn a_stop_beyond_the_lines_of_another_page() {
+    let sect = "<w:sectPr><w:pgSz w:w=\"11900\" w:h=\"16840\"/><w:pgMar w:top=\"1440\" w:right=\"1800\" w:bottom=\"1440\" \
+                w:left=\"1800\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>";
+    let stop = "<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9001\"/></w:tabs>";
+    let line = format!("<w:p><w:pPr>{stop}</w:pPr><w:r><w:t>a</w:t><w:tab/><w:t>7</w:t></w:r></w:p>");
+    let mut doc = opened(&(line + sect), &[]).document;
+    let end = |doc: &Document| doc.body.paragraphs[0].format.tabs[0].position;
+    assert_eq!(end(&doc), Twips(1800 + 8300));
+    doc.paper.header += Twips::points(40);
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        assert!(!parts.part("word/document.xml").contains(" o:word="));
+        assert!(parts.paragraphs()[0].contains(stop), "{}", parts.paragraphs()[0]);
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(end(&doc), Twips(1800 + 8300));
+    }
+}

@@ -397,6 +397,8 @@ pub(crate) struct Section {
     pub(crate) footer: i32,
     /// In a file of WriteThen: the margins and these are as in the file of Word that the document was opened from.
     pub(crate) like_word: bool,
+    /// The same of its tab stops, which can be beyond the end of the lines.
+    pub(crate) tabs_of_word: bool,
     pub(crate) columns: i32,
     pub(crate) gap: i32,
     pub(crate) title_page: bool,
@@ -419,6 +421,7 @@ impl Default for Section {
             header: 720,
             footer: 720,
             like_word: false,
+            tabs_of_word: false,
             columns: 1,
             // What WriteNow takes when nothing is said (RT2 page).
             gap: 360,
@@ -1158,7 +1161,8 @@ impl<'a> Reader<'a> {
     /// page has other margins than the usual ones. In a document here a tab does not go so far: the stop is at the end
     /// of the lines. Returns where that is, and where the file has it.
     fn beyond_the_lines(&self, format: &mut ParaFormat, para: &Para) -> Option<(Twips, i32)> {
-        if !self.literal || self.has_own_bands() {
+        let is_own = self.ours && !self.first_section.unwrap_or(self.section).tabs_of_word;
+        if !self.literal || is_own {
             return None;
         }
         let ((left, _), width) = self.width(false);
