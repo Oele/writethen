@@ -186,7 +186,7 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             continue;
         }
         // In WriteThen's own files a cell is as narrow as somebody has made it.
-        let narrowest = if width < LONGEST { NARROWEST } else { 2 * INSET as i32 };
+        let narrowest = if width < LONGEST { NARROWEST } else { 1 };
         let right = right.max(left + narrowest);
         let mut paragraphs = story.map(|s| s.paragraphs).unwrap_or_default();
         if paragraphs.is_empty() {

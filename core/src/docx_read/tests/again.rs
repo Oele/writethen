@@ -2259,3 +2259,20 @@ fn a_paragraph_of_lines_on_one_page() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
 }
+
+/// Cells that were cut into halves again and again are as narrow as they were when a document is opened again.
+#[test]
+fn cells_of_a_few_points() {
+    let doc = edited(Document::from_text("a", false), |s| {
+        s.insert_table_with(1, 3, 1);
+        for _ in 0..6 {
+            s.table_tool(6).unwrap();
+        }
+    });
+    let sides = |doc: &Document| -> Vec<[i16; 2]> {
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_ref()).unwrap();
+        table.cells.iter().map(|c| [c.rect.left, c.rect.right]).collect()
+    };
+    assert!(sides(&doc).iter().any(|cell| cell[1] - cell[0] < 7), "{:?}", sides(&doc));
+    assert_eq!(sides(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document), sides(&doc));
+}
