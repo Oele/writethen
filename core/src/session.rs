@@ -2684,6 +2684,13 @@ impl<M: Metrics> Session<M> {
         }
         let sheet = doc.styles.clone();
         let (column, paper) = (self.paper.column_width(), self.paper.width);
+        // What was chosen for the next letter follows too, as a line of its own in the paragraph's format.
+        if let Some(chars) = self.typing.take() {
+            let format = self.story.paragraphs[self.selection.start().paragraph].format.clone();
+            let mut next = Story::new(vec![Paragraph::new("", chars, format)]);
+            change(&mut next, (self.own_style(), column), &sheet);
+            self.typing = Some(next.paragraphs[0].runs()[0].format.clone());
+        }
         change(&mut doc.body, (style::BODY, column), &sheet);
         // A table pasted into a header, a footer or a note is there too.
         let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
@@ -7537,6 +7544,17 @@ mod tests {
         assert_eq!((s.typing_format().style, s.typing_format().italic), (0, true));
         s.add_to_style();
         assert!(s.styles().get(made).unwrap().para.is_some());
+
+        // And while the insertion point is still there.
+        s.new_character_style();
+        s.key("Return").unwrap();
+        let made = s.typing_format().style;
+        assert!(made != 0 && s.typing.is_some());
+        s.edit_delete_style();
+        s.select_listed_style(made);
+        s.delete_listed_style();
+        s.type_text("!");
+        assert!(s.story.paragraphs[0].runs().iter().all(|r| r.format.style == 0));
     }
 
     /// A copied table's cells name Body Style once the style of their text is deleted, as those in the
