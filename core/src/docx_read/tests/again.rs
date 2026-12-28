@@ -2179,6 +2179,21 @@ fn dots_to_a_tab_stop_beyond_the_lines() {
     let back = read(&written.bytes, &[], &Even).unwrap().document;
     let p = &back.body.paragraphs[0];
     assert_eq!((p.format.tabs[0].position, p.leader_at(11)), (far, Some('.')));
+
+    // One with another stop nearer to the left begins the next line here, and goes to that one.
+    let near = Tab { position: Twips(1440 + 960), kind: TabKind::Left };
+    let format = doc.body.paragraphs[0].format.clone();
+    let mut p = Paragraph::new("1\tChapter one\t7", CharFormat::default(), format);
+    p.format.tabs = vec![near, Tab { position: far, kind: TabKind::Right }];
+    p.set_leaders(&[(13, '.')]);
+    let width = doc.paper.column_width();
+    assert_eq!(crate::layout::stops(&p, &Even, width), [(1, Some(near.position)), (13, Some(near.position))]);
+    doc.body.paragraphs[0] = p;
+    let written = crate::docx::to_docx_with(&doc, &Even, &|_| None);
+    assert!(!written.own);
+    let back = read(&written.bytes, &[], &Even).unwrap().document;
+    let p = &back.body.paragraphs[0];
+    assert_eq!([p.leader_at(1), p.leader_at(13)], [None, Some('.')]);
 }
 
 /// A paragraph below a table that begins the text gets a style by which Word begins a page, but it begins none here: so

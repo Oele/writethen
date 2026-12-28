@@ -478,21 +478,36 @@ impl Frame {
 /// Where each tab of a paragraph is in its text and which tab stop it goes to, on paper `paper` wide;
 /// None for one that takes the rest of its line.
 pub fn stops(p: &Paragraph, metrics: &dyn Metrics, paper: Twips) -> Vec<(usize, Option<Twips>)> {
+    stops_and(p, metrics, paper, None)
+}
+
+/// The same, with a stop `far` beyond the end of the lines.
+fn stops_and(
+    p: &Paragraph,
+    metrics: &dyn Metrics,
+    paper: Twips,
+    far: Option<Twips>,
+) -> Vec<(usize, Option<Twips>)> {
     let frame = Frame::new(&p.format, paper);
     let mut out = Vec::new();
+    // Where the line before ends, if a tab there would find no stop but the far one.
+    let mut open = None;
     for line in lay_out(p, metrics, &frame) {
         let first = line.range.start == 0;
+        let is_moved = open.is_some_and(|x| far.is_some_and(|far| x < px(far)));
+        open = line.edges.last().map(|(_, x)| x).filter(|&x| frame.next_stop(x, first).is_none());
         for (i, _) in p.text()[line.range.clone()].match_indices('\t') {
             let at = line.range.start + i;
             let stop = line.edges.x_at(at).and_then(|x| frame.next_stop(x, first)).map(|(stop, _)| stop);
-            out.push((at, stop.map(|stop| Twips((stop * 20.0).round() as i32))));
+            let stop = stop.map(|stop| Twips((stop * 20.0).round() as i32)).filter(|_| i > 0 || !is_moved);
+            out.push((at, stop.or(far)));
         }
     }
     out
 }
 
 /// The same as Word has it: there a tab also goes to a stop at the right that is beyond the end of the lines, as in a
-/// table of contents that somebody took from a wider document.
+/// table of contents that somebody took from a wider document. Here it takes the rest of its line, or begins the next.
 pub(crate) fn stops_in_word(
     p: &Paragraph,
     metrics: &dyn Metrics,
@@ -500,11 +515,7 @@ pub(crate) fn stops_in_word(
 ) -> Vec<(usize, Option<Twips>)> {
     let end = paper - p.format.right_margin;
     let far = p.format.tabs.iter().find(|tab| tab.position > end).filter(|tab| tab.kind == TabKind::Right);
-    let mut stops = stops(p, metrics, paper);
-    for (_, stop) in &mut stops {
-        *stop = stop.or(far.map(|tab| tab.position));
-    }
-    stops
+    stops_and(p, metrics, paper, far.map(|tab| tab.position))
 }
 
 /// The edges of a line's characters, from its first one's start to its last one's end: of each the byte offset
