@@ -1550,17 +1550,21 @@ impl<'a> Reader<'a> {
         }
         let mut paragraphs: Vec<Paragraph> = Vec::with_capacity(builder.done.len());
         let (mut kept, mut kept_with) = (false, false);
-        for done in builder.done {
-            let mut p = done.paragraph;
+        let mut done = builder.done.into_iter().peekable();
+        while let Some(Done { paragraph: mut p, keep: whole, keep_next }) = done.next() {
+            // With a line break between them a paragraph that is kept whole is several here, which are kept together.
+            let next = done.peek().map(|next| &next.paragraph);
+            let has_more = next.is_some_and(|p| p.same_in_word && p.break_before == Break::None);
+            let keep_next = keep_next || whole && has_more;
             if p.break_before != Break::None {
                 (kept, kept_with) = (false, false);
             }
-            let keep = done.keep_next || kept_with || done.keep;
+            let keep = keep_next || kept_with || whole;
             // The file has no place for Keep on Same Page after a table.
             p.keep = keep && p.table_before.is_none() && self.stories.len() == 1 && self.last_story();
             p.keep_anew = p.keep && kept && !kept_with;
-            p.keeps_in_word = self.literal.then_some([done.keep_next, done.keep]);
-            (kept, kept_with) = (p.keep, done.keep_next);
+            p.keeps_in_word = self.literal.then_some([keep_next, whole]);
+            (kept, kept_with) = (p.keep, keep_next);
             paragraphs.push(p);
         }
         for i in 0..paragraphs.len() {

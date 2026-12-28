@@ -2241,3 +2241,21 @@ fn sides_that_changed_places() {
         parts.part("word/document.xml").split("<w:gridCol w:w=\"").skip(1).map(twips_of).collect();
     assert_eq!(grid, [3007, 123, 1, 2872]);
 }
+
+/// A paragraph that is all on one page is so with its line breaks too, each line of which is a paragraph here.
+#[test]
+fn a_paragraph_of_lines_on_one_page() {
+    let body = "<w:p><w:pPr><w:keepLines/></w:pPr><w:r><w:t>one</w:t><w:br/><w:t>two</w:t><w:br/><w:t>three</w:t></w:r></w:p>";
+    let mut doc = opened(&(body.to_owned() + &p("a")), &[]).document;
+    for _ in 0..2 {
+        let kept: Vec<_> = doc.body.paragraphs.iter().map(|p| (p.keep, p.keep_anew)).collect();
+        assert_eq!(kept, [(true, false), (true, false), (true, false), (false, false)]);
+        let parts = saved(&doc);
+        assert!(
+            parts.paragraphs()[0].starts_with("<w:pPr><w:keepLines/></w:pPr>"),
+            "{}",
+            parts.paragraphs()[0]
+        );
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}
