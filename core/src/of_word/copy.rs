@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::code_page;
 use crate::document::{Document, Paragraph, Story, special};
 use crate::docx::to_docx_whole;
 use crate::docx_read::{self, Losses};
@@ -236,8 +237,19 @@ fn is_in_file(c: char) -> bool {
     !matches!(c, special::HEADER | special::FOOTER) && (!c.is_control() || matches!(c, '\t' | '\n'))
 }
 
+/// The text of a paragraph as its file has it. Letters in a font of signs are read as the signs.
 fn text_in_file(p: &Paragraph) -> String {
-    p.text().chars().filter(|c| is_in_file(*c)).collect()
+    let (mut out, mut from) = (String::new(), 0);
+    for run in p.runs() {
+        let font = &run.format.font;
+        let shown = |c: char| match c {
+            '!'..='~' if code_page::is_of_signs(font) => code_page::sign_in(font, c as u8).unwrap_or(c),
+            _ => c,
+        };
+        out.extend(p.text()[from..from + run.len].chars().filter(|c| is_in_file(*c)).map(shown));
+        from += run.len;
+    }
+    out
 }
 
 /// Has each paragraph of the main text say itself how it is kept with the next one, or only those of which it is not

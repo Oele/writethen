@@ -2319,3 +2319,24 @@ fn no_room_above_a_table_between_items() {
         assert_eq!(gaps(&doc), first);
     }
 }
+
+/// Letters that somebody puts in a font of signs are signs in the file. A copy for a crash finds what it has of Word
+/// of such a paragraph all the same.
+#[test]
+fn a_copy_of_letters_that_are_signs() {
+    use crate::of_word::copy;
+    let doc = opened(&format!("<w:p>{}</w:p>", link("a", "a link")), &[LINKS]).document;
+    let doc = edited(doc, |s| {
+        s.caret(Position::new(0, 0));
+        s.type_text("J ");
+        choose(s, (0, 0), (0, 1));
+        s.font("Wingdings");
+    });
+    let session = Session::open(doc.clone(), Even);
+    let bytes = session.to_write(&crate::place::WindowPlace::start(&doc.paper)).copy(&copy::Told::default());
+    let mut back = crate::wn::read(&bytes).unwrap();
+    assert!(copy::take(&bytes, &mut back).is_some());
+    let [before, after] = [&doc, &back].map(|doc| saved(doc).part("word/document.xml").to_owned());
+    assert!(before.contains("<w:hyperlink"), "{before}");
+    assert_eq!(after, before);
+}
