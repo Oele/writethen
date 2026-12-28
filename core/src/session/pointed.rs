@@ -212,6 +212,24 @@ mod tests {
         assert_eq!(now(&s), small);
     }
 
+    /// The button may come up over another program, which then hears of it instead (found by the fuzzer).
+    #[test]
+    fn a_drag_whose_end_was_never_told_moves_nothing_later() {
+        let mut s = with("ab");
+        s.insert_graphic(Graphic::new(100, 60, vec![1]));
+        let (x, y) = from_caret(&s, -50.0);
+        s.click_view(x, y, 2);
+        s.release();
+        s.click_view(x, y, 1);
+        s.extend_view(x + 20.0, y + 10.0);
+        s.key("Right").unwrap();
+        let (before, step) = (s.document(), s.undo_item());
+        s.click_view(x, y, 2);
+        s.release();
+        assert!(s.view().chosen.is_some());
+        assert_eq!((s.document().unchosen(), s.undo_item()), (before.unchosen(), step));
+    }
+
     #[test]
     fn a_guess_takes_the_place_of_a_wrong_word() {
         let mut s = with("The qick fox.");

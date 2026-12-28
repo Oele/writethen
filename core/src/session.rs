@@ -6301,6 +6301,8 @@ impl<M: Metrics> Session<M> {
 
     fn click_story(&mut self, x: f64, y: f64, count: u8) {
         (self.pressed, self.beside) = (true, false);
+        // A drag whose end was never told, as another window came between, is over.
+        (self.scaling, self.column) = (None, None);
         if count == 1 && (self.press_chosen(x, y) || self.press_column(x, y)) {
             return;
         }
