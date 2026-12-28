@@ -312,7 +312,7 @@ impl<'a> Writer<'a> {
         let mut leaders = Vec::new();
         if p.runs().iter().any(|r| r.leader.is_some()) {
             let width = cell.unwrap_or(self.doc.paper.column_width());
-            for (at, stop) in layout::stops(p, self.metrics, width) {
+            for (at, stop) in layout::stops_in_word(p, self.metrics, width) {
                 leaders.extend(stop.zip(p.leader_at(at)));
             }
         }

@@ -871,7 +871,7 @@ impl Writer<'_> {
             let own = |stop: &Twips| p.format.tabs.iter().any(|tab| tab.position == *stop);
             let mut tabs = Vec::new();
             for p in lines {
-                let stops = layout::stops(p, self.metrics, width);
+                let stops = layout::stops_in_word(p, self.metrics, width);
                 tabs.extend(stops.into_iter().map(|(at, stop)| (stop.filter(own), p.leader_at(at))));
             }
             self.own |= has_own_leaders(&tabs);

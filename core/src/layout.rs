@@ -491,6 +491,22 @@ pub fn stops(p: &Paragraph, metrics: &dyn Metrics, paper: Twips) -> Vec<(usize, 
     out
 }
 
+/// The same as Word has it: there a tab also goes to a stop at the right that is beyond the end of the lines, as in a
+/// table of contents that somebody took from a wider document.
+pub(crate) fn stops_in_word(
+    p: &Paragraph,
+    metrics: &dyn Metrics,
+    paper: Twips,
+) -> Vec<(usize, Option<Twips>)> {
+    let end = paper - p.format.right_margin;
+    let far = p.format.tabs.iter().find(|tab| tab.position > end).filter(|tab| tab.kind == TabKind::Right);
+    let mut stops = stops(p, metrics, paper);
+    for (_, stop) in &mut stops {
+        *stop = stop.or(far.map(|tab| tab.position));
+    }
+    stops
+}
+
 /// The edges of a line's characters, from its first one's start to its last one's end: of each the byte offset
 /// in the paragraph's text and the horizontal position, in pixels from the paper's left edge. A book has as many
 /// as it has letters, so they take no more room than they need.

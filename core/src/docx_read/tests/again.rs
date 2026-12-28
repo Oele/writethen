@@ -2104,6 +2104,26 @@ fn letters_that_fit_together() {
     assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
 }
 
+/// A line of a table of contents from a wider document has its tab stop beyond the end of the lines. Here the tab takes
+/// the rest of the line; in Word it goes to that stop, with its dots, and nothing is asked about it.
+#[test]
+fn dots_to_a_tab_stop_beyond_the_lines() {
+    let mut doc = opened(&p("Chapter one</w:t><w:tab/><w:t>7"), &[]).document;
+    let end = doc.paper.column_width() - doc.body.paragraphs[0].format.right_margin;
+    let far = end + Twips(180);
+    let p = &mut doc.body.paragraphs[0];
+    p.format.tabs = vec![Tab { position: far, kind: TabKind::Right }];
+    p.set_leaders(&[(11, '.')]);
+    assert_eq!(crate::layout::stops(p, &Even, doc.paper.column_width()), [(11, None)]);
+    let parts = saved(&doc);
+    let text = parts.part("word/document.xml");
+    assert_eq!(text.matches("<w:tab w:val=\"right\" w:leader=\"dot\" w:pos=").count(), 1, "{text}");
+    let written = crate::docx::to_docx_with(&doc, &Even, &|_| None);
+    assert!(!written.own);
+    let back = read(&written.bytes, &[], &Even).unwrap().document;
+    assert_eq!(back.body.paragraphs[0].leader_at(11), Some('.'));
+}
+
 /// A paragraph below a table that begins the text gets a style by which Word begins a page, but it begins none here: so
 /// it says that it does not.
 #[test]
