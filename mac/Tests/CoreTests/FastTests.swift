@@ -100,6 +100,7 @@ final class FastTests: XCTestCase {
         session.setBorders([.dotted, .double, .thick, .single, .dotted, .dotted])
         session.type("In a cell")
         XCTAssertFalse(session.view.columns.isEmpty || session.view.fills.isEmpty || session.view.dotted.isEmpty)
+        XCTAssertEqual(Set(session.view.guides.map(\.kind)), [.edge, .band, .from, .to])
         try compare(session)
         session.key("alt+a")
         XCTAssertNil(session.view.caret)
@@ -129,6 +130,17 @@ final class FastTests: XCTestCase {
         XCTAssertEqual(words.map(\.x), [72, 102, 127.5])
         XCTAssertEqual(words.map(\.by), [0.5, -0.25, 0])
         XCTAssertEqual(words.map(\.wide), [1, 1, 1.08])
+    }
+
+    /// The dots of what Show Invisibles shows round what is kept on one page go by their place on the paper.
+    func testDotsOfGuides() throws {
+        let dots = { (kind: String, x: Int, width: Int) in
+            let json = #"{"kind":"\#(kind)","rect":{"x":\#(x),"y":10,"width":\#(width),"height":2}}"#
+            return try self.read(json) { try View.Guide(from: &$0) }.dots.map { [$0.x, $0.y] }
+        }
+        XCTAssertEqual(try dots("from", 75, 10), [[75, 10], [76, 11], [77, 10], [83, 10], [84, 11]])
+        XCTAssertEqual(try dots("to", 0, 8), [[3, 11], [4, 10], [5, 11]])
+        XCTAssertEqual(try dots("band", 2, 9), [[2, 10], [6, 10], [10, 10]])
     }
 
     /// Of the pages of a book only those are read that are drawn, and they stay as they were.

@@ -252,6 +252,14 @@ extension View.Fill: Fast {
     }
 }
 
+extension View.Guide: Fast {
+    init(from json: inout FastJSON) throws {
+        try json.open()
+        (kind, rect) = (try json.named("kind"), try json.one("rect"))
+        try json.close()
+    }
+}
+
 extension View.Bar: Fast {
     init(from json: inout FastJSON) throws {
         try json.open()
@@ -283,7 +291,7 @@ extension View: Fast {
         (view, lines) = (try json.named("view"), try json.all("lines"))
         (highlight, caret) = (try json.all("highlight"), try json.maybe("caret"))
         (pages, decorations) = (try json.all("pages"), try json.all("decorations"))
-        (rules, dotted) = (try json.all("rules"), try json.all("dotted"))
+        (rules, dotted, guides) = (try json.all("rules"), try json.all("dotted"), try json.all("guides"))
         (bars, fills, columns) = (try json.all("bars"), try json.all("fills"), try json.all("columns"))
         (chosen, selected) = (try json.maybe("chosen"), try json.bool("selected"))
         (scroll, alert) = (try json.number("scroll"), try json.maybeString("alert"))

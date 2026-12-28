@@ -39,6 +39,10 @@ struct Drawing {
             context.setFillColor(highlight)
             view.highlight.forEach(fill)
         }
+        context.setFillColor(Self.signs)
+        for guide in view.guides where visible(guide.rect.cg) {
+            if guide.kind == .edge { drawDotted(guide.rect) } else { guide.dots.forEach { context.fill(sharp($0.cg)) } }
+        }
         for line in view.lines + view.decorations
         where visible(CGRect(x: 0, y: line.top - 8, width: 1, height: line.height + 16)) {
             draw(line)

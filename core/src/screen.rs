@@ -14,7 +14,7 @@ use crate::layout::Metrics;
 use crate::navigate::Layout;
 use crate::paginate::{ColumnLine, NotePart, PageFrame, RULE_ABOVE_NOTES, paginate};
 use crate::print::{self, Part, Placed, PlacedTable, PrintedPage, StoryLines};
-use crate::view::{Bar, Place, Rect, ViewLine};
+use crate::view::{Bar, Guide, GuideKind, Place, Rect, ViewLine};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -292,12 +292,66 @@ impl PageView {
         Some((w, later.fold(f64::INFINITY, f64::min)))
     }
 
+    /// What Show Invisibles shows on the pages that reach into `visible`, a stretch of the view, besides the signs
+    /// in the lines: the lines of [`guides_of`], and those above and below what is kept on one page, of the paragraphs
+    /// that are `within` a stretch of the column.
+    pub fn guides(
+        &self,
+        (story, layout): (&Story, &Layout),
+        paper: &Paper,
+        visible: &Range<f64>,
+        within: &Range<f64>,
+    ) -> Vec<Guide> {
+        let mut out = Vec::new();
+        for k in self.pages_in(visible) {
+            guides_of(paper, self.page_height, self.pages[k], &mut out);
+        }
+        // Over the column's width; at a table along the first cell, as wide as that is inside (MK8 cells, columns).
+        let mut along = |kind: GuideKind, line: f64, rect: Rect| {
+            if within.contains(&line) {
+                let (dx, y) = self.place(line);
+                out.push(Guide { kind, rect: Rect { x: rect.x + dx, y: y + rect.y - line, ..rect } });
+            }
+        };
+        let whole = |y: f64| Rect { x: 0.0, y, width: self.column_pitch, height: 2.0 };
+        for i in layout.paragraphs_in(within) {
+            let p = &story.paragraphs[i];
+            let table = p.table_before.as_deref();
+            if !p.keep && table.is_none() {
+                continue;
+            }
+            if i == 0 || p.starts_block(&story.paragraphs[i - 1]) {
+                let (line, rect) = match table {
+                    Some(table) => {
+                        let top = layout.table_top(i, table);
+                        let cell = crate::view::cell_box(&table.cells[0], table.left(layout.width), top);
+                        (top, Rect { height: 2.0, ..cell })
+                    }
+                    None => (layout.tops[i], whole(layout.tops[i])),
+                };
+                along(GuideKind::KeptFrom, line, rect);
+            }
+            if story.paragraphs.get(i + 1).is_none_or(|next| next.starts_block(p)) {
+                let line = layout.paragraphs[i].last().expect("a paragraph has a line");
+                let top = layout.tops[i] + line.top;
+                along(GuideKind::KeptTo, top, whole(top + line.height - 2.0));
+            }
+        }
+        out
+    }
+
     /// What the pages show besides the main text: each page's header and footer, and its
     /// footnotes with their rules, with page and note numbers filled in (V2).
     /// With `metrics` showing markers (Show Markers), the markers in headers, footers and notes
     /// are icons (MK3). Only the pages that reach into `visible`, a stretch of the page view,
-    /// are given theirs.
-    pub fn decorations(&self, doc: &Document, metrics: &dyn Metrics, visible: Range<f64>) -> Decorations {
+    /// are given theirs, with the signs of Show Invisibles if they are to be shown (MK8 pages).
+    pub fn decorations(
+        &self,
+        doc: &Document,
+        metrics: &dyn Metrics,
+        show_invisibles: bool,
+        visible: Range<f64>,
+    ) -> Decorations {
         let markers = metrics.shows_markers();
         let (header, footer) = (doc.paper.header.as_points(), doc.paper.footer.as_points());
         let mut all = Decorations { lines: Vec::new(), rules: Vec::new(), tables: Vec::new() };
@@ -368,17 +422,45 @@ impl PageView {
                         icon.rect.x += shift;
                     }
                 }
+                let mut invisibles = Vec::new();
+                if show_invisibles {
+                    let paragraph = &line.story(doc).paragraphs[line.paragraph];
+                    invisibles = crate::view::invisibles(paragraph, &line.laid(), line.last);
+                    invisibles.iter_mut().for_each(|sign| sign.shift(*shift));
+                }
                 all.lines.push(ViewLine {
                     top: top + line.top,
                     height: line.height,
                     baseline: line.baseline,
                     pieces,
                     icons,
-                    invisibles: Vec::new(),
+                    invisibles,
                 });
             }
         }
         all
+    }
+}
+
+/// The lines that Show Invisibles shows on a page whose top is at `top`: how far the printer reaches, and across the
+/// paper where the header ends and the footer begins (MK8 first, pages). Which of their dots are black goes by how far
+/// they are from the paper's left edge and from the header's end (headtable); each line begins with one.
+fn guides_of(paper: &Paper, height: f64, top: f64, out: &mut Vec<Guide>) {
+    let [from, left, to, right] = paper.reach.map(f64::from);
+    let header = paper.header.as_points().floor();
+    let odd = |n: f64| n.rem_euclid(2.0).floor();
+    let mut line = |kind: GuideKind, x: f64, y: f64, right: f64, bottom: f64| {
+        let rect = Rect { x, y: top + y, width: right - x, height: bottom - y };
+        out.push(Guide { kind, rect });
+    };
+    for y in [from, to - 1.0] {
+        line(GuideKind::Edge, left + odd(left + y - header + 1.0), y, right, y + 1.0);
+    }
+    for x in [left, right - 1.0] {
+        line(GuideKind::Edge, x, from + odd(x + from - header + 1.0), x + 1.0, to);
+    }
+    for y in [header - 1.0, height - paper.footer.as_points().floor()] {
+        line(GuideKind::Band, 2.0 * odd(y - header + 1.0), y, paper.width.as_points(), y + 1.0);
     }
 }
 

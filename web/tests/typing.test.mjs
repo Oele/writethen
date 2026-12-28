@@ -49,6 +49,37 @@ pageTest("Show Invisibles draws its signs at the text", async (tab) => {
   await becomes("no signs", () => drawn(lines), [[false, false], [false, false]]);
 });
 
+pageTest("Show Invisibles draws the printer's edges, the header's end and what is kept on one page", async (tab) => {
+  /** The columns in which something is drawn on a row of the first page, of those from `from` to `to`. */
+  const row = (y, from, to) => tab.page.evaluate(([y, from, to]) => {
+    const canvas = document.getElementById("view");
+    const [scale, top] = [canvas.width / canvas.clientWidth, window.writethen.pages.top];
+    const columns = Array.from({ length: to - from }, (_, k) => from + k);
+    const light = (x) => canvas.getContext("2d").getImageData((x + 0.5) * scale, (y - top + 0.5) * scale, 1, 1).data[0];
+    return columns.filter((x) => light(x) < 200);
+  }, [y, from, to]);
+  await tab.type("one");
+  await tab.press("Enter");
+  await tab.type("two");
+  await tab.press("⇧⌘k", "ArrowLeft");
+  assert.deepEqual((await tab.view()).guides, []);
+  await tab.press("⌘;");
+  await becomes("the signs", async () => (await tab.view()).guides.length > 0, true);
+  const { guides, lines, decorations } = await tab.view();
+  assert.deepEqual(guides.map(({ kind }) => kind), ["edge", "edge", "edge", "edge", "band", "band", "from", "to"]);
+  assert.ok(decorations.every((line) => line.invisibles.at(-1).kind === "paragraph"), "the header's paragraphs have their signs");
+  const { top, height } = lines[1];
+  await becomes("points down", () => row(top, 0, 24), [3, 5, 11, 13, 19, 21]);
+  assert.deepEqual(await row(top + 1, 0, 24), [4, 12, 20]);
+  assert.deepEqual(await row(top + height - 2, 0, 24), [4, 12, 20]);
+  assert.deepEqual(await row(top + height - 1, 0, 24), [3, 5, 11, 13, 19, 21]);
+  // The left edge, every other row, between them.
+  assert.deepEqual([await row(top + 4, 24, 40), await row(top + 5, 24, 40)].sort((a, b) => a.length - b.length), [[], [30]]);
+  await tab.menu("View", "Hide Invisibles");
+  await becomes("no points", () => row(top, 0, 24), []);
+  assert.deepEqual((await tab.view()).guides, []);
+});
+
 pageTest("what is typed is drawn", async (tab) => {
   /** How many pixels of the first line are dark, and how many are neither dark nor white. */
   const ink = () => tab.page.evaluate(() => {

@@ -690,6 +690,7 @@ pub struct Word {
 
 /// What fills the room of the tab at byte `at`: its leader, once in every `step` pixels (LD2). Where it
 /// stands goes by the place on the paper, which a line in a column or in a table's cell does not know.
+/// A tab without a leader has one, of no steps, if it takes the rest of its line: it says how much that is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leader {
     pub at: usize,
@@ -1085,8 +1086,12 @@ fn leaders(p: &Paragraph, metrics: &dyn Metrics, edges: &[(usize, f64)], rest: O
     let mut out = Vec::new();
     for (i, edge) in edges.windows(2).enumerate() {
         let [(at, from), (_, to)] = *edge else { continue };
-        let Some(leader) = p.leader_at(at) else { continue };
-        let to = rest.filter(|_| i + 2 == edges.len()).unwrap_or(to);
+        let rest = rest.filter(|_| i + 2 == edges.len());
+        let to = rest.unwrap_or(to);
+        let Some(leader) = p.leader_at(at) else {
+            out.extend(rest.map(|to| Leader { at, room: to - from, step: 0.0, gap: 0.0 }));
+            continue;
+        };
         let format = format_of(p, at);
         let step = metrics.widest(format);
         let gap = (step - metrics.advance(format, leader)) / 2.0;

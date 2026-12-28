@@ -44,7 +44,7 @@ use writethen_core::screen::Beside;
 use writethen_core::session::{Case, Habits, PageSetup, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
-use writethen_core::view::{Piece, Rect, Spread, View};
+use writethen_core::view::{GuideKind, Piece, Rect, Spread, View};
 use writethen_core::wn_write::ToWrite;
 use writethen_core::wn2;
 use writethen_core::words::Language;
@@ -1737,7 +1737,7 @@ pub unsafe extern "C" fn wt_redo(session: *mut WtSession) {
 /// "text":"…","font":"Geneva","size":12,"style":0,"color":[0,0,0],"vertical":0,"underline":0,
 /// "strike":false}]}],"highlight":[{"x":…,"y":…,"width":…,"height":…}],"caret":{…} or null,
 /// "pages":[{"x":0,"y":…,"width":…,"height":…}],"scroll":…}`, with "view", "decorations",
-/// "rules", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
+/// "rules", "guides", "bars" and "alert" as writethen.h says. `style` holds the WT_ bits;
 /// `vertical` is how many points up the text is, negative for down; `underline` is 0 for none, 1 to 7 for the Underline submenu's items; colours are 16-bit RGB. Positions are
 /// points in the page view: pages as large as the paper, one below the other with a grey
 /// band of 10 between them; `scroll` is how far down the window shows it. Of all but the pages there is what
@@ -3492,8 +3492,21 @@ fn view_json(
             )
         },
     );
+    let guides: Vec<String> = view
+        .guides
+        .iter()
+        .map(|guide| {
+            let kind = match guide.kind {
+                GuideKind::Edge => "edge",
+                GuideKind::Band => "band",
+                GuideKind::KeptFrom => "from",
+                GuideKind::KeptTo => "to",
+            };
+            format!(r#"{{"kind":"{kind}","rect":{}}}"#, rect_json(&guide.rect))
+        })
+        .collect();
     format!(
-        r#"{{"view":"{}","lines":[{}],"highlight":{},"caret":{},"pages":{},"decorations":[{}],"rules":{},"dotted":{},"bars":[{}],"fills":[{}],"columns":{},"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
+        r#"{{"view":"{}","lines":[{}],"highlight":{},"caret":{},"pages":{},"decorations":[{}],"rules":{},"dotted":{},"guides":[{}],"bars":[{}],"fills":[{}],"columns":{},"chosen":{},"selected":{},"scroll":{},"alert":{},"palette":{}}}"#,
         kind,
         lines.join(","),
         rects_json(&view.highlight),
@@ -3502,6 +3515,7 @@ fn view_json(
         decorations.join(","),
         rects_json(&view.rules),
         rects_json(&view.dotted),
+        guides.join(","),
         bars.join(","),
         fills.join(","),
         rects_json(&view.columns),
@@ -4364,7 +4378,7 @@ mod tests {
             // The first line lies the header (65) and the Page Wrap Factor (24) down the page.
             assert!(json.starts_with(r#"{"view":"document","lines":[{"top":89,"#), "{json}");
             assert!(
-                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"bars":[],"fills":[],"columns":[],"chosen":null,"selected":true,"scroll":85,"alert":null,"palette":false}"#),
+                json.ends_with(r#""pages":[{"x":0,"y":0,"width":612,"height":792}],"decorations":[],"rules":[],"dotted":[],"guides":[],"bars":[],"fills":[],"columns":[],"chosen":null,"selected":true,"scroll":85,"alert":null,"palette":false}"#),
                 "{json}"
             );
             // Smart quotes turn the straight ones curly.

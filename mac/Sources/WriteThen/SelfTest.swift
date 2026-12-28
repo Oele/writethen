@@ -128,6 +128,15 @@ final class SelfTest {
                 expect(drawn, "a sign for a \(sign.kind) in the first line")
             }
             expect(line.invisibles?.count == 2, "two signs in the first line")
+            // Along the first cell of the table, and below the paragraph after it.
+            let waves = controller.shown.guides.filter { $0.kind == .from || $0.kind == .to }
+            expect(waves.map(\.kind) == [.from, .to], "the table is kept with the paragraph after it")
+            let drawn = waves.allSatisfy { wave in
+                let place = page.inView(wave.dots[0])
+                let (x, y) = (Int(place.midX * scale), Int(place.midY * scale))
+                return signs.colorAt(x: x, y: y) != blank.colorAt(x: x, y: y)
+            }
+            expect(drawn, "points in the first cell and below that paragraph")
         }
         choose("View", "Hide Invisibles", in: controller)
 

@@ -326,10 +326,13 @@ fn what_shows_in_a_cell() {
     // Three icons in a line that has room for a letter more.
     let mut s = with_table(2, 1);
     s.type_text("wo\u{ad}rds\u{ad} in a ce\u{ad}ll full");
+    s.show_invisibles = true;
     let (hidden, _) = line(&s, "wo");
     s.toggle_markers();
     let (shown, _) = line(&s, "wo");
     let text = |line: &crate::view::ViewLine| line.pieces.iter().map(|p| p.text.as_str()).collect::<String>();
     assert_eq!((text(&hidden), text(&shown)), ("words in a cell full".into(), "words in a cell ful".into()));
     assert_eq!((shown.icons.len(), table(&s).height()), (3, 22.0));
+    // The signs of four spaces and the paragraph's end, which goes over the edge too.
+    assert_eq!((hidden.invisibles.len(), shown.invisibles.len()), (5, 4));
 }

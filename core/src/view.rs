@@ -108,6 +108,24 @@ pub enum Invisible {
     Paragraph { rect: Rect },
 }
 
+impl Invisible {
+    /// Where it ends.
+    fn right(&self) -> f64 {
+        match self {
+            Invisible::Space { x, .. } => x + 1.0,
+            Invisible::Tab { rect } | Invisible::Paragraph { rect } => rect.x + rect.width,
+        }
+    }
+
+    /// Moves it to the right.
+    pub fn shift(&mut self, by: f64) {
+        match self {
+            Invisible::Space { x, .. } => *x += by,
+            Invisible::Tab { rect } | Invisible::Paragraph { rect } => rect.x += by,
+        }
+    }
+}
+
 /// The invisibles of one laid-out line (`last` if it ends its paragraph).
 pub fn invisibles(paragraph: &Paragraph, line: &Line, last: bool) -> Vec<Invisible> {
     let edge = |i: usize| line.edges.x_at(i);
@@ -116,6 +134,9 @@ pub fn invisibles(paragraph: &Paragraph, line: &Line, last: bool) -> Vec<Invisib
     for (i, c) in text[line.range.clone()].char_indices() {
         let at = line.range.start + i;
         let (Some(a), Some(b)) = (edge(at), edge(at + c.len_utf8())) else { continue };
+        // One that takes the rest of its line has no edge there (MK8 tabbed).
+        let leader = line.leaders.iter().find(|leader| c == '\t' && leader.at == at);
+        let b = leader.map_or(b, |leader| a + leader.room);
         match c {
             ' ' => out.push(Invisible::Space { x: a + ((b - a) / 2.0).floor(), y: line.baseline - 3.0 }),
             '\t' if b - a >= 5.0 => out.push(Invisible::Tab {
@@ -130,6 +151,25 @@ pub fn invisibles(paragraph: &Paragraph, line: &Line, last: bool) -> Vec<Invisib
         });
     }
     out
+}
+
+/// What Show Invisibles shows of the pages, and round what is kept on one (MK8).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Guide {
+    pub kind: GuideKind,
+    pub rect: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuideKind {
+    /// A side of the area that the printer reaches: a line of a pixel, every other one black.
+    Edge,
+    /// Where the header ends or the footer begins: a line of a pixel, every fourth one black.
+    Band,
+    /// Along the first two rows of what is kept on one page: points down, 8 pixels apart.
+    KeptFrom,
+    /// Along its last two rows: points up.
+    KeptTo,
 }
 
 /// A marker shown as an icon (MK1): 9 pixels square, from a pixel right of where the marker
@@ -174,6 +214,8 @@ pub struct View {
     pub fills: Vec<(Rect, Rgb)>,
     /// Table cells' dotted lines, a pixel wide, every other pixel black, from the first (T4b).
     pub dotted: Vec<Rect>,
+    /// What Show Invisibles shows besides the signs in the lines.
+    pub guides: Vec<Guide>,
     /// Where a line between two columns of a table can be taken and dragged, in today's habits.
     pub columns: Vec<Rect>,
     /// A picture chosen with a double click, shown with a dotted frame and handles instead of
@@ -433,10 +475,11 @@ pub fn view_with(
         bars: Vec::new(),
         fills: Vec::new(),
         dotted: Vec::new(),
+        guides: Vec::new(),
         columns: Vec::new(),
         chosen: None,
     };
-    tables(&mut view, (story, layout), within, metrics, &iconic, |p, note, c| {
+    tables(&mut view, (story, layout), within, metrics, (&iconic, show_invisibles), |p, note, c| {
         if Marker::of(c).is_some() && iconic(c) {
             Some(String::new())
         } else {
@@ -554,7 +597,7 @@ fn tables(
     (story, layout): (&Story, &Layout),
     within: &Range<f64>,
     metrics: Option<(&dyn crate::layout::Metrics, crate::layout::Numbers)>,
-    iconic: impl Fn(char) -> bool,
+    (iconic, show_invisibles): (impl Fn(char) -> bool, bool),
     mut special: impl FnMut(usize, usize, char) -> Option<String>,
 ) {
     let Some((metrics, numbers)) = metrics else { return };
@@ -592,9 +635,13 @@ fn tables(
                 special(p, before, c)
             });
             let mut icons = icons(paragraph, &l.laid(), &iconic);
+            let mut invisibles =
+                if show_invisibles { invisibles(paragraph, &l.laid(), l.last) } else { Vec::new() };
             if !icons.is_empty() {
                 let inner = cell_box(cell, x, y);
-                cut_off(&mut pieces, &mut icons, inner.x + inner.width, metrics);
+                let right = inner.x + inner.width;
+                cut_off(&mut pieces, &mut icons, right, metrics);
+                invisibles.retain(|sign| sign.right() <= right);
             }
             view.lines.push(ViewLine {
                 top: l.top,
@@ -602,7 +649,7 @@ fn tables(
                 baseline: l.baseline,
                 pieces,
                 icons,
-                invisibles: Vec::new(),
+                invisibles,
             });
         }
     }

@@ -313,6 +313,11 @@ uint32_t wt_selection_page(WtSession *session);
    waiting for "Return" (OK) or "alt+period" (Cancel) through wt_key, or null. "palette" says
    whether the table palette shows (the insertion point is in a table); its tools go to
    wt_table_tool, wt_table_fill and wt_table_borders.
+   "guides" are what Show Invisibles shows besides the signs in the lines, [{"kind":"edge" | "band" |
+   "from" | "to","rect":{…}}], all of single black pixels: "edge" a side of the area that the printer reaches,
+   as "dotted"; "band" where the header ends or the footer begins, every fourth pixel, from the first; "from"
+   along the first two rows of what is kept on one page, points down, "to" along its last two, points up.
+   Those go by the paper: in every 8 columns the 4th and the 6th of the outer row and the 5th of the inner one.
    All "pages" are there, but the rest only of those that the window reaches (wt_set_scroll and
    wt_set_window_height), and what may reach over from the page beside them: ask again when others
    come into the window. "selected" says whether anything is selected, there or elsewhere. */

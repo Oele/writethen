@@ -156,6 +156,33 @@ public struct View {
         public let color: Colour
     }
 
+    /// What Show Invisibles shows besides the signs in the lines, by its place on the paper.
+    public struct Guide {
+        public enum Kind: String {
+            /// A side of the area that the printer reaches: every other pixel black.
+            case edge
+            /// Where the header ends or the footer begins: every fourth one.
+            case band
+            /// Along the first two rows of what is kept on one page: points down, 8 pixels apart.
+            case from
+            /// Along its last two rows: points up.
+            case to
+        }
+        public let kind: Kind
+        public let rect: Rect
+
+        /// The dots of all but an `edge`, each a pixel.
+        public var dots: [Rect] {
+            let dot = { (x: Double, y: Double) in Rect(x: x, y: y, width: 1, height: 1) }
+            let end = rect.x + rect.width
+            if kind == .band { return stride(from: rect.x, to: end, by: 4).map { dot($0, rect.y) } }
+            let (wide, tip) = kind == .from ? (rect.y, rect.y + 1) : (rect.y + 1, rect.y)
+            return stride(from: (rect.x / 8).rounded(.down) * 8, to: end, by: 8)
+                .flatMap { [dot($0 + 3, wide), dot($0 + 4, tip), dot($0 + 5, wide)] }
+                .filter { $0.x >= rect.x && $0.x < end }
+        }
+    }
+
     public struct Bar {
         public let rect: Rect
         public let footer, even, odd: Bool
@@ -187,6 +214,7 @@ public struct View {
     public let lines, decorations: [Line]
     public let highlight, pages, rules, dotted: [Rect]
     public let caret: Rect?
+    public let guides: [Guide]
     public let bars: [Bar]
     public let fills: [Fill]
     /// Where a line between two columns of a table can be taken and dragged, in today's habits.

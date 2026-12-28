@@ -5168,14 +5168,7 @@ impl<M: Metrics> Session<M> {
             for icon in &mut line.icons {
                 icon.rect.x += dx;
             }
-            for invisible in &mut line.invisibles {
-                match invisible {
-                    crate::view::Invisible::Space { x, .. } => *x += dx,
-                    crate::view::Invisible::Tab { rect } | crate::view::Invisible::Paragraph { rect } => {
-                        rect.x += dx
-                    }
-                }
-            }
+            line.invisibles.iter_mut().for_each(|sign| sign.shift(dx));
         }
         if in_cell {
             self.cell_selection(&mut view, &main, &layout);
@@ -5201,8 +5194,11 @@ impl<M: Metrics> Session<M> {
             rect.y = y;
         }
         let visible = self.scroll..self.scroll + self.window_height;
-        let shown = pages.decorations(&self.document(), &shown, visible);
+        let shown = pages.decorations(&self.document(), &shown, self.show_invisibles, visible.clone());
         view.decorations = shown.lines;
+        if self.show_invisibles {
+            view.guides = pages.guides((&main, &layout), &self.paper, &visible, within);
+        }
         view.rules.extend(shown.rules);
         shown.tables.iter().for_each(|t| view.draw_cells(t));
         view.pages = pages
@@ -6167,6 +6163,7 @@ impl<M: Metrics> Session<M> {
             bars: stack.bars,
             fills: Vec::new(),
             dotted: Vec::new(),
+            guides: Vec::new(),
             columns: Vec::new(),
             chosen: None,
             selected: false,
@@ -10279,16 +10276,36 @@ mod tests {
         assert!(failures.is_empty(), "{} of {seen} differ:\n{}", failures.len(), failures.join("\n"));
     }
 
+    /// A sign of Show Invisibles on the screen: its kind, its left column and its top row.
+    type Sign = (char, f64, f64);
+
+    /// Those of each line, in a window that is scrolled so far.
+    fn signs<'a>(lines: impl IntoIterator<Item = &'a crate::view::ViewLine>, scroll: f64) -> Vec<Vec<Sign>> {
+        use crate::view::Invisible;
+        let of = |l: &crate::view::ViewLine| {
+            let screen =
+                |x: f64, y: f64| (x + f64::from(SCREEN_X), l.top + y - scroll + f64::from(CONTENT_TOP));
+            let sign = |i: &Invisible| {
+                let (kind, (x, y)) = match *i {
+                    Invisible::Space { x, y } => ('s', screen(x, y)),
+                    Invisible::Tab { rect } => ('t', screen(rect.x, rect.y)),
+                    Invisible::Paragraph { rect } => ('p', screen(rect.x, rect.y)),
+                };
+                (kind, x, y)
+            };
+            l.invisibles.iter().map(sign).collect()
+        };
+        lines.into_iter().map(of).collect()
+    }
+
     /// MK2, MK3: where Show Invisibles' signs lie on the screen, measured in the shots: per
     /// line, each sign's kind, its left column and its top row (the space's dot itself).
     #[test]
     fn lab_invisibles() {
-        use crate::view::Invisible;
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let lab = std::path::Path::new(&lab);
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
-        type Sign = (char, f64, f64);
         let cases: [(&str, &[&[Sign]]); 5] = [
             ("MK3/tab", &[&[('t', 84.0, 73.0), ('p', 117.0, 68.0)]]),
             (
@@ -10314,31 +10331,222 @@ mod tests {
             log.lines().try_for_each(|line| session.apply(line)).unwrap();
             assert!(session.show_invisibles, "{name}");
             let view = session.view();
-            let got: Vec<Vec<Sign>> = view
-                .lines
-                .iter()
-                .map(|l| {
-                    let screen = |x: f64, y: f64| {
-                        (x + f64::from(SCREEN_X), l.top + y - session.scroll + f64::from(CONTENT_TOP))
-                    };
-                    l.invisibles
-                        .iter()
-                        .map(|i| {
-                            let (kind, (x, y)) = match *i {
-                                Invisible::Space { x, y } => ('s', screen(x, y)),
-                                Invisible::Tab { rect } => ('t', screen(rect.x, rect.y)),
-                                Invisible::Paragraph { rect } => ('p', screen(rect.x, rect.y)),
-                            };
-                            (kind, x, y)
-                        })
-                        .collect()
-                })
-                .collect();
+            let got = signs(&view.lines, session.scroll);
             let want: Vec<Vec<Sign>> = want.iter().map(|l| l.to_vec()).collect();
             assert_eq!(got, want, "{name}");
             seen += 1;
         }
         eprintln!("checked the invisibles of {seen} documents");
+    }
+
+    /// MK8: the signs in cells, headers and notes, held against the shots as those of `lab_invisibles`: line by line
+    /// those in the window of what is not the main text's.
+    #[test]
+    fn lab_invisibles_elsewhere() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        let arrows = |at: &[(f64, f64)]| at.iter().map(|&(x, y)| vec![('p', x, y)]).collect::<Vec<_>>();
+        let line = |y: f64, spaces: &[f64], end: (f64, f64)| {
+            spaces.iter().map(|&x| ('s', x, y)).chain([('p', end.0, end.1)]).collect::<Vec<Sign>>()
+        };
+        let first =
+            line(91.0, &[95.0, 121.0, 144.0, 170.0, 190.0, 213.0, 236.0, 259.0, 282.0], (295.0, 86.0));
+        let (header, note) = (ViewKind::HeaderFooter, ViewKind::Footnotes);
+        let cases: [(&str, ViewKind, f64, Vec<Vec<Sign>>); 5] = [
+            (
+                "tabbed",
+                ViewKind::Document,
+                85.0,
+                [
+                    vec![first, vec![('t', 321.0, 91.0)], line(107.0, &[319.0], (328.0, 102.0))],
+                    arrows(&[(86.0, 123.0), (320.0, 123.0)]),
+                ]
+                .concat(),
+            ),
+            (
+                "headtable",
+                header,
+                0.0,
+                [
+                    arrows(&[(308.0, 64.0), (308.0, 80.0), (308.0, 96.0)]),
+                    vec![line(117.0, &[307.0], (317.0, 112.0)), line(136.0, &[89.0], (99.0, 131.0))],
+                    arrows(&[(314.0, 131.0), (81.0, 152.0), (314.0, 152.0), (308.0, 171.0)]),
+                ]
+                .concat(),
+            ),
+            (
+                "headtable",
+                ViewKind::Document,
+                0.0,
+                [
+                    arrows(&[(308.0, 64.0), (308.0, 80.0), (308.0, 96.0)]),
+                    vec![line(117.0, &[307.0], (317.0, 112.0)), line(136.0, &[89.0], (99.0, 131.0))],
+                    arrows(&[(314.0, 131.0), (81.0, 152.0), (314.0, 152.0), (308.0, 171.0)]),
+                ]
+                .concat(),
+            ),
+            ("note", note, 0.0, vec![line(71.0, &[85.0], (94.0, 66.0))]),
+            (
+                "first",
+                ViewKind::Document,
+                0.0,
+                arrows(&[(308.0, 64.0), (308.0, 80.0), (308.0, 96.0), (308.0, 112.0)]),
+            ),
+        ];
+        let mut seen = 0;
+        for (name, kind, scroll, want) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs/MK8").join(format!("{name}.wn"))) else { continue };
+            let mut session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            session.show(kind);
+            (session.scroll, session.show_invisibles) = (scroll, true);
+            let view = session.window_view();
+            // The main text's first line, and the one after the table.
+            let main = if name == "tabbed" { vec![68.0, 143.0] } else { Vec::new() };
+            let lines = if kind == ViewKind::Document && name != "tabbed" { &[][..] } else { &view.lines };
+            let mut got = signs(lines.iter().chain(&view.decorations), session.scroll);
+            got.retain(|line| line.iter().all(|&(_, _, y)| (60.0..545.0).contains(&y) && !main.contains(&y)));
+            got.sort_by(|a, b| a[0].2.total_cmp(&b[0].2).then(a[0].1.total_cmp(&b[0].1)));
+            let mut want = want;
+            want.sort_by(|a, b| a[0].2.total_cmp(&b[0].2).then(a[0].1.total_cmp(&b[0].1)));
+            assert_eq!(got, want, "{name} {kind:?}");
+            seen += 1;
+        }
+        eprintln!("checked the invisibles of {seen} views with cells, headers and notes");
+    }
+
+    /// Nothing is worked out for Show Invisibles while it is off, and then only for the pages in the window.
+    #[test]
+    fn invisibles_round_text() {
+        use crate::view::GuideKind::*;
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text(&"line\r".repeat(150));
+        s.key("alt+shift+k").unwrap();
+        s.selection = Selection { anchor: Position::new(1, 0), active: Position::new(2, 1), goal_x: None };
+        s.key("alt+shift+k").unwrap();
+        let kinds = |s: &Session<ScreenMetrics>| -> Vec<_> {
+            s.window_view().guides.iter().map(|g| g.kind).collect()
+        };
+        assert!(kinds(&s).is_empty());
+        s.show_invisibles = true;
+        s.key("Home").unwrap();
+        s.scroll = 0.0;
+        // Not those of the last line, far below.
+        assert_eq!(kinds(&s), [Edge, Edge, Edge, Edge, Band, Band, KeptFrom, KeptTo]);
+        let view = s.window_view();
+        let (from, to) = (view.guides[6].rect, view.guides[7].rect);
+        assert_eq!((from.y, to.y + to.height), (view.lines[1].top, view.lines[2].top + view.lines[2].height));
+        assert_eq!((from.x, from.width), (0.0, 612.0));
+        assert!(view.decorations.iter().all(|l| l.invisibles.len() == 1));
+        s.show_invisibles = false;
+        let view = s.window_view();
+        assert!(view.guides.is_empty() && view.decorations.iter().all(|l| l.invisibles.is_empty()));
+    }
+
+    /// MK8: what Show Invisibles shows besides the signs, measured in the shots of documents as WriteNow saved
+    /// them: for each line in the window its kind, and its first and last black dot on the screen.
+    #[test]
+    fn lab_invisibles_round_text() {
+        use crate::view::{GuideKind, GuideKind::*};
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        type Seen = (GuideKind, [f64; 2], [f64; 2]);
+        // Below it are the window's scroll bar and buttons.
+        const CONTENT_BOTTOM: f64 = 545.0;
+        // Those over a whole page, by their first row.
+        let from = |y: f64| (KeptFrom, [4.0, y], [606.0, y]);
+        let to = |y: f64| (KeptTo, [4.0, y + 1.0], [606.0, y + 1.0]);
+        // Along the first cell of the table.
+        let cell = |y: f64| (KeptFrom, [76.0, y], [302.0, y]);
+        // The upper one of the printer's edges, and the header's end.
+        let above = (Edge, [32.0, 91.0], [582.0, 91.0]);
+        let header = |y: f64| (Band, [1.0, y], [609.0, y]);
+        let cases: Vec<(&str, f64, Vec<Seen>)> = vec![
+            ("MK8/keep", 85.0, vec![from(96.0), to(126.0)]),
+            ("MK8/apart", 85.0, vec![from(80.0), to(94.0), from(96.0), to(110.0)]),
+            ("MK8/first", 0.0, vec![above, header(124.0), from(149.0), to(163.0)]),
+            ("MK8/cells", 85.0, vec![cell(83.0), to(137.0)]),
+            ("MK8/typed", 85.0, vec![cell(83.0), to(153.0)]),
+            ("MK8/above", 85.0, vec![from(64.0), to(78.0), cell(83.0), to(137.0)]),
+            ("MK8/headtable", 0.0, vec![(Edge, [31.0, 91.0], [581.0, 91.0]), header(183.0)]),
+            ("MK8/pages", 0.0, vec![above, header(124.0), from(295.0), to(325.0)]),
+            (
+                "MK8/pages",
+                501.0,
+                vec![
+                    (Edge, [31.0, 319.0], [581.0, 319.0]),
+                    (Band, [3.0, 286.0], [611.0, 286.0]),
+                    (Edge, [32.0, 392.0], [582.0, 392.0]),
+                    header(425.0),
+                    from(450.0),
+                    to(512.0),
+                ],
+            ),
+            (
+                "MK8/columns",
+                85.0,
+                vec![
+                    (KeptFrom, [4.0, 208.0], [302.0, 208.0]),
+                    (KeptTo, [4.0, 239.0], [302.0, 239.0]),
+                    (KeptFrom, [308.0, 137.0], [606.0, 137.0]),
+                    (KeptTo, [308.0, 152.0], [606.0, 152.0]),
+                ],
+            ),
+        ];
+        let mut seen = 0;
+        for (name, scroll, mut want) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs").join(format!("{name}.wn"))) else { continue };
+            let mut session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            session.scroll = scroll;
+            assert!(session.window_view().guides.is_empty(), "{name}");
+            session.show_invisibles = true;
+            let mut sides = Vec::new();
+            let mut got: Vec<Seen> = Vec::new();
+            for guide in session.window_view().guides {
+                let r = guide.rect;
+                // The last of the dots that lie `step` apart from the first on.
+                let last = |from: f64, end: f64, step: f64| from + ((end - 1.0 - from) / step).floor() * step;
+                let (x, y) = (r.x + f64::from(SCREEN_X), r.y - scroll + f64::from(CONTENT_TOP));
+                let right = x + r.width;
+                let dots = match guide.kind {
+                    Edge if r.width == 1.0 => {
+                        sides.push((Edge, [x, y], [x, last(y, y + r.height, 2.0)]));
+                        continue;
+                    }
+                    Edge => ([x, y], [last(x, right, 2.0), y]),
+                    Band => ([x, y], [last(x, right, 4.0), y]),
+                    KeptFrom | KeptTo => {
+                        let wide = if guide.kind == KeptFrom { y } else { y + 1.0 };
+                        // On the paper at 3 and 5 of every 8.
+                        let first = ((r.x - 3.0) / 8.0).ceil() * 8.0 + 3.0;
+                        let end = ((r.x + r.width - 6.0) / 8.0).floor() * 8.0 + 5.0;
+                        ([first + 1.0, wide], [end + 1.0, wide])
+                    }
+                };
+                // Those of the page's part below or above the window.
+                if (f64::from(CONTENT_TOP)..CONTENT_BOTTOM).contains(&dots.0[1]) {
+                    got.push((guide.kind, dots.0, dots.1));
+                }
+            }
+            let order = |a: &Seen, b: &Seen| a.1[1].total_cmp(&b.1[1]).then(a.1[0].total_cmp(&b.1[0]));
+            got.sort_by(order);
+            want.sort_by(order);
+            assert_eq!(got, want, "{name} at {scroll}");
+            // Beside the text of each page, from corner to corner.
+            let page = f64::from(CONTENT_TOP) - scroll;
+            let pages = if scroll > 500.0 { vec![page, page + 802.0] } else { vec![page] };
+            let odd = if name == "MK8/headtable" { [31.0, 32.0] } else { [32.0, 31.0] };
+            let want = pages.iter().flat_map(|page| {
+                [(31.0, odd[0]), (582.0, odd[1])]
+                    .map(|(x, first)| (Edge, [x, page + first], [x, page + first + 728.0]))
+            });
+            assert_eq!(sides, want.collect::<Vec<Seen>>(), "{name} at {scroll}");
+            seen += 1;
+        }
+        eprintln!("checked what Show Invisibles shows round the text of {seen} documents");
     }
 
     /// T1, T1c and T2: replaying Insert Table and the typing in the cells gives the tables

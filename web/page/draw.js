@@ -81,6 +81,8 @@ export function drawView(canvas, view, { left = 0, top, width, height, zoom = 1 
   for (const bar of view.bars) drawBar(c, bar);
   c.fillStyle = selection;
   if (selection) view.highlight.forEach(fill);
+  c.fillStyle = SIGNS;
+  for (const guide of view.guides) if (visible(guide.rect)) drawGuide(c, guide);
   for (const line of [...view.lines, ...view.decorations]) {
     if (visible({ y: line.top - 8, height: line.height + 16 })) drawLine(c, line, pictures);
   }
@@ -213,13 +215,31 @@ function drawChosen(c, chosen, zoom) {
   }
 }
 
+/** The colour of what Show Invisibles shows. */
+const SIGNS = "#8a8a8a";
+
+/** What it shows round the printed part of a page, the header and the footer (dotted lines) and what is kept on one
+    page (points down along its first two rows, or up along its last two). */
+function drawGuide(c, { kind, rect }) {
+  if (kind === "edge") return drawDotted(c, rect);
+  const [end, point] = [rect.x + rect.width, (x, y) => box(c, sharp({ x, y, width: 1, height: 1 }))];
+  if (kind === "band") for (let x = rect.x; x < end; x += 4) point(x, rect.y);
+  else {
+    // By the place on the paper, wherever it begins.
+    const [wide, tip] = kind === "from" ? [rect.y, rect.y + 1] : [rect.y + 1, rect.y];
+    for (let x = Math.floor(rect.x / 8) * 8; x < end; x += 8) {
+      for (const [at, y] of [[x + 3, wide], [x + 4, tip], [x + 5, wide]]) if (at >= rect.x && at < end) point(at, y);
+    }
+  }
+}
+
 function drawLine(c, line, pictures) {
   for (const p of line.pieces) {
     const y = line.top + line.baseline - p.vertical;
     if (p.graphic) drawPicture(c, p, y, pictures);
     else drawPiece(c, p, y);
   }
-  c.strokeStyle = c.fillStyle = "#8a8a8a";
+  c.strokeStyle = c.fillStyle = SIGNS;
   c.lineWidth = 1;
   for (const sign of line.invisibles ?? []) {
     const i = { ...sign, y: line.top + sign.y };
