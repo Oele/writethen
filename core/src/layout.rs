@@ -161,6 +161,11 @@ impl<M: Metrics> Widths<M> {
         Widths { metrics, fractional, now: None }
     }
 
+    /// The same with other metrics.
+    pub fn of<N>(&self, metrics: N) -> Widths<N> {
+        Widths { metrics, fractional: self.fractional, now: self.now }
+    }
+
     /// What such a field shows now.
     fn shows(&self, c: char) -> Option<String> {
         let (clock, language) = self.now?;

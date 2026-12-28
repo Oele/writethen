@@ -5,13 +5,13 @@ use crate::{WtMetrics, WtSession, into_c, json_string, start, text, text_documen
 use std::ffi::c_char;
 use writethen_core::document::Document;
 use writethen_core::format::CharFormat;
-use writethen_core::layout::Metrics;
+use writethen_core::layout::{Metrics, Widths};
 use writethen_core::macwrite;
 use writethen_core::merge::{Data, Merge, Step};
 use writethen_core::session::Session;
 
-/// A merge under way, with the shell's text measurement and the name of the document it waits for.
-pub struct WtMerge(Merge, ShellMetrics, String);
+/// A merge under way, with the letter's text measurement, which knows what its dates show, and the name of the document it waits for.
+pub struct WtMerge(Merge, Widths<ShellMetrics>, String);
 
 /// Merge…: starts merging the session's document with the records `from` to `to` of the data
 /// document it names, counted from 1 (-1: none given, from the first or to the last). Null when
@@ -32,7 +32,8 @@ pub unsafe extern "C" fn wt_merge_new(
         return std::ptr::null_mut();
     };
     merge.language = letter.language();
-    Box::into_raw(Box::new(WtMerge(merge, ShellMetrics::new(metrics), String::new())))
+    let metrics = letter.metrics().of(ShellMetrics::new(metrics));
+    Box::into_raw(Box::new(WtMerge(merge, metrics, String::new())))
 }
 
 /// Goes on until the merge is done or needs something, as JSON: {"kind":"document","name":"…",
@@ -119,7 +120,7 @@ pub unsafe extern "C" fn wt_merge_finish(merge: *mut WtMerge) -> *mut WtSession 
         return std::ptr::null_mut();
     }
     let WtMerge(merge, metrics, _) = *unsafe { Box::from_raw(merge) };
-    let session = start(Session::open(merge.finish(), metrics));
+    let session = start(Session::open(merge.finish(), metrics.metrics));
     unsafe { (*session).2 = Document::default() };
     session
 }

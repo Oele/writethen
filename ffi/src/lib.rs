@@ -4988,6 +4988,37 @@ mod tests {
         }
     }
 
+    /// The rows of a merged letter have room for the times in them.
+    #[test]
+    fn merging_letters_with_times_in_tables() {
+        let heights = |s: *mut WtSession| -> Vec<f64> {
+            let doc = unsafe { &*s }.0.document();
+            doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref()).map(|t| t.height()).collect()
+        };
+        let mut high = 0;
+        for letters in 1..30 {
+            unsafe {
+                let letter = wt_session_new(metrics());
+                wt_set_clock(letter, 2026, 12, 23, 10, 28);
+                wt_type(letter, c"«DATA people»".as_ptr());
+                wt_insert_table(letter, 1, 3, 1);
+                let text = CString::new(format!("\u{e012}\u{e012}{}«Name»", "n".repeat(letters))).unwrap();
+                wt_type(letter, text.as_ptr());
+                let merge = wt_merge_new(letter, -1, -1, metrics());
+                take(wt_merge_step(merge));
+                wt_merge_text(merge, c"Name\nnnnnnnnnnnnnnn".as_ptr(), 0);
+                assert_eq!(take(wt_merge_step(merge)), r#"{"kind":"done"}"#);
+                let merged = wt_merge_finish(merge);
+                let made = heights(merged);
+                wt_set_clock(merged, 2026, 12, 23, 10, 28);
+                assert_eq!(heights(merged), made, "{letters}");
+                high += usize::from(made[0] == 38.0);
+                [letter, merged].into_iter().for_each(|s| wt_session_free(s));
+            }
+        }
+        assert!(high > 0);
+    }
+
     /// A picture with a text: Symbol's a is an alpha, and each word its own piece when the spaces are wider.
     #[test]
     fn text_in_a_picture() {
