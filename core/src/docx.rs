@@ -1139,8 +1139,9 @@ fn raise_of(format: &CharFormat, metrics: &dyn Metrics) -> u16 {
 /// Whether a paragraph stays with the next one, is all on one page and starts one; None where its style may say it.
 fn keeps(p: &Paragraph, together: bool, on_new_page: bool, is_first: bool) -> [Option<bool>; 3] {
     let [next, whole] = p.keeps_in_word.unwrap_or([p.keep && together, p.keep]);
-    // At the start of the text or of a section there is a page already.
-    let starts = (on_new_page || !is_first && p.break_before != Break::Page).then_some(on_new_page);
+    // At the start of the text or of a section there is a page already, but not below a table there.
+    let is_at_top = (is_first || p.break_before == Break::Page) && p.table_before.is_none();
+    let starts = (on_new_page || !is_at_top).then_some(on_new_page);
     [Some(next), Some(whole), starts]
 }
 

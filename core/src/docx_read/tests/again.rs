@@ -2104,6 +2104,22 @@ fn letters_that_fit_together() {
     assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
 }
 
+/// A paragraph below a table that begins the text gets a style by which Word begins a page, but it begins none here: so
+/// it says that it does not.
+#[test]
+fn a_style_that_begins_a_page_below_the_first_table() {
+    let styles = "<w:style w:type=\"paragraph\" w:styleId=\"Part\"><w:name w:val=\"Part\"/><w:qFormat/>\
+        <w:pPr><w:pageBreakBefore/></w:pPr></w:style>";
+    let text = p("a") + &p("b").replace("<w:p>", "<w:p><w:pPr><w:pStyle w:val=\"Part\"/></w:pPr>");
+    let mut doc = opened(&(table("", 0..2) + &text), &[("styles", styles)]).document;
+    let [first, second] = [0, 1].map(|i| doc.body.paragraphs[i].clone());
+    assert!(first.table_before.is_some() && second.break_before == Break::Page);
+    doc.body.paragraphs[0].format.style = second.format.style;
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let breaks = |doc: &Document| doc.body.paragraphs.iter().map(|p| p.break_before).collect::<Vec<_>>();
+    assert_eq!(breaks(&back), breaks(&doc));
+}
+
 /// A paragraph that begins a page does so with its first line, and not with each one after a line break.
 #[test]
 fn a_new_page_with_lines_on_it() {
