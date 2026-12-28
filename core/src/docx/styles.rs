@@ -806,7 +806,7 @@ impl<'a> Styles<'a> {
             let without = Ruler { spacing: Some((240, "auto")), ..Ruler::default() };
             let under = match base {
                 Some(base) => self.ruler(base),
-                None => Some(&without).filter(|_| !says_lines && self.lines.contains(&(0, single))),
+                None => (!says_lines && self.lines.contains(&(0, single))).then_some(&without),
             };
             paragraph_format(&mut says, ruler, &[], under, in_full, &unseen);
             if !says.is_empty() {
