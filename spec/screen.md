@@ -50,7 +50,7 @@ V2 (each variant once) opened a document with a header and footer and one with a
 - A double click on a note's reference in the text selects the word with the reference; typing over it brings the question about the marker (refdouble).
 - Print Preview does not open from the Header/Footer and Footnote views: ⇧⌘P does nothing there (preview, previewnote), as the item is dimmed ([menus.md](menus.md), M5).
 - Footnote View shows the footnotes one below the other from the top of the text area, each starting with its number, on white as tall as the notes (18 pixels for one line with its raised number), three black rows below them, grey below that.
-- Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. The footnote reference then shows as an icon too, raised (V2c, MK1).
+- Header and footer markers take no room while hidden: with both after "Line two", the insertion point stood right after "two", and a footnote reference typed next followed "two" as it would without them. Behind spaces that hang over the right margin they hang there too, and make no line of their own (G5 hanging, once). Show Markers (⌘Y) shows each marker as a small icon of a page, 11 pixels apart; the item then reads Hide Markers. The footnote reference then shows as an icon too, raised (V2c, MK1).
 
 ## The highlight (V7)
 

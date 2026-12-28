@@ -1,5 +1,5 @@
 #!/bin/bash
-# G5: does a hidden marker get a line of its own before a picture that is wider than the column? The pictures are
+# G5: does a hidden marker get a line of its own where there is no room? The pictures are
 # G1's: "box", 100 by 60 points, and "wide", 600 by 40. Each variant after a fresh boot, logged (docs/G5/<v>.log),
 # photographed (G5-<v>) and saved (<v>.wn), whose index has the height of each line:
 #   wide       the picture alone, Return, "below"
@@ -15,6 +15,8 @@
 #   bothshown  bothwide, then the same
 #   bigmark    the header put in with 24 points chosen, then 12 points and "text", Return, "below"
 #   bigbox     the same with "box" before "text"
+#   hanging    ten words of 5 letters, then 40 spaces, which hang over the right margin, and the header
+#   hangboth   the same with a footer too, then "x"
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -60,4 +62,7 @@ variant headshown "${HEAD[@]}" "${WIDE[@]}" "view alt+y"
 variant bothshown "${HEAD[@]}" "${FOOT[@]}" "${WIDE[@]}" "view alt+y"
 variant bigmark "size 107" "${HEAD[@]}" "size 59" "m type text" "m key Return" "m type below"
 variant bigbox "size 107" "${HEAD[@]}" "size 59" "insert box" "m type text" "m key Return" "m type below"
+LINE=("for i in 1 2 3 4 5 6 7 8 9; do m type 'nnnnn '; done" "m type nnnnn" "m type '                                        '")
+variant hanging "${LINE[@]}" "${HEAD[@]}"
+variant hangboth "${LINE[@]}" "${HEAD[@]}" "${FOOT[@]}" "m type x"
 "$H/wn" stop > /dev/null

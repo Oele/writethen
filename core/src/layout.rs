@@ -928,11 +928,11 @@ fn lay_line(
         if matches!(c, '-' | '\u{2014}') {
             hyphen_fits = reach + shift < frame.right;
         }
-        if to.is_none() && c != ' ' && c != '\t' && reach + shift > frame.right {
+        if to.is_none() && c != ' ' && c != '\t' && !is_band(c) && reach + shift > frame.right {
             end = match last_break {
                 Some(b) => b,
-                // Nothing to break at: break inside the word, keeping at least one character. A header's or
-                // footer's marker is none, whether it shows or not (G5).
+                // Nothing to break at: break inside the word, keeping at least one character. The marker of a header
+                // or a footer is none, whether it shows or not, and no line ends for it (G5).
                 None if text[start..at].contains(|c| !is_band(c)) => at,
                 // The spaces after it stay on its line (G1 wide).
                 None => {
@@ -1643,6 +1643,9 @@ pub(crate) mod tests {
     #[test]
     fn markers_take_no_room() {
         assert_eq!(lines("ab\u{e001}\u{e002}c de", 3), ["ab\u{e001}\u{e002}c ", "de"]);
+        // Nor behind spaces that stick out (G5 hanging).
+        assert_eq!(lines("abc   \u{e001}", 3), ["abc   \u{e001}"]);
+        assert_eq!(lines("abc   \u{e001}x", 3), ["abc   ", "\u{e001}x"]);
     }
 
     /// A picture that is wider than the column stays beside the marker of a header. Neither that nor the paragraph's
@@ -2157,8 +2160,8 @@ pub(crate) mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let mut failures = Vec::new();
         let mut seen = 0;
-        // What WriteNow recorded for these two is less than it shows (G5).
-        let is_short = |name: &str| matches!(name, "notewide" | "bigmark");
+        // What WriteNow recorded for these is less than it shows (G5).
+        let is_short = |name: &str| matches!(name, "notewide" | "bigmark" | "hangboth");
         for experiment in
             ["F1", "F2", "F3", "L5", "L6", "L8", "L9", "L10", "G1", "G2", "G3", "G5", "H1", "H2"]
         {
