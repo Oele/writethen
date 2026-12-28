@@ -20,7 +20,8 @@
 //! $WRITETHEN_LAB set, the heights the index blocks record come from the lab's screen font
 //! metrics; otherwise from a rough guess. `--older` writes WriteNow 2.2 instead of 4, and `--macwrite`
 //! MacWrite. IN may be an RTF or a MacWrite document too. The window's place is that of the document read, or with
-//! `--at P,N` at character N of paragraph P, both from 0, and with `--scroll N` that many points down (WP1), `--invisibles` with Show Invisibles on (MK9).
+//! `--at P,N` at character N of paragraph P, both from 0, and with `--scroll N` that many points down (WP1), `--markers`, `--invisibles`
+//! and `--no-graphics` with Show Markers, Show Invisibles and Hide Graphics on (MK9).
 
 use writethen_core::document::{Break, Document, Pages, Paragraph, Position, Story, special};
 use writethen_core::format::{Alignment, LineSpacing, Tab, TabKind, Underline, VerticalPosition};
@@ -170,7 +171,7 @@ fn main() {
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|at| args.remove(at)).is_some();
     let (fractional, marks, older) = (flag("--fractional"), flag("--marks"), flag("--older"));
     let to_macwrite = flag("--macwrite");
-    let invisibles = flag("--invisibles");
+    let [invisibles, markers, no_graphics] = ["--invisibles", "--markers", "--no-graphics"].map(&mut flag);
     while args.len() > 2 && args[0].starts_with("--") {
         let value = args.remove(1);
         match args.remove(0).as_str() {
@@ -373,7 +374,9 @@ fn main() {
     if let Some(scroll) = scroll {
         (place.scroll, place.main_scroll) = (scroll, scroll);
     }
-    place.invisibles |= invisibles;
+    place.switches.invisibles |= invisibles;
+    place.switches.markers |= markers;
+    place.switches.no_graphics |= no_graphics;
     let bytes = match (older, to_macwrite) {
         (true, _) => wn2::write_at(&doc, &place).expect("short enough for WriteNow 2.2"),
         (_, true) => macwrite::write(&doc, metrics).expect("short enough for MacWrite").bytes,

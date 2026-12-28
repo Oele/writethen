@@ -37,7 +37,8 @@ Offsets from the start of the file, for the first copy. It is an earlier form of
 | 0x14 | 4 | pointer to a block of numbers of four bytes after its own length (2 bytes): *unknown*, perhaps words the spelling checker was to skip. 9 of the 27 old documents have 1 to 36 of them that look like chance numbers | 8 and one 0 |
 | 0x18 | 4 | pointer to the Print Manager's print record (`TPrint`, 120 bytes) | |
 | 0x40 | 2 | *unknown* | 0x0900, as in all old documents |
-| 0x49 | 1 | 0xff for Show Invisibles: 2 of 27 old documents have it, and are the ones that WriteNow 4 opens with the signs (O2). It opened a file of WriteThen's with it so too (MK9 ours22, once) | 0, also when it is on (MK9 four22) |
+| 0x45 | 1 | 0xff for Show Markers: 1 of 27 old documents has it, and is the one that WriteNow 4 opens with the markers (O2). So it opened a file of its own in which it was put (MK9 at45; at 0x41 to 0x46 nothing did that for Hide Graphics) | 0, also when it is on (MK9 both22) |
+| 0x49 | 1 | 0xff for Show Invisibles: 2 of 27 old documents have it, and are the ones that WriteNow 4 opens with the signs (O2). It opened a file of WriteThen's with it so too (MK9 ours22) | 0, also when it is on (MK9 four22) |
 | 0x4e | 8 | the part of the document that the window showed: top, left, bottom and right in points, from the document's start. BatchPrint_Manual has 2576 at the top, 53 points into its fourth page of 841, and that is what WriteNow 4 shows on opening it (O2) | 86, 86, 349, 581 |
 | 0x56 | 4 | to be added to that top and bottom, as in WriteNow 4 (0x112 of its root): 25 to 15312 in 21 of 27 old documents. With it WriteNow 4 opens them where they were, or at the end where they would reach past it: Crossword_Puzzler_Manual says 5216 and opened at 5093 (O2) | 0 |
 | 0x5a | 2 | the height of the default footer and 1: 65 for four lines of 16 | 66 |

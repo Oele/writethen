@@ -16,7 +16,7 @@ use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rg
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Numbers, Widths, lay_out_in};
 use crate::of_word;
-use crate::place::WindowPlace;
+use crate::place::{Switches, WindowPlace};
 use crate::print::Part;
 use crate::rooms;
 use crate::session::ViewKind;
@@ -1147,7 +1147,12 @@ fn root_tail(
         ViewKind::Footnotes => 1,
         ViewKind::HeaderFooter => 0xff,
     };
-    t[tail::INVISIBLES] = if place.invisibles { 0xff } else { 0 };
+    let Switches { markers, invisibles, no_graphics } = place.switches;
+    for (at, on) in
+        [(tail::MARKERS, markers), (tail::INVISIBLES, invisibles), (tail::NO_GRAPHICS, no_graphics)]
+    {
+        t[at] = if on { 0xff } else { 0 };
+    }
     let scroll = place.scroll.round().max(0.0) as u32;
     let top = scroll % 0x4000;
     set_u16(&mut t, tail::WINDOW, top as u16);
@@ -1401,8 +1406,9 @@ mod tests {
                     let selection = Selection { anchor, active, goal_x: None };
                     for scroll in [0.0, 85.0, 40000.0, 70000.0] {
                         let main_scroll = if view == ViewKind::Document { scroll } else { 40001.0 };
-                        let invisibles = scroll == 0.0;
-                        let place = WindowPlace { view, part, selection, scroll, main_scroll, invisibles };
+                        let [markers, invisibles] = [scroll == 0.0, main_scroll == 0.0];
+                        let switches = Switches { markers, invisibles, no_graphics: markers != invisibles };
+                        let place = WindowPlace { view, part, selection, scroll, main_scroll, switches };
                         let data = write_at(&doc, &Mono, &place);
                         assert_eq!(crate::wn::place(&data), Some(place));
                     }

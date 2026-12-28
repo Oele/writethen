@@ -321,11 +321,11 @@ unsafe fn default_document(data: *const u8, len: usize) -> Option<(Document, Win
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     let doc = writethen_core::wn::read(bytes).ok()?;
-    // Only the selection and Show Invisibles: how far the default document was scrolled does not count (DD1).
+    // Only the selection and what is shown: how far the default document was scrolled does not count (DD1).
     let start = WindowPlace::start(&doc.paper);
     let at = writethen_core::wn::place(bytes).map_or(start, |at| WindowPlace {
         selection: at.in_main_text(),
-        invisibles: at.invisibles,
+        switches: at.switches,
         ..start
     });
     Some((doc, at))
@@ -2722,7 +2722,7 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
     let at = WindowPlace {
         part: Part::Body,
         selection: s.main_place(),
-        invisibles: s.show_invisibles,
+        switches: s.switches(),
         ..WindowPlace::start(&s.document().paper)
     };
     unsafe { give_bytes(s.saved(&at), len) }
@@ -4022,23 +4022,32 @@ mod tests {
         }
     }
 
-    /// A document keeps that Show Invisibles is on, in either of WriteNow's formats, and a new one has it from the
-    /// default document (MK9, DD1 view). It is no change to a document.
+    /// A document keeps that Show Markers, Show Invisibles and Hide Graphics are on, and a new one has them from the
+    /// default document (MK9, DD1 view). They are no change to a document. The format of WriteNow 2.2 has no place for
+    /// the last one.
     #[test]
-    fn show_invisibles_is_kept() {
+    fn what_is_shown_is_kept() {
         unsafe {
             let s = wt_session_new(metrics());
             wt_type(s, c"a b".as_ptr());
             wt_saved(s);
             let mut len = 0;
-            let shows = |s: *mut WtSession| (*s).0.show_invisibles;
-            for on in [true, false] {
-                wt_key(s, c"alt+semicolon".as_ptr());
+            let shows = |s: *mut _| [wt_markers(s, 1), wt_invisibles(s, 1), wt_graphics_hidden(s, 1)];
+            let switches: [unsafe extern "C" fn(*mut WtSession, i32) -> bool; 3] =
+                [wt_markers, wt_invisibles, wt_graphics_hidden];
+            for (n, on) in [
+                (0, [true, false, false]),
+                (1, [true, true, false]),
+                (2, [true; 3]),
+                (0, [false, true, true]),
+            ] {
+                switches[n](s, 0);
                 assert_eq!((shows(s), wt_changed(s)), (on, false));
                 for older in [false, true] {
                     let save = if older { wt_save_older } else { wt_save };
                     let bytes = save(s, &mut len);
                     let back = wt_session_open(bytes, len, metrics());
+                    let on = [on[0], on[1], on[2] && !older];
                     assert_eq!((shows(back), take(wt_export(back, 0)).as_str()), (on, "a b"));
                     wt_session_free(back);
                     wt_bytes_free(bytes, len);

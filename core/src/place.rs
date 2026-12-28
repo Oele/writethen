@@ -7,6 +7,15 @@ use crate::navigate::Selection;
 use crate::print::Part;
 use crate::session::{ViewKind, opening_scroll};
 
+/// What the View menu shows or hides, which a document keeps (MK9).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Switches {
+    pub markers: bool,
+    pub invisibles: bool,
+    /// Hide Graphics.
+    pub no_graphics: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowPlace {
     pub view: ViewKind,
@@ -17,8 +26,7 @@ pub struct WindowPlace {
     pub scroll: f64,
     /// How far the main text is, while the window shows something else.
     pub main_scroll: f64,
-    /// Whether Show Invisibles is on; Show Markers is not kept (MK9).
-    pub invisibles: bool,
+    pub switches: Switches,
 }
 
 impl WindowPlace {
@@ -27,7 +35,7 @@ impl WindowPlace {
         let scroll = opening_scroll(paper);
         let selection = Selection::caret(Position::new(0, 0));
         let (view, part) = (ViewKind::Document, Part::Body);
-        WindowPlace { view, part, selection, scroll, main_scroll: scroll, invisibles: false }
+        WindowPlace { view, part, selection, scroll, main_scroll: scroll, switches: Switches::default() }
     }
 
     /// The selection, if it is in the main text itself; its start otherwise.

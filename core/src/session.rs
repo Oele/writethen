@@ -17,7 +17,7 @@ use crate::format::{
 use crate::graphic::{Graphic, Handle, HorizontalLine};
 use crate::layout::{Metrics, Numbers, Widths};
 use crate::navigate::{self, Click, Layout, Move, Past, Selection, Unit};
-use crate::place::WindowPlace;
+use crate::place::{Switches, WindowPlace};
 use crate::print::{Home, Part};
 use crate::screen::{self, Beside, BlockKind, PageView, Stack};
 use crate::spelling::{self, Words};
@@ -1391,7 +1391,8 @@ impl<M: Metrics> Session<M> {
 
     /// Puts the window of a document just opened where `at` says, or as near as there is something.
     pub fn go_to(&mut self, at: &WindowPlace) {
-        self.show_invisibles = at.invisibles;
+        let Switches { markers, invisibles, no_graphics } = at.switches;
+        (self.show_markers, self.show_invisibles, self.hide_graphics) = (markers, invisibles, no_graphics);
         self.scroll_to(at.main_scroll);
         self.show(at.view);
         if self.view_kind != at.view {
@@ -1428,8 +1429,13 @@ impl<M: Metrics> Session<M> {
             _ => self.main_scroll,
         };
         let (part, selection) = (self.target, self.selection);
-        let (view, scroll, invisibles) = (self.view_kind, self.scroll, self.show_invisibles);
-        WindowPlace { view, part, selection, scroll, main_scroll, invisibles }
+        let (view, scroll, switches) = (self.view_kind, self.scroll, self.switches());
+        WindowPlace { view, part, selection, scroll, main_scroll, switches }
+    }
+
+    pub fn switches(&self) -> Switches {
+        let (markers, invisibles) = (self.show_markers, self.show_invisibles);
+        Switches { markers, invisibles, no_graphics: self.hide_graphics }
     }
 
     /// The selection in the main text, for [`Self::revert`] and the default document: its start while the insertion point is

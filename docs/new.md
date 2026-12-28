@@ -9,7 +9,7 @@ What the next release says to those who have an older version: in the applicatio
 - More of a Word document stays as it was: margins, tabs, line spacing, line breaks, pictures and tables. A letterhead that only the first page has stays there.
 - RTF files open with all of their text: also what stands in text boxes, and Chinese, Japanese and Korean. The text starts below the margin at the top of the page.
 - WriteNow itself shows the header and footer of a document whose Page Setup sets their height, and prints on A4 at once.
-- In a table, a date or time that keeps itself up to date has the room that it needs. Show Invisibles also shows how far the printer reaches and what is kept on one page.
+- In a table, a date or time that keeps itself up to date has the room that it needs. Show Invisibles also shows how far the printer reaches and what is kept on one page. A document keeps what the View menu shows and hides.
 - On Windows and Linux, the keys for Save, Open, Print and Find also work when you are in the ruler or in a panel.
 
 ## Nederlands
@@ -19,5 +19,5 @@ What the next release says to those who have an older version: in the applicatio
 - Meer van een Word-document blijft zoals het was: marges, tabs, regelafstand, regeleinden, plaatjes en tabellen. Een briefhoofd dat alleen op de eerste bladzijde staat, blijft daar.
 - RTF-bestanden gaan open met al hun tekst: ook wat in tekstvakken staat, en Chinees, Japans en Koreaans. De tekst begint onder de marge boven aan de bladzijde.
 - WriteNow zelf toont de kop- en voettekst van een document waarvan de pagina-instelling hun hoogte vastlegt, en drukt meteen af op A4.
-- In een tabel krijgt een datum of tijd die zichzelf bijwerkt de ruimte die hij nodig heeft. Toon onzichtbare tekens laat ook zien tot waar de printer komt en wat op één pagina blijft.
+- In een tabel krijgt een datum of tijd die zichzelf bijwerkt de ruimte die hij nodig heeft. Toon onzichtbare tekens laat ook zien tot waar de printer komt en wat op één pagina blijft. Een document onthoudt wat je met het menu Weergave toont en verbergt.
 - Op Windows en Linux werken de toetsen voor opslaan, openen, afdrukken en zoeken ook als je in de liniaal of in een paneel bent.

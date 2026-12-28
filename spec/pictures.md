@@ -44,7 +44,7 @@ During a drag of a handle only the dotted frame changes, to the size the picture
 
 ## Hide Graphics
 
-View ▸ Hide Graphics shows every picture as an even grey box of the same size; the menu then says Show Graphics (G2 hide). Printing still draws the pictures.
+View ▸ Hide Graphics shows every picture as an even grey box of the same size; the menu then says Show Graphics (G2 hide). Printing still draws the pictures. A document keeps that they are hidden (MK9, below Show Markers in [screen.md](screen.md)).
 
 ## Horizontal lines
 

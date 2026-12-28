@@ -12,7 +12,7 @@ use crate::format::{
 };
 use crate::graphic::Graphic;
 use crate::mac_roman;
-use crate::place::WindowPlace;
+use crate::place::{Switches, WindowPlace};
 use crate::rooms;
 use crate::session::ViewKind;
 use crate::style::style_bits;
@@ -37,7 +37,8 @@ mod at {
     /// top and bottom, four bytes (WP1).
     pub const WINDOW: usize = 0x46;
     pub const WINDOW_OFFSET: usize = 0x4e;
-    /// Show Invisibles, 0xff for on (MK9).
+    /// Show Markers and Show Invisibles, 0xff for on (MK9).
+    pub const MARKERS: usize = 0x3d;
     pub const INVISIBLES: usize = 0x41;
     pub const FOOTER_HEIGHT: usize = 0x52;
     pub const HEADER_HEIGHT: usize = 0x5c;
@@ -197,8 +198,10 @@ pub fn place(data: &[u8], doc: &Document) -> WindowPlace {
         let top = wn::u16_at(h, at::WINDOW).ok()? as i16;
         Some(f64::from(top) + f64::from(wn::u32_at(h, at::WINDOW_OFFSET).ok()? as i32))
     });
-    let invisibles = header.is_some_and(|h| h.get(at::INVISIBLES).is_some_and(|&b| b != 0));
-    let start = WindowPlace { invisibles, ..start };
+    let on = |at: usize| header.is_some_and(|h| h.get(at).is_some_and(|&b| b != 0));
+    let switches =
+        Switches { markers: on(at::MARKERS), invisibles: on(at::INVISIBLES), ..Switches::default() };
+    let start = WindowPlace { switches, ..start };
     scroll.map_or(start, |scroll| WindowPlace { scroll, main_scroll: scroll, ..start })
 }
 
@@ -726,7 +729,9 @@ fn make_header(doc: &Document, place: &WindowPlace, pointers: [u32; 5], text: u3
     put(at::RESOLUTION, &[72, 72]);
     let on = |set: bool, byte: u16| if set { byte } else { 0 };
     put(at::AUTO_NOTES, &[on(numbering.auto_notes, 0xff00) | on(paper.fractional, 0x00ff)]);
-    put(at::INVISIBLES - 1, &[on(place.invisibles, 0x00ff)]);
+    // It has no place for Hide Graphics.
+    put(at::MARKERS - 1, &[on(place.switches.markers, 0x00ff)]);
+    put(at::INVISIBLES - 1, &[on(place.switches.invisibles, 0x00ff)]);
     put(at::ALTERNATE - 1, &[on(paper.alternate, 0x00ff)]);
     put(
         at::FIRST_PAGE,
@@ -1071,8 +1076,7 @@ mod tests {
                 assert!(is_old(&old) && !is_old(&new), "{name}");
                 let ours = read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}"));
                 // WriteNow 4 does not write it in this format, but goes by it (MK9).
-                let shows = place(&old, &ours).invisibles;
-                assert_eq!(shows, wn::place(&new).unwrap().invisibles, "{name}: Show Invisibles");
+                assert_eq!(place(&old, &ours).switches, wn::place(&new).unwrap().switches, "{name}");
                 let ours = described(Session::open_older(ours, &metrics).document());
                 let theirs = described(read_any(&new).unwrap());
                 for (ours, theirs) in ours.iter().zip(&theirs) {

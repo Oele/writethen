@@ -22,7 +22,7 @@ use crate::graphic::Graphic;
 use crate::mac_roman;
 use crate::navigate::Selection;
 use crate::paginate::PageFrame;
-use crate::place::WindowPlace;
+use crate::place::{Switches, WindowPlace};
 use crate::print::Part;
 use crate::rooms;
 use crate::session::ViewKind;
@@ -67,7 +67,9 @@ const SELECTION: [usize; 2] = [0x18e, 0x1a2];
 pub(crate) mod tail {
     /// What it shows: 0 the pages, 1 the footnotes, 0xff the headers and footers.
     pub const VIEW: usize = 0xf2;
-    /// 0xff with Show Invisibles on (MK9).
+    /// 0xff with Hide Graphics, Show Markers and Show Invisibles on (MK9).
+    pub const NO_GRAPHICS: usize = 0xf6;
+    pub const MARKERS: usize = 0xf9;
     pub const INVISIBLES: usize = 0xfe;
     /// Its top, left, bottom and right on the pages, in points, two bytes each.
     pub const WINDOW: usize = 0x10a;
@@ -563,8 +565,13 @@ fn place_in(data: &[u8], root_at: usize, doc: &Document) -> Option<WindowPlace> 
     };
     let main_scroll = if view == ViewKind::Document { scroll } else { long(tail::MAIN_SCROLL)? };
     let (part, selection) = selected(data, root, doc).unwrap_or((start.part, start.selection));
-    let invisibles = *root.get(tail::INVISIBLES)? != 0;
-    Some(WindowPlace { view, part, selection, scroll, main_scroll, invisibles })
+    let on = |at: usize| root.get(at).is_some_and(|&b| b != 0);
+    let switches = Switches {
+        markers: on(tail::MARKERS),
+        invisibles: on(tail::INVISIBLES),
+        no_graphics: on(tail::NO_GRAPHICS),
+    };
+    Some(WindowPlace { view, part, selection, scroll, main_scroll, switches })
 }
 
 /// The selection and the story it is in.
@@ -1199,23 +1206,27 @@ mod tests {
         }
     }
 
-    /// MK9: documents saved with Show Invisibles on, and with it off.
+    /// MK9: documents saved with Show Markers, Show Invisibles and Hide Graphics on, and with them off.
     #[test]
-    fn lab_invisibles_are_kept() {
+    fn lab_switches_are_kept() {
         let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
         let docs = std::path::Path::new(&lab).join("docs");
         for (name, on) in [
-            ("MK9/four", true),
-            ("MK8/keep", true),
-            ("MK8/headtable", true),
-            ("MK3/both", true),
-            ("O2/terminal.doc_5.1.88", true),
-            ("O2/Columnbo_info_WN", false),
-            ("MK8/print", false),
-            ("MK1/footnote", false),
+            ("MK9/four", [false, true, false]),
+            ("MK9/markers", [true, false, false]),
+            ("MK9/graphics", [false, false, true]),
+            ("MK8/headtable", [false, true, false]),
+            ("MK3/both", [true, true, false]),
+            ("O2/terminal.doc_5.1.88", [true, true, false]),
+            ("O2/Columnbo_info_WN", [false; 3]),
+            ("MK8/print", [false; 3]),
+            ("MK1/footnote", [true, false, false]),
+            ("G2/hide", [false, false, true]),
+            ("G2/center", [false; 3]),
         ] {
             let Ok(data) = std::fs::read(docs.join(format!("{name}.wn"))) else { continue };
-            assert_eq!(place(&data).expect("a place").invisibles, on, "{name}");
+            let Switches { markers, invisibles, no_graphics } = place(&data).expect("a place").switches;
+            assert_eq!([markers, invisibles, no_graphics], on, "{name}");
         }
     }
 

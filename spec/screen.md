@@ -73,9 +73,13 @@ MK1 (each of twelve variants once, Geneva 12) made a document with one marker or
 
 The core breaks lines as with markers hidden and then places the characters with the icons, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 
-## Show Invisibles (MK2, MK3, MK8, MK9)
+## What a document keeps of the View menu (MK9)
 
-View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was. A document keeps that it is on, and shows the signs as it opens (MK9: four; ours, a file of WriteThen's; ours22, one in the format of WriteNow 2.2; once each); a new window begins without them (window), but for a default document that has them (DD1 view). Show Markers is not kept.
+Show Markers, Show Invisibles and Hide Graphics are kept in the document: saved with one of them on, closed and opened again, it shows the same (markers, four, graphics, once each). A new window begins without them (window), but for a default document that has them (DD1 view, for the signs; default, for the other two). None of them is a change: a document that was changed by nothing else is not saved for it. WriteNow opened WriteThen's documents with all three (ours), and those in the format of WriteNow 2.2 with the first two (ours22): that has no place for Hide Graphics.
+
+## Show Invisibles (MK2, MK3, MK8)
+
+View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was. A document keeps that it is on (below).
 
 - A space: a dot of one pixel in the middle of the space (half its width, rounded down, from its start), 3 pixels above the baseline, in 12 and 36 point alike.
 - A tab: a bracket open at the top, from 2 pixels after the tab's start to 2 pixels before its end, 3 rows tall with its bottom on the row above the baseline, drawn in 50 % grey (every other pixel). A tab of a pixel showed nothing. A tab with a leader has both, the bracket and its leader (LD1 signs, once).
