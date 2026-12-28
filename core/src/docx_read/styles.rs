@@ -386,7 +386,7 @@ impl Styles {
 
 /// The styles that a document gets: those its text has, those the user of Word sees in the list, and what they
 /// are based on. Where these are more than a document can have, it has none that only stands in the list.
-/// A file of WriteThen's own has those that every document has, also where Word does not list them.
+/// A file of WriteThen's own has those of a document already.
 fn wanted<'a>(
     raw: &'a [Raw],
     used: &HashSet<String>,
@@ -399,8 +399,7 @@ fn wanted<'a>(
         let half = s.character && s.node.child("link").is_some();
         (has(s, "qFormat") || is_custom(s)) && !has(s, "semiHidden") && !half
     };
-    let is_own = |s: &Raw| ours && OWN_STYLES.iter().any(|own| own.id == s.id);
-    let is_used = |s: &Raw| used.contains(&s.id) || normal == Some(s.id.as_str()) || is_own(s);
+    let is_used = |s: &Raw| ours || used.contains(&s.id) || normal == Some(s.id.as_str());
     let all = with_bases(raw, |s| is_shown(s) || is_used(s));
     // They are numbered in a byte, and each document has some of its own.
     if all.len() + OWN_STYLES.len() < usize::from(u8::MAX) { all } else { with_bases(raw, is_used) }

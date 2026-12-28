@@ -1945,6 +1945,33 @@ fn styles_that_no_text_has() {
     }
 }
 
+/// A style that Word does not list stays with a document that has it, once the last text in it is gone, and so do the
+/// numbers of the others.
+#[test]
+fn a_style_whose_last_text_is_gone() {
+    let styles = [
+        "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
+        "<w:style w:type=\"character\" w:styleId=\"PageNumber\"><w:name w:val=\"page number\"/><w:rPr><w:b/></w:rPr></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Lines\"><w:name w:val=\"envelope return\"/><w:pPr><w:jc w:val=\"right\"/>\
+            </w:pPr></w:style>",
+        "<w:style w:type=\"paragraph\" w:styleId=\"Heading1\"><w:name w:val=\"heading 1\"/><w:qFormat/></w:style>",
+    ];
+    let body = p("a").replace("<w:r>", "<w:r><w:rPr><w:rStyle w:val=\"PageNumber\"/></w:rPr>")
+        + &p("b").replace("<w:p>", "<w:p><w:pPr><w:pStyle w:val=\"Lines\"/></w:pPr>")
+        + &p("c");
+    let doc = opened(&body, &[("styles", &styles.concat())]).document;
+    let doc = edited(doc, |s| {
+        choose(s, (0, 0), (2, 0));
+        let _ = s.key("Delete");
+    });
+    assert_eq!(lines(&doc.body), "c");
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    let names = |doc: &Document| doc.styles.0.iter().flatten().map(|s| s.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&back)[7..], ["Page number", "Envelope return", "Heading 1"]);
+    assert_eq!(names(&back), names(&doc));
+    assert_eq!(saved(&back).part("word/styles.xml"), saved(&doc).part("word/styles.xml"));
+}
+
 /// Styles have the names that they had in the file, also those that are longer than names are here, and Word lists them
 /// as it did. One by the name of a heading that is none does not become one.
 #[test]
