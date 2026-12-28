@@ -732,6 +732,9 @@ fn alike(doc: &Document, back: &Document) -> [Document; 2] {
     if has_room(&doc.footers, &back.footers) {
         read.paper.footer = own.paper.footer;
     }
+    // Word can be told of no margin that is wider than 22 inches, also for a header that is longer than the paper.
+    let most = Twips(22 * 1440 - crate::rtf::BELOW_BAND);
+    (own.paper.header, own.paper.footer) = (own.paper.header.min(most), own.paper.footer.min(most));
     let [own_width, read_width] = [&own, &read].map(|doc| doc.paper.column_width().as_points());
     for (own, read) in own.body.paragraphs.iter_mut().zip(&mut read.body.paragraphs) {
         let (own, read) = (&mut **own, &mut **read);
@@ -1185,7 +1188,9 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     // and there can be none left for a header. So it is when the room was that of a header which no page has any more.
     let room = |doc: &Document| [doc.paper.wrap, doc.paper.header, doc.paper.footer];
     let has_other_pages = room(&doc) != room(&back.document);
-    let bands = if has_other_pages { back.left_out.bands } else { 0 };
+    // Nor does a section that comes after a long table begin where a page does, once that is in parts.
+    let has_long_table = has_long_table(&doc, doc.stories(), metrics);
+    let bands = if has_other_pages || has_long_table { back.left_out.bands } else { 0 };
     // Of a link whose address does not show it is always told.
     if back.left_out != (LeftOut { links: back.left_out.links, tall_rows, bands, ..LeftOut::default() })
         || !back.lost.is_empty()
@@ -1210,7 +1215,7 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
         |at: &(usize, bool)| again.tops.iter().flatten().any(|top| (top.paragraph, top.after_table) == *at);
     let is_other_page = crate::print::starts(&doc, metrics).bands != high.bands
         || !crate::sections::sections(&doc, metrics).iter().skip(1).all(|section| is_top(&section.at));
-    if !has_long_table(&doc, doc.stories(), metrics)
+    if !has_long_table
         && !has_picture
         && !is_other_page
         && let (Some(d), _) =
