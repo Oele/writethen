@@ -12,7 +12,7 @@ use std::sync::{Arc, Weak};
 
 use super::{Home, Part, Session};
 use crate::clock::Clock;
-use crate::document::{Numbering, Paper, Paragraph, Story, special};
+use crate::document::{Document, Numbering, Paper, Paragraph, Story, special};
 use crate::layout::{Frame, Line, Metrics, Numbers, lay_out_in};
 use crate::navigate::Layout;
 use crate::place::WindowPlace;
@@ -356,12 +356,17 @@ impl<M: Metrics> Session<M> {
 
     /// The document as WriteNow 4 saves it, with the window at `place`.
     pub fn saved(&self, place: &WindowPlace) -> Vec<u8> {
-        self.to_write(place).bytes()
+        let mut doc = self.document();
+        wn_write::fit_rows(&mut doc, &self.metrics);
+        self.write_of(doc, place).bytes()
     }
 
     /// The same, of which only this part needs the session: in a long document it is the small one.
     pub fn to_write(&self, place: &WindowPlace) -> ToWrite {
-        let doc = self.document();
+        self.write_of(self.document(), place)
+    }
+
+    fn write_of(&self, doc: Document, place: &WindowPlace) -> ToWrite {
         let (width, fractional, numbers) = (doc.paper.width, doc.paper.fractional, wn_write::numbers(&doc));
         let last = self.kept().file.take();
         let last =
@@ -513,7 +518,7 @@ impl<M: Metrics> Session<M> {
 mod tests {
     use super::*;
     use crate::document::{Document, special};
-    use crate::format::CharFormat;
+    use crate::format::{CharFormat, ParaFormat};
     use crate::print::Home;
     use crate::session::{Habits, ViewKind};
 
@@ -665,6 +670,45 @@ mod tests {
         assert!(saved(&s, "and a letter").0 < 4_000);
         s.rest.numbering.auto_notes = false;
         saved(&s, "without numbers");
+    }
+
+    /// A file's rulers are in whole points, a Word document's need not be: what just fits in a cell with 2.5 points
+    /// on each side takes a line more with 3, and the row is as high as that in the file. On the screen it stays.
+    #[test]
+    fn a_file_has_rows_as_high_as_its_rulers_ask_for() {
+        let mut s = Session::open(Document::from_text("Text", false), Asked::default());
+        s.insert_table_with(1, 1, 1);
+        s.key("Return").expect("the dialog's OK");
+        let mut doc = s.document();
+        let table = |doc: &Document| {
+            let tables = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_deref());
+            tables.expect("a table").clone()
+        };
+        let place = doc.body.paragraphs.iter().position(|p| p.table_before.is_some()).unwrap();
+        let rows = |side: i32| {
+            let mut t = table(&s.document());
+            let size = CharFormat { size: 10, ..CharFormat::default() };
+            let ruler = ParaFormat {
+                left_margin: Twips(side),
+                first_line: Twips(side),
+                right_margin: Twips(side),
+                ..ParaFormat::default()
+            };
+            // Twelve characters of 5 points.
+            t.cells[0].story = Story::new(vec![Paragraph::new("nnnnnn nnnnn", size, ruler)]);
+            t.cells[0].rect.right = t.cells[0].rect.left + 65 + 2 * crate::table::INSET as i16;
+            t.rect.right = t.cells[0].rect.right;
+            t.cells[0].rect.bottom = t.cells[0].rect.top + 2;
+            crate::table::refit(&mut t, &Asked::default(), &[]);
+            t
+        };
+        let (exact, whole) = (rows(50), rows(60));
+        assert!(whole.rect.bottom > exact.rect.bottom, "a line more");
+        doc.body.paragraphs[place].table_before = Some(Box::new(exact.clone()));
+        let s = Session::open(doc, Asked::default());
+        let back = crate::wn::read(&s.saved(&s.place())).unwrap();
+        assert_eq!(table(&back).rect, whole.rect);
+        assert_eq!(table(&s.document()).rect, exact.rect);
     }
 
     /// From the thousandth on a note's number is wider than the room that a line keeps for one.

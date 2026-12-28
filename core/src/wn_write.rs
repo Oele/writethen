@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::document::{
     Break, CellFormat, CellRect, Document, Numbering, Pages, Paper, Paragraph, Story, Table, special,
 };
-use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, TabKind};
+use crate::format::{Alignment, CharFormat, FontName, LineSpacing, ParaFormat, Rgb, Tab, TabKind};
 use crate::graphic::Graphic;
 use crate::layout::{Frame, Metrics, Numbers, Widths, lay_out_in};
 use crate::of_word;
@@ -570,11 +570,48 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
     v
 }
 
+/// Makes the rows of tables as high as their text needs in a file. There rulers are in whole points, and the text of a
+/// cell that is a little narrower for that can take a line more. A document with only such rulers stays as it is.
+pub(crate) fn fit_rows(doc: &mut Document, metrics: &dyn Metrics) {
+    let metrics = &Widths { metrics, fractional: doc.paper.fractional };
+    let whole = |t: Twips| Twips::points(points(t).into());
+    let in_points = |f: &ParaFormat| ParaFormat {
+        left_margin: whole(f.left_margin),
+        first_line: whole(f.first_line),
+        right_margin: whole(f.right_margin),
+        line_spacing: match f.line_spacing {
+            LineSpacing::Flexible(s) => LineSpacing::Flexible(whole(s)),
+            LineSpacing::Fixed(s) => LineSpacing::Fixed(whole(s)),
+        },
+        tabs: f.tabs.iter().map(|tab| Tab { position: whole(tab.position), ..*tab }).collect(),
+        ..f.clone()
+    };
+    let is_between = |p: &Paragraph| {
+        let table = p.table_before.as_deref();
+        let mut paragraphs =
+            table.into_iter().flat_map(|t| &t.cells).flat_map(|cell| cell.story.paragraphs.iter());
+        paragraphs.any(|p| !in_points(&p.format).same_ruler(&p.format))
+    };
+    let others = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+    for story in others.chain([&mut doc.body]).filter(|story| story.paragraphs.iter().any(is_between)) {
+        for p in story.paragraphs.iter_mut().filter(|p| is_between(p)) {
+            let Some(table) = p.table_before.as_deref_mut() else { continue };
+            for p in table.cells.iter_mut().flat_map(|cell| &mut cell.story.paragraphs) {
+                p.format = in_points(&p.format);
+            }
+            crate::table::refit(table, metrics, &[]);
+        }
+    }
+}
+
+/// The whole points that a place in a ruler is in a file.
+fn points(t: Twips) -> u16 {
+    (t.as_points().round() as i32).clamp(0, i32::from(u16::MAX / 4)) as u16
+}
+
 /// The fields of a paragraph format record after the style number: 16 bytes and the tab stops. They are in
 /// whole points: what comes from RTF may lie between, or be negative.
 pub(crate) fn para_fields(p: &ParaFormat) -> Vec<u8> {
-    let most = i32::from(u16::MAX / 4);
-    let points = |t: Twips| (t.as_points().round() as i32).clamp(0, most) as u16;
     let mut v = vec![0];
     put_u16(&mut v, points(p.left_margin));
     put_u16(&mut v, points(p.right_margin));
