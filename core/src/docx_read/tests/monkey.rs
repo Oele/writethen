@@ -1516,7 +1516,8 @@ fn edited_and_saved_again_and_again() {
     let metrics = metrics
         .map_or_else(ScreenMetrics::default, |text| ScreenMetrics::parse(&text).with_others_as("Times"));
     let files = files();
-    let watch = Watch::new(std::time::Duration::from_secs(if numbers.is_empty() { 60 } else { 30 }));
+    // A document that has grown to 17,000 paragraphs takes half a minute to save, open and compare.
+    let watch = Watch::new(std::time::Duration::from_secs(if numbers.is_empty() { 60 } else { 180 }));
     let folder = std::env::var("WORD_MONKEY_OUT").ok();
     let [_, (_, other)] = small_documents();
     let other = open_file(&other, &metrics).unwrap().document;
