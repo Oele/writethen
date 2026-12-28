@@ -1050,6 +1050,18 @@ fn the_page_as_it_was() {
     assert!(parts.part("word/document.xml").contains(" w:header=\"0\""));
     assert_eq!([count(&parts, "word/header2.xml"), count(&parts, "word/footer2.xml")], [3, 4]);
     assert_eq!(differs(&other, &again(&other), &Even), None);
+    // Somebody took the text of the footer out. Then nothing would tell that there are lines below it too.
+    let mut other = doc.clone();
+    for p in &mut other.footers[1].paragraphs[..2] {
+        let end = p.text().len();
+        p.delete(0..end);
+    }
+    let parts = saved(&other);
+    assert!(parts.part("word/document.xml").contains(margins));
+    assert_eq!([count(&parts, "word/header2.xml"), count(&parts, "word/footer2.xml")], [1, 4]);
+    assert_eq!(differs(&other, &again(&other), &Even), None);
+    let back = again(&other);
+    assert_eq!((back.paper, back.footers[1].paragraphs.len()), (other.paper, 4));
     // Another paper, and more room above the text.
     let mut other = doc.clone();
     other.paper = Paper { header: doc.paper.header + Twips::points(20), ..Paper::LETTER };

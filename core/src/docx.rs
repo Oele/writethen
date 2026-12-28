@@ -346,14 +346,17 @@ fn margins_of_word(doc: &Document, metrics: &dyn Metrics) -> Option<[[i32; 2]; 2
     if rooms_of_word(doc, margins, metrics) != [doc.paper.header, doc.paper.footer] {
         return None;
     }
-    let bands = doc.headers.iter().map(|h| (h, false)).chain(doc.footers.iter().map(|f| (f, true)));
-    let mut shown = bands.filter(|(story, _)| story.shows());
-    shown.all(|(story, footer)| without_blanks(story, footer, edges).is_some()).then_some(of_word)
+    let mut bands = doc.headers.iter().map(|h| (h, false)).chain(doc.footers.iter().map(|f| (f, true)));
+    bands.all(|(story, footer)| without_blanks(story, footer, edges).is_some()).then_some(of_word)
 }
 
-/// A header or a footer (true) without the empty lines between it and the paper's edge, if they are all there.
+/// A header or a footer (true) without the empty lines between it and the paper's edge, if they are all there. One that
+/// shows nothing gets none when it is read, and keeps those that it has since there was text in it.
 fn without_blanks(story: &Story, footer: bool, edges: [i32; 2]) -> Option<&[Paragraph]> {
     let all = &story.paragraphs[..];
+    if !story.shows() {
+        return Some(all);
+    }
     let count = blanks(edges[usize::from(footer)]);
     let rest = all.len().checked_sub(count).filter(|&rest| rest > 0)?;
     let (blanks, rest) = if footer { (&all[rest..], &all[..rest]) } else { all.split_at(count) };
