@@ -2586,23 +2586,30 @@ fn room_above_the_line_below_a_footer() {
     }
 }
 
-/// The style of a note's number is based on the one that somebody based it on.
+/// The style of a note's number is based on the one that somebody based it on, and gives text its font too.
 #[test]
 fn a_style_under_that_of_the_numbers_of_notes() {
     let strong = "<w:style w:type=\"character\" w:styleId=\"Strong\"><w:name w:val=\"Strong\"/><w:qFormat/>\
-                  <w:rPr><w:b/></w:rPr></w:style>";
+                  <w:rPr><w:rFonts w:ascii=\"Courier\" w:hAnsi=\"Courier\"/><w:b/></w:rPr></w:style>";
     let mut doc = opened(&p("a"), &[("styles", strong)]).document;
     let named = |doc: &Document, name: &str| {
         doc.styles.numbers().find(|&n| doc.styles.get(n).is_some_and(|s| s.name == name))
     };
     let base = named(&doc, "Strong").unwrap();
     for n in [style::FOOTNOTE_NUMBER, style::FOOTNOTE_REFERENCE] {
-        doc.styles.get_mut(n).unwrap().based_on = base;
+        let under = doc.styles.get(base).unwrap().clone();
+        let own = doc.styles.get_mut(n).unwrap();
+        own.based_on = base;
+        own.char_defines |= under.char_defines;
+        own.chars.font.clone_from(&under.chars.font);
     }
     for _ in 0..2 {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
         for n in [style::FOOTNOTE_NUMBER, style::FOOTNOTE_REFERENCE] {
-            assert_eq!(doc.styles.get(n).map(|s| s.based_on), named(&doc, "Strong"));
+            let own = doc.styles.get(n).unwrap();
+            assert_eq!(Some(own.based_on), named(&doc, "Strong"));
+            let font = style::affects::FONT;
+            assert_eq!((own.char_defines & font, &own.chars.font[..]), (font, "Courier"));
         }
     }
 }

@@ -259,11 +259,17 @@ impl<'a> Reader<'a> {
             own.para = own.para.is_some().then_some(ParaFormat { style: 0, ..para });
             if let (Some(entry), true) = (entry, own.kind == StyleKind::Character) {
                 own.char_sets = entry.sets();
-                own.char_defines = own.char_sets;
+                // As below it is based on nothing in another program's file.
+                own.char_defines = if self.ours { self.defines(&entry) } else { own.char_sets };
             }
         }
         self.relate(&mut sheet);
         sheet
+    }
+
+    /// What a character style says of its text with those that it is based on.
+    fn defines(&self, entry: &Entry) -> u32 {
+        self.chain(entry.value("cs"), true).iter().fold(0, |sets, &i| sets | self.entries[i].sets())
     }
 
     fn style(&self, entry: &Entry, number: u8, chars: CharFormat, para: ParaFormat) -> Style {
@@ -277,10 +283,9 @@ impl<'a> Reader<'a> {
         } else {
             Style::paragraph(&name, &chars, &para)
         };
-        if let Some(cs) = entry.value("cs") {
+        if entry.has("cs") {
             made.char_sets = entry.sets();
-            made.char_defines =
-                self.chain(Some(cs), true).iter().fold(0, |sets, &i| sets | self.entries[i].sets());
+            made.char_defines = self.defines(entry);
             if entry.has("additive") {
                 made.make_transparent();
             }
