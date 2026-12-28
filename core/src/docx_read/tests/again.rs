@@ -2276,3 +2276,24 @@ fn cells_of_a_few_points() {
     assert!(sides(&doc).iter().any(|cell| cell[1] - cell[0] < 7), "{:?}", sides(&doc));
     assert_eq!(sides(&read(&to_docx(&doc, &Even), &[], &Even).unwrap().document), sides(&doc));
 }
+
+/// Where somebody has moved the end of the lines, a tab stop of Word's that was put there is an ordinary one.
+#[test]
+fn a_stop_at_an_end_that_moved() {
+    let stop =
+        "<w:tabs><w:tab w:val=\"right\" w:leader=\"dot\" w:pos=\"9360\"/></w:tabs><w:ind w:right=\"720\"/>";
+    let line = format!("<w:p><w:pPr>{stop}</w:pPr><w:r><w:t>a</w:t><w:tab/><w:t>7</w:t></w:r></w:p>");
+    let sect = "<w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" \
+                w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/></w:sectPr>";
+    let mut doc = opened(&(line.clone() + &line + sect), &[]).document;
+    doc.body.paragraphs[1].format.right_margin = Twips(1440);
+    let ends =
+        |doc: &Document| doc.body.paragraphs.iter().map(|p| p.format.tabs[0].position.0).collect::<Vec<_>>();
+    for _ in 0..2 {
+        assert_eq!(ends(&doc), [10080, 10080]);
+        let parts = saved(&doc);
+        let of = |k: usize| twips_of(after(parts.paragraphs()[k], " w:pos=\""));
+        assert_eq!([of(0), of(1)], [9360, 8640]);
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}

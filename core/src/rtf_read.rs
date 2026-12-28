@@ -1166,7 +1166,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         let ((left, _), width) = self.width(false);
-        let end = Twips((width - format.right_margin).0.div_euclid(5) * 5);
+        let end = crate::docx::end_of_lines(width, format);
         let near = format.tabs.iter().take_while(|tab| tab.position < end).count();
         let stop =
             format.tabs.get_mut(near).filter(|tab| tab.position > end && tab.kind == TabKind::Right)?;

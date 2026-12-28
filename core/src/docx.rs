@@ -101,7 +101,7 @@ fn written(doc: &Document, metrics: &dyn Metrics, png: Pngs, whole: bool) -> Wri
         section: String::new(),
         below_footer: 0,
         margins,
-        has_far_stops: doc.stories().any(has_far_stops),
+        has_far_stops: doc.stories().any(|story| has_far_stops(story, origin)),
         media: Media::new(doc, png, whole),
         languages: Languages::new(doc),
         numbers: Numbers::new(doc),
@@ -188,6 +188,8 @@ fn has_own_leaders(tabs: &[(Option<Twips>, Option<char>)]) -> bool {
 struct Edges<'a> {
     left: Twips,
     right: Twips,
+    /// How wide the page's column is; none in a cell.
+    column: Option<Twips>,
     /// The same as they are in the document's Word file, and the places that are in it (`WordFile::places`).
     exact: [i32; 2],
     places: &'a [i32],
@@ -198,14 +200,14 @@ struct Edges<'a> {
 
 /// Where one in a cell is measured from: its edges.
 const IN_CELL: Edges<'static> =
-    Edges { left: Twips(0), right: Twips(0), exact: [0; 2], places: &[], every: None };
+    Edges { left: Twips(0), right: Twips(0), column: None, exact: [0; 2], places: &[], every: None };
 
 impl<'a> Edges<'a> {
     fn of(doc: &'a Document, of_page: [i32; 2]) -> Edges<'a> {
         let [left, right] = of_page.map(quarter);
         let every = doc.word.as_ref().and_then(|word| word.default_tab).map(|every| (of_page[0], every));
-        let edges = Edges { left, right, exact: of_page, places: places(doc), every };
         let width = doc.paper.column_width();
+        let edges = Edges { left, right, column: Some(width), exact: of_page, places: places(doc), every };
         let ends = |p: &Paragraph| {
             let ends = |cell: &Cell| {
                 // One of WriteThen's own has all its tab stops said, but Word has more behind them.
@@ -231,7 +233,8 @@ impl<'a> Edges<'a> {
         let [_, _, _, room] = of_word.table.room;
         let room = (room - OWN_ROOM[2]).clamp(0, 2000);
         let every = self.every.map(|(_, every)| (room, every));
-        Edges { left: quarter(room), right: quarter(room), exact: [room; 2], places: places(doc), every }
+        let [left, right] = [quarter(room); 2];
+        Edges { left, right, column: None, exact: [room; 2], places: places(doc), every }
     }
 
     /// A place as far as this from another one, as the file had it if that is the same but for the rounding.
@@ -1269,19 +1272,24 @@ fn is_written(c: char) -> bool {
     !matches!(c, special::HEADER | special::FOOTER) && (!c.is_control() || matches!(c, '\t' | '\n'))
 }
 
-/// Where a tab stop at the end of the lines of a paragraph is by the file's measure, and where the file had it.
+/// Where a tab stop at the end of the lines of a paragraph is by the file's measure, and where the file had it. None if
+/// the lines end elsewhere by now: then it is where it stands here.
 fn beyond(p: &Paragraph, edges: Edges) -> Option<(i32, i32)> {
     let (here, there) = p.unseen.as_ref()?.1?;
+    if here != end_of_lines(edges.column?, &p.format) {
+        return None;
+    }
     Some((edges.place(edges.exact[0], here - edges.left), there))
 }
 
+/// Where the lines of a paragraph end in a column this wide, as far as a tab stop can be told.
+pub(crate) fn end_of_lines(column: Twips, format: &ParaFormat) -> Twips {
+    Twips((column - format.right_margin).0.div_euclid(5) * 5)
+}
+
 /// Whether a story has such a stop.
-fn has_far_stops(story: &Story) -> bool {
-    story.paragraphs.iter().any(|p| {
-        let in_cells =
-            || p.table_before.iter().flat_map(|table| &table.cells).any(|c| has_far_stops(&c.story));
-        p.unseen.as_ref().is_some_and(|unseen| unseen.1.is_some()) || in_cells()
-    })
+fn has_far_stops(story: &Story, edges: Edges) -> bool {
+    story.paragraphs.iter().any(|p| beyond(p, edges).is_some())
 }
 
 impl Ruler {
