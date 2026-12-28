@@ -1080,6 +1080,11 @@ fn band_as_word_holds_it(doc: &Document) -> Document {
         let tabs = p.text().matches('\t').count();
         let is_as_word = p.format.tabs.iter().all(|tab| tab.kind == TabKind::Left);
         p.format.tabs.truncate(if is_as_word { tabs } else { tabs * 9 });
+        // Behind stops of its own too, where there is one for every tab without them.
+        let is_words = |tab: &Tab| tab.kind == TabKind::Left && tab.position.0 % 720 == 0;
+        while p.format.tabs.len() > tabs && p.format.tabs.last().is_some_and(is_words) {
+            p.format.tabs.pop();
+        }
         let is_filled = p.format.line_spacing == LineSpacing::Fixed(crate::rtf_read::BLANK);
         if is_filled && p.text().is_empty() {
             // But the room of a table beside it is its own there.
