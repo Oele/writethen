@@ -12,8 +12,10 @@ use crate::paginate::NOTES_GAP;
 use crate::table::{INSET, line, needs, refit};
 
 pub(crate) const MOST_COLUMNS: usize = 200;
-/// The highest that a table is, in points: more than any that WriteThen has.
-pub(super) const LONGEST: i32 = 30_000;
+/// The highest that a table is, in points: a WriteNow document has 16 bits for it.
+pub(super) const LONGEST: i32 = i16::MAX as i32;
+/// The widest, which is more than any that WriteThen has.
+pub(super) const WIDEST: i32 = 30_000;
 
 /// The narrowest a cell gets, in points: some letters of its text.
 const NARROWEST: i32 = 12;
@@ -186,7 +188,7 @@ fn line_of(row: Row, origin: i32, width: i32, first: bool, last: bool) -> Line {
             continue;
         }
         // In WriteThen's own files a cell is as narrow as somebody has made it.
-        let narrowest = if width < LONGEST { NARROWEST } else { 1 };
+        let narrowest = if width < WIDEST { NARROWEST } else { 1 };
         let right = right.max(left + narrowest);
         let mut paragraphs = story.map(|s| s.paragraphs).unwrap_or_default();
         if paragraphs.is_empty() {

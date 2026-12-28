@@ -1288,8 +1288,8 @@ impl<'a> Reader<'a> {
         let [has_own_width, has_own_place] = like_word.map(|like_word| self.ours && like_word.is_none());
         let [width_here, place_here] = like_word.map(|here| here.filter(|here| *here != 1));
         let width = match width_here {
-            _ if has_own_width => tables::LONGEST,
-            Some(width) => width.clamp(1, tables::LONGEST),
+            _ if has_own_width => tables::WIDEST,
+            Some(width) => width.clamp(1, tables::WIDEST),
             None => (paper.column_width().0 - 2 * self.origin().0) / 20,
         };
         let window =

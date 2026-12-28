@@ -1534,6 +1534,25 @@ fn a_table_wider_than_a_column() {
     assert!(saved(&doc).part("word/document.xml").contains("<w:tblW w:w=\"18000\""));
 }
 
+/// A row can be as high as a WriteNow document has a number for, and is one when the file is opened again.
+#[test]
+fn a_row_of_many_pages() {
+    let mut doc = opened(&(table("", 0..1) + &p("end")), &[]).document;
+    let table = |doc: &Document| doc.body.paragraphs[0].table_before.as_ref().unwrap().rect;
+    let own = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+    let line = own.cells[0].story.paragraphs[0].clone();
+    own.cells[0].story.paragraphs.push(line.clone());
+    let before = own.rect.bottom;
+    crate::table::refit(own, &Even, &[]);
+    let lines = usize::from((31_000 / (own.rect.bottom - before)).unsigned_abs());
+    own.cells[0].story.paragraphs.extend(std::iter::repeat_n(line, lines));
+    crate::table::refit(own, &Even, &[]);
+    let here = table(&doc);
+    assert!(here.bottom > 31_000 && here.bottom < i16::MAX, "{here:?}");
+    let back = read(&to_docx(&doc, &Even), &[], &Even).unwrap();
+    assert_eq!((back.left_out.tall_rows, table(&back.document)), (0, here));
+}
+
 /// One that stands out from its column at the left has a ruler that is centered here, but Word is not to center it,
 /// however often it is saved. One that Word centers stays so.
 #[test]
