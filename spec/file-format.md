@@ -104,8 +104,8 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | Offset | Size | Meaning | New document |
 |---|---|---|---|
 | 0x8c–0xa7, 0xb4 | | 32-bit words that look like addresses in the Mac's memory (0x03dd…); they differ between runs of WriteNow | 0 |
-| 0xb0 | 2 | 60 or 70 in saved documents, *unknown* | 0 |
-| 0xb2 | 2 | 1 in saved documents, *unknown* | 0 |
+| 0xb0 | 2 | the top of the window on the screen: 60 for the first one, 70 for the second, and 130 for one that was moved 70 down (WP1 window) | 0 |
+| 0xb2 | 2 | its left: 1, and 41 for that one, which was moved 40 to the right too | 0 |
 | 0xbc | 4 | 0xff807ef0, the value of Body Style's character masks | 0xff807ef0 |
 | 0xc0 | 2 | 0xf380, the value of Body Style's paragraph masks | 0xf380 |
 | 0xd6–0xdd | | *unknown*; 2, then 0x0aa8 or 0x0b06, 0xffff, 0xffff in saved documents | 0 |
