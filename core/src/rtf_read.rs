@@ -1099,7 +1099,7 @@ impl<'a> Reader<'a> {
         let pieces = std::mem::take(&mut self.builder().pieces);
         let mut para = self.state.para.clone();
         if std::mem::take(&mut self.builder().goes_on) {
-            para.first = 0;
+            (para.first, para.new_page) = (0, false);
             (para.room.above, para.as_in_web[0]) = (Twips(0), false);
         }
         self.room_in_web(&mut para, in_cell);

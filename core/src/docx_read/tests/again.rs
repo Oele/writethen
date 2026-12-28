@@ -2104,6 +2104,23 @@ fn letters_that_fit_together() {
     assert!(!own.part("word/styles.xml").contains("<w:kern") && !own.part("word/styles.xml").contains("w14"));
 }
 
+/// A paragraph that begins a page does so with its first line, and not with each one after a line break.
+#[test]
+fn a_new_page_with_lines_on_it() {
+    let body = p("a")
+        + "<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:p>"
+        + &p("b");
+    let mut doc = opened(&body, &[]).document;
+    for _ in 0..2 {
+        assert_eq!(lines(&doc.body), "a\none\ntwo\nb");
+        let breaks: Vec<_> = doc.body.paragraphs.iter().map(|p| p.break_before).collect();
+        assert_eq!(breaks, [Break::None, Break::Page, Break::None, Break::None]);
+        let parts = saved(&doc);
+        assert_eq!(parts.part("word/document.xml").matches("<w:pageBreakBefore/>").count(), 1);
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+    }
+}
+
 /// Two tables with nothing between them are two, each with its own room in the cells and its own place on the page.
 #[test]
 fn two_tables_in_a_row() {
