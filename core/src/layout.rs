@@ -279,6 +279,42 @@ impl Metrics for Unnumbered<'_> {
     }
 }
 
+/// Metrics by which lines end: the icons of Show Markers have no part in that (G5 fullshown, fullcut).
+struct WithoutIcons<'a>(&'a dyn Metrics);
+
+impl Metrics for WithoutIcons<'_> {
+    fn advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.0.advance(format, c)
+    }
+    fn fractional_advance(&self, format: &CharFormat, c: char) -> f64 {
+        self.0.fractional_advance(format, c)
+    }
+    fn drawn(&self, format: &CharFormat, c: char) -> Option<(f64, f64)> {
+        self.0.drawn(format, c)
+    }
+    fn cluster_advance(&self, format: &CharFormat, cluster: &str) -> f64 {
+        self.0.cluster_advance(format, cluster)
+    }
+    fn widest(&self, format: &CharFormat) -> f64 {
+        self.0.widest(format)
+    }
+    fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        self.0.vertical(format)
+    }
+    fn hides(&self, c: char) -> bool {
+        self.0.hides(c)
+    }
+    fn numbers(&self, c: char) -> bool {
+        self.0.numbers(c)
+    }
+    fn on_paper(&self) -> bool {
+        self.0.on_paper()
+    }
+    fn field(&self, c: char) -> Option<String> {
+        self.0.field(c)
+    }
+}
+
 /// The room a marker takes while Show Markers is on: its icon, 9 pixels square, and a pixel
 /// on either side, whatever the size of the text (MK1: Geneva 12, and the footnote
 /// reference's 10 points).
@@ -753,15 +789,19 @@ fn lay_out_with(p: &Paragraph, metrics: &dyn Metrics, frame: &Frame, numbers: &N
     let text = p.text();
     let mut lines = Vec::new();
     let mut start = 0;
-    let again = Numbers::shown_by(p) || metrics.on_paper() && p.runs().iter().any(|r| r.format.italic);
+    let has_icons = metrics.shows_markers() && text.contains(special::is_marker);
+    let without = WithoutIcons(metrics);
+    let by = if has_icons { &without } else { metrics };
+    let again =
+        has_icons || Numbers::shown_by(p) || metrics.on_paper() && p.runs().iter().any(|r| r.format.italic);
     loop {
-        let (end, mut edges, filled) = lay_line(p, metrics, frame, start, numbers, None);
+        let (end, mut edges, filled) = lay_line(p, by, frame, start, numbers, None);
+        let wide = edges[edges.len() - 1].1 - edges[0].1;
         if again {
             edges = lay_line(p, metrics, frame, start, numbers, Some(end)).1;
         }
         let top = lines.last().map_or(0.0, |l: &Line| l.top + l.height);
         // The paragraph's mark has no part in the line of a picture that is wider than that (G5 wide, wideend).
-        let wide = edges[edges.len() - 1].1 - edges[0].1;
         let is_over = wide > frame.right - frame.start(&p.format, start == 0);
         let has_mark = end == text.len() && !(is_over && text.ends_with(special::GRAPHIC));
         let (height, baseline) = line_height(p, metrics, start..end, has_mark);
@@ -847,9 +887,9 @@ fn lay_line(
             '\u{ad}' => {
                 let reach = pen.reach(metrics.advance(format, '-'));
                 hyphen_fits = reach + shift(reach) < frame.right;
-                if metrics.shows_markers() { MARKER_ADVANCE } else { 0.0 }
+                0.0
             }
-            c if metrics.shows_markers() && special::is_marker(c) => MARKER_ADVANCE,
+            c if metrics.shows_markers() && special::is_marker(c) && !is_pushing(c) => MARKER_ADVANCE,
             '\t' if tabs_are_spaces => {
                 let w = metrics.advance(format, ' ');
                 // One that starts on the margin takes the word before it along. The first
@@ -898,6 +938,8 @@ fn lay_line(
                         end = before_tab.filter(|_| x >= frame.right).unwrap_or(at);
                         break;
                     }
+                    // Icons before it took the room up to its stop.
+                    None if to.is_some() && next < text.len() => metrics.advance(format, ' '),
                     // Then it takes the rest of it (L17).
                     None => {
                         edges.push((at + 1, unshifted));
@@ -907,7 +949,7 @@ fn lay_line(
                     }
                 }
             }
-            // Header and footer markers take no room while Show Markers is off (V2c).
+            // Header and footer markers take no room (V2c); for their icons see below.
             special::HEADER | special::FOOTER => 0.0,
             _ => match numbers.at(p, at, c).filter(|_| metrics.numbers(c)) {
                 Some(number) => {
@@ -987,6 +1029,14 @@ fn lay_line(
     }
     let spare = frame.right - hang - tab - text_end(p, &edges, end_edge);
     align(text, &mut edges, end_edge, spare, p.format.alignment, last(end));
+    if metrics.shows_markers() {
+        let mut by = 0.0;
+        for i in 1..edges.len() {
+            let c = text[edges[i - 1].0..].chars().next();
+            by += if c.is_some_and(is_pushing) { MARKER_ADVANCE } else { 0.0 };
+            edges[i].1 += by;
+        }
+    }
     (end, edges, filled)
 }
 
@@ -1308,6 +1358,12 @@ fn line_height(p: &Paragraph, metrics: &dyn Metrics, range: Range<usize>, has_ma
             (spacing, (spacing * 4.0 / 5.0).floor())
         }
     }
+}
+
+/// Whether the icon that Show Markers gives `c` pushes all behind it on, also what stands at a tab stop, in the middle or
+/// at the right. Others stand for text, and the line is laid out with them (G5 icontab, fulljust to iconhyphen).
+fn is_pushing(c: char) -> bool {
+    is_band(c) || c == '\u{ad}'
 }
 
 /// Whether it is the marker of a header or a footer.
@@ -1646,6 +1702,58 @@ pub(crate) mod tests {
         // Nor behind spaces that stick out (G5 hanging).
         assert_eq!(lines("abc   \u{e001}", 3), ["abc   \u{e001}"]);
         assert_eq!(lines("abc   \u{e001}x", 3), ["abc   ", "\u{e001}x"]);
+    }
+
+    /// The icons of Show Markers push the rest of a line on, also over the right margin: the lines end where they do
+    /// without them (G5 fullshown, fullcut, fullnote; T23 shown).
+    #[test]
+    fn icons_leave_the_lines_as_they_are() {
+        let laid =
+            |text: &str, tabs: &[f64], alignment: Alignment, markers: bool| -> Vec<(String, Vec<f64>)> {
+                // In small letters an icon is wider than the room for a note's number.
+                let metrics: &dyn Metrics = if text.contains("\u{e000}\u{e000}") { &Mono } else { &Wide };
+                let tabs = tabs.iter().map(|&t| (t, TabKind::Left)).collect();
+                let frame = Frame { first: 0.0, left: 0.0, right: 60.0, tabs };
+                let ruler = ParaFormat { alignment, ..ParaFormat::default() };
+                let p = Paragraph::new(text, CharFormat::default(), ruler);
+                let shown = Shown { metrics, markers, page_icons: false, date: "28 dec", time: "" };
+                let lines = lay_out(&p, &shown, &frame);
+                let edges = |line: &Line| line.edges.iter().map(|e| e.1).collect();
+                lines.iter().map(|line| (text[line.range.clone()].to_owned(), edges(line))).collect()
+            };
+        let texts = |lines: &[(String, Vec<f64>)]| lines.iter().map(|l| l.0.clone()).collect::<Vec<_>>();
+        for text in [
+            "aaaa \u{e001}\u{e002}bbbb cc dd",
+            "aaaa\u{e000} bb\u{e000} c dddd",
+            "\u{e004}\u{e001} bbb cc dd",
+            "aa\u{ad}bb\u{ad}cc\u{ad}dd\u{ad}ee\u{ad}ff\u{ad}gg",
+            "a\u{e001}\u{e002}\u{e001}\u{e002}b\tc\td e f",
+            "a \u{e000}\u{e000}\u{e000}\u{e000}b\tc\td e f",
+            "a \u{e011} b c d e",
+        ] {
+            for alignment in [Alignment::Left, Alignment::Center, Alignment::Right, Alignment::Justify] {
+                let [hidden, shown] =
+                    [false, true].map(|markers| laid(text, &[30.0, 45.0], alignment, markers));
+                assert_eq!(texts(&shown), texts(&hidden), "{alignment:?} {text:?}");
+                for ((text, edges), (_, before)) in shown.iter().zip(&hidden) {
+                    assert_eq!(edges.len(), before.len(), "{alignment:?} {text:?}");
+                    assert!(edges.is_sorted() && edges[0] >= 0.0, "{alignment:?} {text:?}: {edges:?}");
+                    let pushing = text.matches(is_pushing).count();
+                    if pushing == text.matches(special::is_marker).count() {
+                        assert_eq!(edges[0], before[0], "{alignment:?} {text:?}");
+                        let by = pushing as f64 * MARKER_ADVANCE;
+                        assert_eq!(
+                            edges.last().unwrap() - by,
+                            *before.last().unwrap(),
+                            "{alignment:?} {text:?}"
+                        );
+                    }
+                }
+            }
+        }
+        let [hidden, shown] = [false, true]
+            .map(|markers| laid("aaaa \u{e001}\u{e002}bbbb cc dd", &[], Alignment::Left, markers));
+        assert_eq!((hidden[0].1.last(), shown[0].1.last()), (Some(&65.0), Some(&87.0)));
     }
 
     /// A picture that is wider than the column stays beside the marker of a header. Neither that nor the paragraph's
@@ -2161,7 +2269,8 @@ pub(crate) mod tests {
         let mut failures = Vec::new();
         let mut seen = 0;
         // What WriteNow recorded for these is less than it shows (G5).
-        let is_short = |name: &str| matches!(name, "notewide" | "bigmark" | "hangboth");
+        let is_short =
+            |name: &str| matches!(name, "notewide" | "bigmark" | "hangboth") || name.starts_with("full");
         for experiment in
             ["F1", "F2", "F3", "L5", "L6", "L8", "L9", "L10", "G1", "G2", "G3", "G5", "H1", "H2"]
         {

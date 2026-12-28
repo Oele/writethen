@@ -17,6 +17,16 @@
 #   bigbox     the same with "box" before "text"
 #   hanging    ten words of 5 letters, then 40 spaces, which hang over the right margin, and the header
 #   hangboth   the same with a footer too, then "x"
+#   fullshown  twelve words of 5 letters, 464 of the 468 points; a header's and a footer's marker behind the sixth; "below";
+#              then View ▸ Show Markers, whose icons take 22
+#   fullcut    the same, then the line's last letter deleted: there is room for the line without the icons
+#   fullback   the same, then Hide Markers
+#   fulljust, fullcentre, fullright  fullshown with "nnnnn nnnnn" before "below" in the same paragraph, justified, centred
+#              and at the right
+#   icontab    "aaa", a header's and a footer's marker, "bbb", Tab, "c", Tab, "d"; then Show Markers
+#   iconnotes, iconpage, icondate, iconhyphen  a centred line with three notes, a page number, an updating date, a soft
+#              hyphen; then Show Markers
+#   fullnote   the line with six footnotes in it, shown: an icon is wider than a number of one digit
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -65,4 +75,22 @@ variant bigbox "size 107" "${HEAD[@]}" "size 59" "insert box" "m type text" "m k
 LINE=("for i in 1 2 3 4 5 6 7 8 9; do m type 'nnnnn '; done" "m type nnnnn" "m type '                                        '")
 variant hanging "${LINE[@]}" "${HEAD[@]}"
 variant hangboth "${LINE[@]}" "${HEAD[@]}" "${FOOT[@]}" "m type x"
+FULL=("for i in 1 2 3 4 5 6 7 8 9 10 11; do m type 'nnnnn '; done" "m type nnnnn" "m key Return" "m type below" "m click 306 72")
+variant fullshown "${FULL[@]}" "${HEAD[@]}" "${FOOT[@]}" "view alt+y"
+variant fullcut "${FULL[@]}" "${HEAD[@]}" "${FOOT[@]}" "view alt+y" "m click 580 72" "m key BackSpace"
+variant fullback "${FULL[@]}" "${HEAD[@]}" "${FOOT[@]}" "view alt+y" "m click 580 72" "m key BackSpace" "view alt+y"
+TWO=("${FULL[@]:0:2}" "m type ' nnnnn nnnnn'" "m key Return" "m type below" "m click 306 72")
+ALIGN='m click 300 24; sleep 1.5; m click'
+variant fulljust "${TWO[@]}" "${HEAD[@]}" "${FOOT[@]}" "$ALIGN 110 53" "m shot G5-fulljust-hidden" "view alt+y"
+variant fullcentre "${TWO[@]}" "${HEAD[@]}" "${FOOT[@]}" "$ALIGN 139 53" "m shot G5-fullcentre-hidden" "view alt+y"
+variant fullright "${TWO[@]}" "${HEAD[@]}" "${FOOT[@]}" "$ALIGN 168 53" "m shot G5-fullright-hidden" "view alt+y"
+variant fullnote "for i in 1 2 3 4 5 6; do m type 'nnnnn '; view alt+shift+n; m type N; view alt+d; done" "m type 'nnnnn nnnnn nnnnn nnnnn nnnnn'" "m key Return" "m type below" "m shot G5-fullnote-hidden" "view alt+y"
+format() { m menu 135 9 180 "$1"; sleep 1; }
+date() { format 155; m click 363 244; sleep 0.3; m key Return; sleep 1; }
+hiddenshown() { m move 790 590; sleep 0.5; m shot "G5-$name-hidden" > /dev/null; view alt+y; }
+variant icontab "m type 'aaa'" "${HEAD[@]}" "${FOOT[@]}" "m type 'bbb'" "m key Tab" "m type c" "m key Tab" "m type d" hiddenshown
+variant iconnotes "for i in 1 2 3; do m type 'nnnnn '; view alt+shift+n; m type N; view alt+d; done" "m type ' nnnnn'" "$ALIGN 139 53" hiddenshown
+variant iconpage "m type 'Page '" "format 139" "m type ' end'" "$ALIGN 139 53" hiddenshown
+variant icondate "m type 'On '" date "m type ' end'" "$ALIGN 139 53" hiddenshown
+variant iconhyphen "m type 'Alpha bra'" "m key alt+minus" "m type 'vo charlie'" "$ALIGN 139 53" hiddenshown
 "$H/wn" stop > /dev/null

@@ -6,6 +6,9 @@
 #   on        narrow, Fractional Widths turned on
 #   onundo    the same, then Undo
 #   off       wide, Fractional Widths turned off
+#   shown     narrow, the markers of a new header and footer put in "of" in A1, then View ▸ Show Markers, whose icons
+#             take room
+#   hidden    the same, then Hide Markers
 # Give variant names to run only those.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -45,4 +48,7 @@ variant() { # variant NAME SOURCE STEP...
 variant on narrow turn
 variant onundo narrow turn 'm key alt+z'
 variant off wide turn
+HEAD=('m click 290 91' 'm key alt+shift+h; sleep 1.5' 'm type H' 'm key alt+d; sleep 1.5' 'm key alt+shift+f; sleep 1.5' 'm type F' 'm key alt+d; sleep 1.5' 'shot head' 'm key alt+y; sleep 1.5')
+variant shown narrow "${HEAD[@]}"
+variant hidden narrow "${HEAD[@]}" 'shot shown' 'm key alt+y; sleep 1.5'
 "$H/wn" stop > /dev/null

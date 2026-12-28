@@ -64,6 +64,8 @@ V2 (each variant once) opened a document with a header and footer and one with a
 MK1 (each of twelve variants once, Geneva 12) made a document with one marker or insert, photographed the window with markers hidden and, after View ▸ Show Markers (⌘Y), shown, then typed "#" and saved the document. A new window starts with markers hidden; the View menu's item then reads Hide Markers.
 
 - While shown, every marker is an icon: a square of 9 by 9 pixels starting a pixel right of where the marker starts, its bottom row the same as the letters' bottom row, and the next character 11 pixels further on. So shown are header and footer markers (a page with its top or bottom band marked), footnote references (raised 4 pixels, as the reference is, in place of its number), the page number field (in place of the number), the date and time fields that Insert Date/Time… makes as Updating Marker (in place of the date or time) and soft hyphens (which take no room while hidden). Each kind has a picture of its own; WriteThen draws its own pictures.
+- The icons have no part in where lines end, also after typing with the icons shown: the lines stay as they are with markers hidden, and a line that had room for four points more runs over the right margin with two icons in it (G5 fullshown, fullcut, fullback, once each). Six footnote references change no line either, though an icon is wider than a number of one digit (G5 fullnote, once). In a cell the line stays one too and is cut off 3 pixels before the cell's edge, and the row keeps its height (T23 shown, hidden, twice each).
+- The icons of headers, footers and soft hyphens push all behind them 11 pixels on, wherever it stands: a word at a tab stop leaves its stop, and a centred, right-aligned or justified line starts where it did and ends further to the right (G5 icontab, fulljust, fullcentre, fullright, iconhyphen, twice each). Those of footnotes, page numbers, dates and times stand in place of text: a centred line with them is centred with the icons (G5 iconnotes, iconpage, icondate, twice each; MK3).
 - A date or time inserted as Fixed Text is plain text and shows no marker. Tabs and paragraph ends show nothing with Show Markers.
 - The insertion point stands after the icon, where "#" was then typed (all variants).
 - Page breaks, column breaks and Keep on Same Page show no icon: MK2 (each variant once) went back to page 1 after a page or column break and found nothing after "Alpha", and kept paragraphs (one of three, or all three) looked the same with markers shown.
@@ -79,7 +81,7 @@ View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows space
 
 The core's view gives each sign's place (`view::Invisible`); in the five documents photographed, every sign is where WriteNow drew it.
 
-The core lays text out with markers 11 pixels wide while they show, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
+The core breaks lines as with markers hidden and then places the characters with the icons, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 
 ## Print Preview (V2, V5, V8, V9)
 
