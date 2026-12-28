@@ -20,6 +20,9 @@ pub(crate) const BESIDE_TEXT: i32 = NEAR + FAR;
 /// The room at the right, the bottom and the left of the text in the cells of a table of WriteThen's own.
 pub(crate) const OWN_ROOM: [i32; 3] = [FAR, FAR, NEAR];
 
+/// How far a side of a cell is moved, in twips, so that all others can be where the file had them.
+const NEARLY: i32 = 40;
+
 /// A row as Word has it: where it is, and all cells that are in it.
 struct Row<'a> {
     /// Which part of the table it is in.
@@ -82,8 +85,16 @@ impl Writer<'_> {
                 of_file.insert(here[1] - 1, place.sides[1]);
             }
         }
-        let rises = |pair: &[i16]| of_file[&pair[0]] < of_file[&pair[1]];
-        let is_as_wide = edges.iter().all(|at| of_file.contains_key(at)) && edges.windows(2).all(rises);
+        // Sides of two rows that are nearly at one place in the file can stand here the other way round, as the cells of
+        // one of them were too narrow. Such a one goes just past the other.
+        let mut rises = true;
+        let mut least = i32::MIN;
+        for side in of_file.values_mut() {
+            rises &= least <= *side + NEARLY;
+            *side = (*side).max(least);
+            least = *side + 1;
+        }
+        let is_as_wide = rises && edges.iter().all(|at| of_file.contains_key(at));
         let twips = |at: i16| if is_as_wide { of_file[&at] } else { i32::from(at) * 20 };
         let stands = table.cells.iter().find_map(|cell| cell.of_word.as_deref());
         let stands = stands.filter(|of| of.place.ruler_here == OfPlace::of(&table.ruler));

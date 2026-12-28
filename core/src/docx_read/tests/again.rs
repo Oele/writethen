@@ -2217,3 +2217,27 @@ fn words_about_a_file_in_lines() {
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
     }
 }
+
+/// A cell that is too narrow for text is wider here, by which its right side can pass one of another row. Then that one
+/// moves a little in the file, and all others are where they were.
+#[test]
+fn sides_that_changed_places() {
+    let columns = [0, 3007, 3100, 3130, 6003];
+    let row = |sides: &[usize]| {
+        let cell = |sides: &[usize]| {
+            let (span, wide) = (sides[1] - sides[0], columns[sides[1]] - columns[sides[0]]);
+            let props = format!("<w:tcW w:w=\"{wide}\" w:type=\"dxa\"/><w:gridSpan w:val=\"{span}\"/>");
+            format!("<w:tc><w:tcPr>{props}</w:tcPr>{}</w:tc>", p("a"))
+        };
+        format!("<w:tr>{}</w:tr>", sides.windows(2).map(cell).collect::<String>())
+    };
+    let grid: String =
+        columns.windows(2).map(|two| format!("<w:gridCol w:w=\"{}\"/>", two[1] - two[0])).collect();
+    let rows = row(&[0, 1, 2, 4]) + &row(&[0, 3, 4]);
+    let body = format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid>{rows}</w:tbl>{}", p("b"));
+    let doc = opened(&body, &[]).document;
+    let parts = saved(&doc);
+    let grid: Vec<i32> =
+        parts.part("word/document.xml").split("<w:gridCol w:w=\"").skip(1).map(twips_of).collect();
+    assert_eq!(grid, [3007, 123, 1, 2872]);
+}
