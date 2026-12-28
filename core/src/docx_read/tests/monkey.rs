@@ -981,10 +981,18 @@ fn as_high(doc: &Document, back: &Document) -> Document {
             own.cells.iter_mut().zip(&read.cells).for_each(|(own, read)| own.rect = read.rect);
         }
     }
+    // One that nothing brings in is left out, so that others have their numbers.
     let margin = back.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
-    let bands = doc.headers.iter_mut().chain(&mut doc.footers).zip(back.headers.iter().chain(&back.footers));
-    for (own, read) in bands.flat_map(|(own, read)| own.paragraphs.iter_mut().zip(&read.paragraphs)) {
-        to_the_end(own, read, margin);
+    let bands = back.headers.iter().chain(&back.footers).flat_map(|story| &story.paragraphs);
+    let far: Vec<(Twips, Twips)> = bands
+        .filter_map(|p| p.unseen.as_ref()?.1)
+        .map(|(here, there)| (crate::rtf_read::quarter(margin + there), here))
+        .collect();
+    let column = doc.paper.column_width();
+    for p in doc.headers.iter_mut().chain(&mut doc.footers).flat_map(|story| &mut story.paragraphs) {
+        let end = crate::docx::end_of_lines(column, &p.format);
+        let is_far = |tab: &&mut Tab| tab.kind == TabKind::Right && far.contains(&(tab.position, end));
+        p.format.tabs.iter_mut().filter(is_far).for_each(|tab| tab.position = end);
     }
     doc
 }
@@ -1034,8 +1042,16 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     let is_beside =
         |p: &Paragraph| p.text().contains(special::GRAPHIC) && !p.text().starts_with(special::GRAPHIC);
     let has_picture = back.document.body.paragraphs.iter().any(is_beside);
+    // Word has no place for how near the text comes to a footer, which is asked about: then its pages begin elsewhere.
+    // Nor is it told by the pages of a table as high as its text which header was meant for them, if that brings the
+    // places of the headers to other pages.
+    let [own, high, again] =
+        [&doc, &as_high(&doc, &back.document), &back.document].map(|doc| crate::print::starts(doc, metrics));
+    let is_other_page = doc.paper.wrap != back.document.paper.wrap && own.tops != again.tops;
+    let is_other_page = is_other_page || own.bands != high.bands;
     if !has_long_table(&doc, doc.stories(), metrics)
         && !has_picture
+        && !is_other_page
         && let (Some(d), _) =
             bands_differ([&as_high(&doc, &back.document), &back.document], band_as_word_holds_it, metrics)
     {
@@ -1148,7 +1164,8 @@ fn copied(s: &Edited, doc: &Document, told: &Told, file: &[u8], count: &mut Coun
                 is.format = was.format.clone();
             }
             let (Some(is), Some(was)) = (&mut is.table_before, &was.table_before) else { continue };
-            let is_there = (is.left(column) - was.left(column)).abs() < 1.0;
+            // One in the middle is where two margins in whole points put it, which is in whole points again.
+            let is_there = (is.left(column) - was.left(column)).abs() <= 1.0;
             if is_there {
                 is.ruler = was.ruler.clone();
             }
