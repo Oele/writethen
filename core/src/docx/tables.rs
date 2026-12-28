@@ -115,8 +115,9 @@ impl Writer<'_> {
         let column = self.doc.paper.column_width();
         let placed = stands.filter(|_| margins == self.of_page || !is_aligned);
 
-        let left = table.left(column.as_points());
-        let left = placed.map_or((left * 20.0).round() as i32, at) - self.of_page[0] + twips(first);
+        let by_ruler = (table.left(column.as_points()) * 20.0).round() as i32;
+        let [by_ruler, left] =
+            [by_ruler, placed.map_or(by_ruler, at)].map(|at| at - self.of_page[0] + twips(first));
         let wide = twips(last) - twips(first);
         let out = &mut self.part.text;
         // Only where Word's own table is another one here: how wide that is, and where. One that somebody has put
@@ -127,17 +128,22 @@ impl Writer<'_> {
         let is_like_own = of_word.as_ref().is_some_and(|of| of.room[1..] == OWN_ROOM);
         let mark = as_in_file(is_as_wide && (is_like_own || edges.iter().any(is_other)), i32::from(last) + 1);
         write!(out, "<w:tbl><w:tblPr>{floats}<w:tblW w:w=\"{wide}\" w:type=\"dxa\"{mark}/>").unwrap();
-        // Word puts one between the margins of the page. A ruler can have others.
-        let room = self.doc.paper.column_width().0 - self.origin.left.0 - self.origin.right.0 - wide;
+        // Word puts one between the margins of the page. A ruler can have others, as that of a table that stands out from
+        // its column at the left. It is as wide as it is here for that: one that is too wide in Word may not be.
+        let between = self.doc.paper.column_width().0 - self.origin.left.0 - self.origin.right.0;
+        let room = between - (i32::from(last - first) + 1) * 20;
         let aligned = match table.ruler.alignment {
             Alignment::Center => Some(("center", room / 2)),
             Alignment::Right => Some(("right", room)),
             _ => None,
         };
-        if let Some((word, _)) = aligned.filter(|(_, at)| placed.is_some() || (at - left).abs() <= 20) {
+        let by_word = aligned.filter(|(_, at)| (at - by_ruler).abs() <= 20);
+        if let Some((word, _)) = by_word {
             write!(out, "<w:jc w:val=\"{word}\"/>").unwrap();
         }
-        let mark = as_in_file(placed.is_some_and(|of| is_aligned || at(of) != here), here);
+        // Where it stands says all of one that Word does not align and the ruler does.
+        let is_other = |of: &OfCell| by_word.is_some() || !is_aligned && at(of) != here;
+        let mark = as_in_file(placed.is_some_and(is_other), here);
         let is_old = self.doc.word.as_ref().is_some_and(|word| word.settings.has_old_tables());
         let of_text = left + if is_old { beside_text[3] } else { 0 };
         write!(out, "<w:tblInd w:w=\"{of_text}\" w:type=\"dxa\"{mark}/>").unwrap();

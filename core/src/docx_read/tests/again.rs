@@ -1534,6 +1534,36 @@ fn a_table_wider_than_a_column() {
     assert!(saved(&doc).part("word/document.xml").contains("<w:tblW w:w=\"18000\""));
 }
 
+/// One that stands out from its column at the left has a ruler that is centered here, but Word is not to center it,
+/// however often it is saved. One that Word centers stays so.
+#[test]
+fn a_table_beside_its_column() {
+    let left = |doc: &Document| {
+        let table = doc.body.paragraphs[0].table_before.as_ref().unwrap();
+        table.left(doc.paper.column_width().as_points())
+    };
+    let sect = |space: &str| {
+        format!(
+            "<w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"540\" w:bottom=\"1440\" \
+             w:left=\"540\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>{space}</w:sectPr>"
+        )
+    };
+    let columns = sect("<w:cols w:num=\"2\" w:space=\"360\"/>");
+    let wide = |props: &str| table(props, 0..2).replace("3000", "5000");
+    let mut doc = opened(&(wide("<w:jc w:val=\"center\"/>") + &p("end") + &columns), &[]).document;
+    let centered = left(&doc);
+    assert!(saved(&doc).part("word/document.xml").contains("<w:jc w:val=\"center\"/>"));
+    let ruler = &mut doc.body.paragraphs[0].table_before.as_mut().unwrap().ruler;
+    ruler.right_margin += Twips::points(30);
+    let there = left(&doc);
+    assert!(there < 0.0 && centered - there == 15.0, "{there} and {centered}");
+    for _ in 0..3 {
+        assert!(!saved(&doc).part("word/document.xml").contains("<w:jc "));
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert!((left(&doc) - there).abs() < 1.0, "{} and {there}", left(&doc));
+    }
+}
+
 /// Also what the copy, which is a file of WriteNow, has otherwise: where a header begins, the numbers of the styles
 /// and what is kept on one page. And how far headers and footers are from the paper's edge.
 #[test]
