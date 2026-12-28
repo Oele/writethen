@@ -800,6 +800,8 @@ impl Content {
         } else {
             self.change_format(from..self.text.len(), &change);
         }
+        // What is held at the ends of it for typing changes with it: it may name a style that goes.
+        self.held.iter_mut().filter(|(h, _)| *h >= from).for_each(|(_, f)| *f = change(f));
         self.mark = self.mark.as_ref().map(change);
         self.tidy_held();
     }

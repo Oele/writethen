@@ -7511,6 +7511,34 @@ mod tests {
         }
     }
 
+    /// Nor does what was chosen for typing at the end of a line, without anything typed there (found by the fuzzer):
+    /// Add to Style there took the ruler from the paragraph style that had the number by then.
+    #[test]
+    fn what_was_chosen_for_typing_forgets_a_deleted_style() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha\rbravo");
+        s.select(Selection::caret(Position::new(0, 5)));
+        s.new_character_style();
+        s.style(StyleCommand::Bold);
+        s.key("Return").unwrap();
+        let made = s.typing_format().style;
+        assert_ne!(made, 0);
+        s.style(StyleCommand::Italic);
+        s.select(Selection::caret(Position::new(1, 0)));
+        assert_eq!(s.story.paragraphs[0].held().iter().map(|(_, f)| f.style).collect::<Vec<_>>(), [made]);
+        s.edit_delete_style();
+        s.select_listed_style(made);
+        s.delete_listed_style();
+        s.key("Return").unwrap();
+        s.new_paragraph_style();
+        s.key("Return").unwrap();
+        assert_eq!(s.styles().get(made).map(|s| s.kind), Some(StyleKind::Paragraph));
+        s.select(Selection::caret(Position::new(0, 5)));
+        assert_eq!((s.typing_format().style, s.typing_format().italic), (0, true));
+        s.add_to_style();
+        assert!(s.styles().get(made).unwrap().para.is_some());
+    }
+
     /// A copied table's cells name Body Style once the style of their text is deleted, as those in the
     /// document do (ST9 delstyle).
     #[test]

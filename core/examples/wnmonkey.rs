@@ -12,10 +12,12 @@ use std::sync::{Arc, Mutex};
 
 use writethen_core::cluster::is_edge;
 use writethen_core::document::{Break, Document, Story};
+use writethen_core::format::CharFormat;
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::navigate::Selection;
 use writethen_core::session::{Habits, Session};
 use writethen_core::spelling::Words;
+use writethen_core::style::{Style, StyleKind};
 use writethen_core::{
     document, docx, docx_read, find, format, graphic, layout, navigate, paginate, print, ruler, session,
     table, units, wn2,
@@ -147,13 +149,42 @@ fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Res
     Ok(())
 }
 
-/// Whether each style is based on none or on one that can be its base: no rings.
-fn bases_are_there(s: &Session<&ScreenMetrics>) -> Result<(), String> {
+/// Whether each style is based on none or on one that can be its base: no rings. And whether those of paragraphs
+/// have a ruler, by which a file tells them from the others.
+fn styles_are_whole(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let sheet = s.styles();
+    let odd = |s: &Style| (s.kind == StyleKind::Paragraph) != s.para.is_some();
+    if let Some(style) = sheet.numbers().filter_map(|n| sheet.get(n)).find(|s| odd(s)) {
+        return Err(format!(
+            "{:?} is of {:?} and has a ruler: {}",
+            style.name,
+            style.kind,
+            style.para.is_some()
+        ));
+    }
     match sheet.numbers().find(|&n| sheet.get(n).is_some_and(|s| !sheet.can_base(n, s.based_on))) {
         Some(n) => Err(format!("style {n} is based on {:?}", sheet.get(n).map(|s| s.based_on))),
         None => Ok(()),
     }
+}
+
+/// Whether all text, and what would be typed now, names a style of characters or none.
+fn text_names_styles(s: &Session<&ScreenMetrics>) -> Result<(), String> {
+    let (doc, sheet) = (s.document(), s.styles());
+    let is_there = |f: &CharFormat| {
+        f.style == 0 || sheet.get(f.style).is_some_and(|style| style.kind == StyleKind::Character)
+    };
+    let mut stories: Vec<&Story> = doc.headers.iter().chain(&doc.footers).chain(&doc.footnotes).collect();
+    stories.push(&doc.body);
+    while let Some(story) = stories.pop() {
+        for p in &story.paragraphs {
+            stories.extend(p.table_before.iter().flat_map(|t| &t.cells).map(|c| &c.story));
+            if let Some(f) = p.runs().iter().map(|r| &r.format).chain(&p.mark).find(|f| !is_there(f)) {
+                return Err(format!("text or mark in style {} of characters: {:?}", f.style, p.text()));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether the paragraphs of the tables' cells all name their style, as the file has it.
@@ -277,7 +308,8 @@ fn main() {
                 check_reading(&session);
                 let _ = session.window_view();
                 cells_name_styles(&session)?;
-                bases_are_there(&session)?;
+                styles_are_whole(&session)?;
+                text_names_styles(&session)?;
                 if k % 10 == 9 {
                     let doc = session.document();
                     if doc.body.notes() != doc.footnotes.len() {
