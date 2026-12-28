@@ -9578,7 +9578,7 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> =
-            ["G1", "G2", "G3", "G4", "H1", "H2", "MK4", "MK5", "MK6", "MK7", "P21", "L8", "L9", "L10"]
+            ["G1", "G2", "G3", "G4", "G5", "H1", "H2", "MK4", "MK5", "MK6", "MK7", "P21", "L8", "L9", "L10"]
                 .iter()
                 .filter_map(|e| std::fs::read_dir(lab.join("docs").join(e)).ok())
                 .flat_map(|d| d.flatten().map(|e| e.path()))

@@ -1,6 +1,6 @@
 # Pictures and horizontal lines
 
-What WriteNow 4.0.2 does with pictures in the text (File ▸ Insert Document/Graphic…) and with the lines of Format ▸ Insert Horizontal Line…, which are pictures too. The experiments are G1 (6 variants), G2 (15), G3 (14), H1 (9) and H2 (11), each variant run once from a fresh boot; the pictures inserted are the project's own (`harness/testpict`): "box", 100 by 60 points, and "wide", 600 by 40. The core's `lab_replay_graphics` test replays their logs to the same text, records and line heights, and `lab_pictures_printed` finds every picture at the same place on all 62 printouts. How the file holds pictures is in [file-format.md](file-format.md).
+What WriteNow 4.0.2 does with pictures in the text (File ▸ Insert Document/Graphic…) and with the lines of Format ▸ Insert Horizontal Line…, which are pictures too. The experiments are G1 (6 variants), G2 (15), G3 (14), G5 (13), H1 (9) and H2 (11), each variant run once from a fresh boot; the pictures inserted are the project's own (`harness/testpict`): "box", 100 by 60 points, and "wide", 600 by 40. The core's `lab_replay_graphics` test replays their logs to the same text, records and line heights, and `lab_pictures_printed` finds every picture at the same place on all 62 printouts. How the file holds pictures is in [file-format.md](file-format.md).
 
 ## A picture is a character
 
@@ -8,7 +8,7 @@ What WriteNow 4.0.2 does with pictures in the text (File ▸ Insert Document/Gra
 - It takes the font size chosen for typing, but not Superscript or Subscript (H2 size24, L8 picture). Made Superscript afterwards, with the text around it, it moves up as text does (G2 sup).
 - Its paragraph gets Keep on Same Page (G1, G2; the file's index), as a run of its own unless it is in one already (P21, MK7 picture), and Allow to Cross Page does not take it away, unless the picture is no higher than a line of text (P21 loose, loosebox, loosethin). A horizontal line does not do that. How pictures come on pages is in [printing.md](printing.md).
 - The arrow keys step over it, Backspace deletes it ("Undo Typing"), Shift-Left selects it (it shows inverted), and Cut, Copy and Paste work as with text (G1 back, G2 arrows, copy, cut). Centred and justified lines treat it as a word (G2 center, justify).
-- A picture that no longer fits on the line goes to the next one (G2 break). One wider than the column gets a line of its own, with the spaces after it hanging there, and runs on over the right margin (G1 wide).
+- A picture that no longer fits on the line goes to the next one (G2 break). One wider than the column gets a line of its own, with the spaces after it hanging there, and runs on over the right margin (G1 wide). The marker of a header or a footer before it is no text: it stays on the picture's line, also while it shows. A space before it, or a footnote's number, has a line of its own above the picture (G5, each of its 13 variants once: headwide, footwide, bothwide, headend, headshown, bothshown, spacewide, notewide).
 - In a table's cell the cell is left chosen after the insertion, so that what is typed next replaces the picture (G2 cell). In a header it works as in the main text (G2 header).
 - A click on it puts the insertion point beside it (G1 click).
 
@@ -16,7 +16,7 @@ What WriteNow 4.0.2 does with pictures in the text (File ▸ Insert Document/Gra
 
 With flexible spacing of S points, the picture's height is centred in S by itself, as the first character's font is ([layout.md](layout.md)), with nothing below the baseline: it reaches ⌊(S + height) / 2⌋ above the baseline, or its whole height if that is more. The line holds that and its text's part together. In a line of 16 points the picture of 60 gives 60 above the baseline and the text's 4 below it; a horizontal line of 9 points high gives lines of 16.
 
-A line that holds nothing but a picture still has the part of its paragraph's mark, if it is the paragraph's last (G1 own). A picture raised with Superscript takes that room above.
+A line that holds nothing but a picture still has the part of its paragraph's mark, if it is the paragraph's last (G1 own). In the line of a picture that is wider than the column it has none: that is as high as the picture (G5 wide, wideend). Nor has a header's marker, in any line, however large its letters would be (G5 bigmark, bigbox: 24 points beside text and a picture in 12). A picture raised with Superscript takes that room above.
 
 With fixed spacing the line keeps its height, and only the part of the picture inside the line shows, on screen and on paper (G2 fixed).
 
