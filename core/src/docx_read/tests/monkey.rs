@@ -1187,7 +1187,14 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     // Word has no place for how near the text comes to a footer, which is asked about: then its pages begin elsewhere,
     // and there can be none left for a header. So it is when the room was that of a header which no page has any more.
     let room = |doc: &Document| [doc.paper.wrap, doc.paper.header, doc.paper.footer];
-    let has_other_pages = room(&doc) != room(&back.document);
+    // And so it is when a table is lower there than here, where a row stays as high as it was without its text.
+    let height = |doc: &Document| {
+        let tables = doc.body.paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+        tables.map(|table| i32::from(table.rect.bottom) - i32::from(table.rect.top)).sum::<i32>()
+    };
+    let pages = |doc: &Document| crate::print::starts(doc, metrics).tops.len();
+    let has_other_pages = room(&doc) != room(&back.document)
+        || height(&back.document) < height(&doc) && pages(&back.document) < pages(&doc);
     // Nor does a section that comes after a long table begin where a page does, once that is in parts.
     let has_long_table = has_long_table(&doc, doc.stories(), metrics);
     let bands = if has_other_pages || has_long_table { back.left_out.bands } else { 0 };
