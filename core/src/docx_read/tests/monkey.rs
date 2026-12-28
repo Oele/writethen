@@ -1011,7 +1011,13 @@ fn leaders(story: &mut Story, width: Twips, metrics: &dyn Metrics) {
         let width = crate::table::text_width(cell);
         leaders(&mut cell.story, width, metrics);
     }
-    for lines in story.paragraphs.chunk_by_mut(|_, next| next.same_in_word).filter(|lines| lines.len() > 1) {
+    // Those of another style or with another ruler are paragraphs of their own there.
+    let like = |a: &ParaFormat, b: &ParaFormat| {
+        let one = ParaFormat { first_line: b.first_line, room: b.room, ..a.clone() };
+        one == *b
+    };
+    let go_on = |a: &Paragraph, b: &Paragraph| b.same_in_word && like(&a.format, &b.format);
+    for lines in story.paragraphs.chunk_by_mut(go_on).filter(|lines| lines.len() > 1) {
         let stops: Vec<_> = lines.iter().map(|p| crate::layout::stops(p, metrics, width)).collect();
         let tabs = lines
             .iter()
