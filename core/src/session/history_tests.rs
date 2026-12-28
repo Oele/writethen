@@ -230,6 +230,52 @@ fn everything_in_the_document_comes_back() {
     }
 }
 
+/// Page Setup's Fractional Widths may take a cell's text another number of lines: its row grows with it at once, does
+/// not shrink again when they go off, and is as it was after Undo (T23).
+#[test]
+fn rows_follow_fractional_widths() {
+    // Letters of 6 points, and of 6.5 with Fractional Widths.
+    struct Parts;
+    impl Metrics for Parts {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            6.0
+        }
+        fn fractional_advance(&self, _: &CharFormat, _: char) -> f64 {
+            6.5
+        }
+    }
+    let rows = |s: &Session<Parts>| -> Vec<Vec<[i16; 2]>> {
+        let doc = s.document();
+        let tables =
+            doc.stories().flat_map(|story| &story.paragraphs).filter_map(|p| p.table_before.as_ref());
+        tables.map(|t| t.cells.iter().map(|c| [c.rect.top, c.rect.bottom]).collect()).collect()
+    };
+    let mut s = Session::new(Parts);
+    s.set_habits(Habits::Today);
+    s.insert_footnote();
+    s.insert_table_with(1, 1, 2);
+    s.type_text(&["nnnnn"; 12].join(" "));
+    s.show(ViewKind::Document);
+    s.insert_table_with(1, 1, 2);
+    s.type_text(&["nnnnn"; 12].join(" "));
+    let low = [[[0, 22], [21, 43]], [[0, 22], [21, 43]]];
+    let high = [[[0, 38], [37, 59]], [[0, 38], [37, 59]]];
+    assert_eq!(rows(&s), low);
+    let turn = |s: &mut Session<Parts>, on: bool| {
+        let mut setup = s.page_setup();
+        setup.paper.fractional = on;
+        assert!(s.set_page_setup(setup));
+    };
+    turn(&mut s, true);
+    assert_eq!(rows(&s), high);
+    s.undo();
+    assert_eq!(rows(&s), low);
+    s.redo();
+    assert_eq!(rows(&s), high);
+    turn(&mut s, false);
+    assert_eq!(rows(&s), high);
+}
+
 /// WriteNow's one step is the first of today's, and the last one of today's is WriteNow's.
 #[test]
 fn habits_change_at_any_time() {

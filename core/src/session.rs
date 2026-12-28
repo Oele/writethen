@@ -763,6 +763,9 @@ impl<M: Metrics> Session<M> {
         self.metrics.fractional = self.paper.fractional;
         if self.paper.ruler != before.ruler {
             self.reduce_rulers(before.ruler, self.paper.ruler);
+        } else if self.paper.fractional != before.fractional {
+            // The rows grow with their text (T23).
+            self.for_each_story(|_, _, _| {});
         }
         if !setup.paper.fixed_bands {
             let doc = self.document();
