@@ -2375,3 +2375,28 @@ fn a_copy_of_a_table_as_high_as_a_page() {
     assert_eq!(keeps(&doc), [None, None, None, None, Some([true, false]), None]);
     assert_eq!(keeps(&back), keeps(&doc));
 }
+
+/// A table that is wider than the text in Word is as wide as that here. Without its last column it fits, and is as wide
+/// as it was here all the same when it is opened again.
+#[test]
+fn a_wide_table_without_its_last_column() {
+    let widths = [3000, 1600, 5400];
+    let grid = widths.map(|w| format!("<w:gridCol w:w=\"{w}\"/>")).concat();
+    let cells =
+        widths.map(|w| format!("<w:tc><w:tcPr><w:tcW w:w=\"{w}\"/></w:tcPr>{}</w:tc>", p("a"))).concat();
+    let body = format!("<w:tbl><w:tblGrid>{grid}</w:tblGrid><w:tr>{cells}</w:tr></w:tbl>{}", p("end"));
+    let mut doc = opened(&body, &[]).document;
+    let places = |doc: &Document| {
+        let table = doc.body.paragraphs[0].table_before.as_ref().unwrap();
+        table.cells.iter().map(|cell| [cell.rect.left, cell.rect.right]).collect::<Vec<_>>()
+    };
+    let table = doc.body.paragraphs[0].table_before.as_mut().unwrap();
+    table.cells.pop();
+    table.rect.right = table.cells[1].rect.right;
+    let before = places(&doc);
+    assert_eq!(before, [[0, 141], [140, 216]]);
+    for _ in 0..2 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(places(&doc), before);
+    }
+}

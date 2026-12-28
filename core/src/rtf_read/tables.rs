@@ -19,7 +19,7 @@ pub(super) const LONGEST: i32 = 30_000;
 const NARROWEST: i32 = 12;
 /// How far a table may reach beyond its column, in points: Word's stand out by as much as their cells
 /// have room at the sides of the text.
-const BEYOND: i32 = 18;
+pub(super) const BEYOND: i32 = 18;
 
 /// What is said of a cell before its `\cellx`.
 #[derive(Clone, Debug, Default)]
@@ -87,14 +87,14 @@ struct Line {
     pieces: Vec<Piece>,
 }
 
-/// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. A table
-/// stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
+/// Makes tables of rows, in a column `width` points wide on pages that hold `window` points. They may reach `beyond`
+/// that. A table stands on one page whole (T2 long), so a longer one is cut into several. `lighten` makes black text
 /// white on dark cells, as other programs show it. A row that is longer than a page is one in WriteThen's own files
 /// (`ours`), where somebody has made it so, and text in others. The notes to what is in it, which are so high, stand
 /// on the page too.
 pub(super) fn build(
     rows: Vec<Row>,
-    [width, window]: [i32; 2],
+    [width, beyond, window]: [i32; 3],
     notes: &[f64],
     ours: bool,
     metrics: &dyn Metrics,
@@ -106,7 +106,7 @@ pub(super) fn build(
     if !ours {
         lines.iter_mut().flat_map(|l| &mut l.pieces).for_each(Piece::lighten);
     }
-    narrow(&mut lines, width);
+    narrow(&mut lines, width, beyond);
 
     // What a cell over several rows needs is shared among them later.
     for i in 1..lines.len() {
@@ -270,10 +270,10 @@ fn dark(fill: Rgb) -> bool {
     0.3 * red + 0.6 * green + 0.1 * blue < f64::from(u16::MAX) * 0.2
 }
 
-/// Makes a table that is much wider than its column as wide as that.
-fn narrow(lines: &mut [Line], width: i32) {
+/// Makes a table that reaches as far beyond its column as wide as that.
+fn narrow(lines: &mut [Line], width: i32, beyond: i32) {
     let right = lines.iter().flat_map(|l| &l.pieces).map(|p| p.right).max().unwrap_or(0);
-    if right < width + BEYOND {
+    if right < width + beyond {
         return;
     }
     let most = (width - 1).max(1);

@@ -1295,7 +1295,9 @@ impl<'a> Reader<'a> {
         let window =
             if is_own { tables::LONGEST } else { crate::paginate::PageFrame::of(&paper).window() as i32 };
         let notes = if is_own { Vec::new() } else { self.heights_of_notes(&rows, &paper) };
-        let parts = tables::build(rows, [width, window], &notes, self.ours, self.metrics);
+        // Where the file says how wide it is here, it is no wider.
+        let beyond = if width_here.is_some() { 0 } else { tables::BEYOND };
+        let parts = tables::build(rows, [width, beyond, window], &notes, self.ours, self.metrics);
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
