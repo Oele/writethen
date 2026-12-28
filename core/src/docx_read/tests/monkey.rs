@@ -1153,9 +1153,16 @@ fn as_high(doc: &Document, back: &Document) -> Document {
         let end = crate::docx::end_of_lines(column, &p.format);
         let is_far = |tab: &&mut Tab| tab.kind == TabKind::Right && far.contains(&(tab.position, end));
         p.format.tabs.iter_mut().filter(is_far).for_each(|tab| tab.position = end);
+        // Nor do lines come to those of Word's own that are beyond their end.
+        p.format.tabs.retain(|tab| tab.kind != TabKind::Left || tab.position <= end);
         let tables = back.headers.iter().chain(&back.footers).flat_map(|story| &story.paragraphs);
-        if let Some(own) = &mut p.table_before {
-            tables.filter_map(|p| p.table_before.as_ref()).for_each(|read| sides_as_read(own, read));
+        let tables: Vec<_> = tables.filter_map(|p| p.table_before.as_deref()).collect();
+        if let Some(own) = &mut p.table_before
+            && !tables
+                .iter()
+                .any(|read| read.cells.iter().map(|c| c.rect).eq(own.cells.iter().map(|c| c.rect)))
+        {
+            tables.into_iter().for_each(|read| sides_as_read(own, read));
         }
     }
     doc
@@ -1330,8 +1337,12 @@ fn copied(s: &Edited, doc: &Document, told: &Told, file: &[u8], count: &mut Coun
                 [&*is, was].iter().any(|p| p.unseen.as_ref().is_some_and(|unseen| unseen.1.is_some()));
             let are_near = |a: &ParaFormat, b: &ParaFormat| {
                 let two = a.tabs.iter().zip(&b.tabs);
+                // The stop itself is at the end of the lines in one of them.
+                let is_end = |a: &Tab, b: &Tab| {
+                    a.kind == TabKind::Right && b.kind == TabKind::Right && was.format.tabs.last() == Some(b)
+                };
                 a.tabs.len() == b.tabs.len()
-                    && two.into_iter().all(|(a, b)| (a.position.0 - b.position.0).abs() < 20)
+                    && two.into_iter().all(|(a, b)| (a.position.0 - b.position.0).abs() < 20 || is_end(a, b))
             };
             let is_near = |a: &ParaFormat, b: &ParaFormat| {
                 let [a, b] = [a, b].map(|f| [f.left_margin, f.first_line, f.right_margin]);
