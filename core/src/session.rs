@@ -1391,6 +1391,7 @@ impl<M: Metrics> Session<M> {
 
     /// Puts the window of a document just opened where `at` says, or as near as there is something.
     pub fn go_to(&mut self, at: &WindowPlace) {
+        self.show_invisibles = at.invisibles;
         self.scroll_to(at.main_scroll);
         self.show(at.view);
         if self.view_kind != at.view {
@@ -1427,7 +1428,8 @@ impl<M: Metrics> Session<M> {
             _ => self.main_scroll,
         };
         let (part, selection) = (self.target, self.selection);
-        WindowPlace { view: self.view_kind, part, selection, scroll: self.scroll, main_scroll }
+        let (view, scroll, invisibles) = (self.view_kind, self.scroll, self.show_invisibles);
+        WindowPlace { view, part, selection, scroll, main_scroll, invisibles }
     }
 
     /// The selection in the main text, for [`Self::revert`] and the default document: its start while the insertion point is
@@ -5197,7 +5199,12 @@ impl<M: Metrics> Session<M> {
         let shown = pages.decorations(&self.document(), &shown, self.show_invisibles, visible.clone());
         view.decorations = shown.lines;
         if self.show_invisibles {
-            view.guides = pages.guides((&main, &layout), &self.paper, &visible, within);
+            view.guides = pages.guides(
+                (&main, &layout),
+                (&self.paper, self.rest.numbering.first_page),
+                &visible,
+                within,
+            );
         }
         view.rules.extend(shown.rules);
         shown.tables.iter().for_each(|t| view.draw_cells(t));
@@ -10547,6 +10554,144 @@ mod tests {
             seen += 1;
         }
         eprintln!("checked what Show Invisibles shows round the text of {seen} documents");
+    }
+
+    /// MK8: where the printer's edges, the header's end and the footer's beginning are with binding margins and on
+    /// other paper: the kind of each line in the shots, and the place of its first black dot in the window.
+    #[test]
+    fn lab_invisibles_on_other_paper() {
+        use crate::view::GuideKind::{self, Band, Edge};
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let lab = std::path::Path::new(&lab);
+        let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
+        let metrics = ScreenMetrics::parse(&metrics);
+        // The window's width on the lab's screen, and its height as far as the lines were measured.
+        let (width, height) = (612.0, 575.0_f64);
+        let row = |kind, y: i32, x: i32| (kind, true, x, y);
+        let column = |x: i32, y: i32| (Edge, false, x, y);
+        let cases = [
+            ("bind", 0.0, vec![row(Edge, 91, 2), row(Band, 124, 1), column(546, 91)]),
+            (
+                "bind",
+                501.0,
+                vec![
+                    row(Band, 286, 3),
+                    row(Edge, 319, 1),
+                    row(Edge, 392, 2),
+                    row(Band, 425, 1),
+                    column(546, 60),
+                    column(546, 392),
+                ],
+            ),
+            ("alternate", 0.0, vec![row(Edge, 91, 2), row(Band, 124, 1), column(546, 91)]),
+            (
+                "alternate",
+                501.0,
+                vec![
+                    row(Band, 286, 3),
+                    row(Edge, 319, 1),
+                    row(Edge, 392, 14),
+                    row(Band, 425, 1),
+                    column(546, 60),
+                    column(13, 393),
+                ],
+            ),
+            ("alternate", 1002.0, vec![column(13, 60)]),
+            (
+                "alternate",
+                1503.0,
+                vec![
+                    row(Band, 86, 3),
+                    row(Edge, 119, 13),
+                    row(Edge, 192, 2),
+                    row(Band, 225, 1),
+                    column(13, 61),
+                    column(546, 192),
+                ],
+            ),
+            ("landscape", 0.0, vec![row(Edge, 90, 33), row(Band, 124, 1), column(32, 91)]),
+            (
+                "landscape",
+                501.0,
+                vec![
+                    row(Band, 106, 3),
+                    row(Edge, 140, 32),
+                    row(Edge, 211, 33),
+                    row(Band, 245, 1),
+                    column(32, 60),
+                    column(32, 212),
+                ],
+            ),
+            (
+                "landscape",
+                1002.0,
+                vec![
+                    row(Band, 227, 3),
+                    row(Edge, 261, 32),
+                    row(Edge, 332, 33),
+                    row(Band, 366, 1),
+                    column(32, 61),
+                    column(32, 333),
+                ],
+            ),
+            ("a4", 0.0, vec![row(Edge, 91, 30), row(Band, 124, 1), column(29, 92), column(566, 91)]),
+            ("a4", 331.0, vec![row(Band, 506, 3), row(Edge, 540, 30), column(29, 61), column(566, 60)]),
+            (
+                "landpages",
+                501.0,
+                vec![
+                    row(Band, 89, 1),
+                    row(Edge, 125, 33),
+                    row(Edge, 193, 33),
+                    row(Band, 228, 3),
+                    column(32, 60),
+                    column(32, 194),
+                ],
+            ),
+            (
+                "landpages",
+                1002.0,
+                vec![
+                    row(Band, 193, 3),
+                    row(Edge, 229, 32),
+                    row(Edge, 297, 32),
+                    row(Band, 332, 1),
+                    column(32, 61),
+                    column(32, 297),
+                ],
+            ),
+            ("landpages", 1294.0, vec![row(Band, 506, 1), row(Edge, 542, 33), column(32, 61)]),
+            ("hfheight", 0.0, vec![row(Edge, 91, 32), row(Band, 167, 3), column(31, 92), column(582, 91)]),
+            ("hfheight", 281.0, vec![row(Band, 535, 1), row(Edge, 539, 31), column(31, 61), column(582, 60)]),
+            ("headopen", 0.0, vec![row(Edge, 91, 31), row(Band, 183, 1), column(31, 91), column(582, 92)]),
+            ("reduce75", 0.0, vec![row(Edge, 101, 42), row(Band, 124, 1), column(41, 102)]),
+            ("reduce75", 501.0, vec![row(Band, 550, 3), row(Edge, 572, 42), column(41, 61)]),
+        ];
+        let mut seen = 0;
+        for (name, scroll, mut want) in cases {
+            let Ok(data) = std::fs::read(lab.join("docs/MK8").join(format!("{name}.wn"))) else { continue };
+            let mut session = Session::open(crate::wn::read(&data).unwrap(), &metrics);
+            (session.scroll, session.show_invisibles) = (scroll, true);
+            let mut got = Vec::new();
+            for guide in session.window_view().guides {
+                let r = guide.rect;
+                let (x, y) = (r.x + f64::from(SCREEN_X), r.y - scroll + f64::from(CONTENT_TOP));
+                let is_row = r.height == 1.0;
+                // Every second row from the first on, as far down as the window begins.
+                let above = (f64::from(CONTENT_TOP) - y).max(0.0);
+                let y = if is_row { y } else { y + (above / 2.0).ceil() * 2.0 };
+                let is_seen = y >= f64::from(CONTENT_TOP) && y < height.min(y + above + r.height);
+                if x < width && is_seen {
+                    got.push((guide.kind, is_row, x as i32, y as i32));
+                }
+            }
+            let order = |a: &(GuideKind, bool, i32, i32)| (!a.1, a.3, a.2);
+            got.sort_by_key(order);
+            want.sort_by_key(order);
+            assert_eq!(got, want, "{name} at {scroll}");
+            seen += 1;
+        }
+        eprintln!("checked the printer's edges in {seen} photographs");
     }
 
     /// T1, T1c and T2: replaying Insert Table and the typing in the cells gives the tables

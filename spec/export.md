@@ -88,7 +88,3 @@ Copy and Cut give other programs text and RTF. A picture that is copied alone is
 - **Mac:** TextEdit, and what else uses the system's text fields, takes formatted text before a picture, and leaves out every picture in RTF, as PNG or as QuickDraw's (tried on macOS with the system's own reader). So what has pictures in it is there as RTFD too: the same text, in which `{{\NeXTGraphic Picture 1.png \width… \height…}\'c2}` stands for each picture, and the pictures beside it as PNG files, as large as they show and as much of them as shows. The system's reader has the words in their fonts and every picture in its place then (tried on macOS, with a picture alone and with two among words). Text without pictures is there as RTF alone.
 - **Linux:** as `image/png`.
 - **Web:** what a page puts on the clipboard in answer to ⌘C can only be text; right after it the page puts the picture there by itself, which takes the place of all else. Browsers write such a PNG file anew, without what an inch has: beside it is a web page with the picture and its size. Pasted in WriteThen again, in any tab, it is known by its pixels, and comes back as the picture it was.
-
-## Left out
-
-- Whether a new document takes Show Invisibles from the default document: it showed them after a default document that did (DD1 view), but that may be a setting that lasts for every window. WriteThen's new documents do not show them, and one key does.

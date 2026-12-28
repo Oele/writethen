@@ -13,7 +13,12 @@
 #              page together; photographed at the top, at the bottom of page 1 and at the top of page 2
 #   columns    60 lines in two columns, lines 10 and 11 kept, and 45
 #   headtable  a header with a table in it, "a b" in its first cell; its view, and the page
+#   headopen   the document that headtable saved, opened again, which shows the signs at once
+#   landpages  a4land with two page breaks
 #   note       a note "a b", its view
+#   bind, alternate, landscape, a4, a4land, reduce75, hfheight
+#              the documents that P17 and F5 made with that Page Setup (binding margins of 36 and 18 points, the same
+#              alternating, …); photographed like pages
 #   preview    five lines, two kept, then File ▸ Print Preview
 #   print      the same, printed (docs/MK8/print.ps), and once more without the signs (print-off.ps)
 # Give variant names to run only those.
@@ -49,6 +54,7 @@ make --table "${TABLE/12:b/12:b$'\t'c d}" "$SOURCES/above.txt" "$SOURCES/tabbed"
 make --table "$TABLE" "$SOURCES/kept.txt" "$SOURCES/above"
 make --header "Head #" --footer "Foot" "$SOURCES/pages.txt" "$SOURCES/pages"
 make --columns 2 "$SOURCES/columns.txt" "$SOURCES/columns"
+for d in P17/bind P17/alternate P17/landscape F5/a4 F5/a4land F5/reduce75 F5/hfheight; do cp "$LAB/docs/$d.wn" "$SOURCES/${d#*/}"; done
 lines_of() { # type the words as lines
   m type "$1"; shift; for word in "$@"; do m key Return; m type "$word"; done; sleep 0.5
 }
@@ -80,7 +86,13 @@ variant above above signs
 variant pages pages signs "$TOP" 'key Page_Down; shot down' 'key Page_Down; shot next' 'key Page_Down; shot last'
 variant columns columns signs "$TOP" 'key Page_Down; shot down' 'key Page_Down; shot next'
 variant headtable - 'm type text' 'key alt+shift+h' 'm type "a b"' 'key alt+shift+t; m dclick 368 331; m type 2; m key Tab; m type 2; m key Return; sleep 1.5' 'm type "c d"' 'signs view' 'key alt+d; key Home; shot page'
+[ ! -e "$OUT/headtable.wn" ] || cp "$OUT/headtable.wn" "$SOURCES/headopen"
+variant landpages a4land 'm key alt+shift+b' 'm key alt+shift+b' signs "$TOP" 'key Page_Down; shot down' 'key Page_Down; shot next' 'key Page_Down; shot last'
+variant headopen headopen 'shot signs' "$TOP"
 variant note - 'm type text' 'key alt+shift+n' 'm type "a b"' 'signs view' 'key alt+d; shot page'
+for name in bind alternate landscape a4 a4land reduce75 hfheight; do
+  variant "$name" "$name" signs "$TOP" 'key Page_Down; shot down' 'key Page_Down; shot next' 'key Page_Down; shot last'
+done
 variant preview - "$FIVE" "$TWO" signs 'key alt+shift+p 3; shot pages; key Escape'
 variant print - "$FIVE" "$TWO" signs '"$H/printps" "MK8 print.ps" "$OUT/print.ps" > /dev/null' 'key alt+semicolon' '"$H/printps" "MK8 off.ps" "$OUT/print-off.ps" > /dev/null'
 "$H/wn" stop > /dev/null

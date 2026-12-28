@@ -321,10 +321,13 @@ unsafe fn default_document(data: *const u8, len: usize) -> Option<(Document, Win
     }
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     let doc = writethen_core::wn::read(bytes).ok()?;
-    // Only the selection: how far the default document was scrolled does not count (DD1).
-    let selection = writethen_core::wn::place(bytes).map(|at| at.in_main_text());
-    let at = WindowPlace::start(&doc.paper);
-    let at = WindowPlace { selection: selection.unwrap_or(at.selection), ..at };
+    // Only the selection and Show Invisibles: how far the default document was scrolled does not count (DD1).
+    let start = WindowPlace::start(&doc.paper);
+    let at = writethen_core::wn::place(bytes).map_or(start, |at| WindowPlace {
+        selection: at.in_main_text(),
+        invisibles: at.invisibles,
+        ..start
+    });
     Some((doc, at))
 }
 
@@ -2719,6 +2722,7 @@ pub unsafe extern "C" fn wt_default_document(session: *mut WtSession, len: *mut 
     let at = WindowPlace {
         part: Part::Body,
         selection: s.main_place(),
+        invisibles: s.show_invisibles,
         ..WindowPlace::start(&s.document().paper)
     };
     unsafe { give_bytes(s.saved(&at), len) }
@@ -4015,6 +4019,37 @@ mod tests {
                 wt_session_free(s);
             }
             rich.into_iter().for_each(|r| wt_rich_free(r));
+        }
+    }
+
+    /// A document keeps that Show Invisibles is on, in either of WriteNow's formats, and a new one has it from the
+    /// default document (MK9, DD1 view). It is no change to a document.
+    #[test]
+    fn show_invisibles_is_kept() {
+        unsafe {
+            let s = wt_session_new(metrics());
+            wt_type(s, c"a b".as_ptr());
+            wt_saved(s);
+            let mut len = 0;
+            let shows = |s: *mut WtSession| (*s).0.show_invisibles;
+            for on in [true, false] {
+                wt_key(s, c"alt+semicolon".as_ptr());
+                assert_eq!((shows(s), wt_changed(s)), (on, false));
+                for older in [false, true] {
+                    let save = if older { wt_save_older } else { wt_save };
+                    let bytes = save(s, &mut len);
+                    let back = wt_session_open(bytes, len, metrics());
+                    assert_eq!((shows(back), take(wt_export(back, 0)).as_str()), (on, "a b"));
+                    wt_session_free(back);
+                    wt_bytes_free(bytes, len);
+                }
+                let default = wt_default_document(s, &mut len);
+                let new = wt_session_new_from(default, len, metrics());
+                assert_eq!(shows(new), on);
+                wt_session_free(new);
+                wt_bytes_free(default, len);
+            }
+            wt_session_free(s);
         }
     }
 

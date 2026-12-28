@@ -67,6 +67,8 @@ const SELECTION: [usize; 2] = [0x18e, 0x1a2];
 pub(crate) mod tail {
     /// What it shows: 0 the pages, 1 the footnotes, 0xff the headers and footers.
     pub const VIEW: usize = 0xf2;
+    /// 0xff with Show Invisibles on (MK9).
+    pub const INVISIBLES: usize = 0xfe;
     /// Its top, left, bottom and right on the pages, in points, two bytes each.
     pub const WINDOW: usize = 0x10a;
     /// To be added to the top and the bottom.
@@ -561,7 +563,8 @@ fn place_in(data: &[u8], root_at: usize, doc: &Document) -> Option<WindowPlace> 
     };
     let main_scroll = if view == ViewKind::Document { scroll } else { long(tail::MAIN_SCROLL)? };
     let (part, selection) = selected(data, root, doc).unwrap_or((start.part, start.selection));
-    Some(WindowPlace { view, part, selection, scroll, main_scroll })
+    let invisibles = *root.get(tail::INVISIBLES)? != 0;
+    Some(WindowPlace { view, part, selection, scroll, main_scroll, invisibles })
 }
 
 /// The selection and the story it is in.
@@ -1193,6 +1196,26 @@ mod tests {
             let at = place(&data).expect("a place");
             let caret = Selection::caret(Position::new(paragraph, offset));
             assert_eq!((at.part, at.selection), (Part::Body, caret), "{name}");
+        }
+    }
+
+    /// MK9: documents saved with Show Invisibles on, and with it off.
+    #[test]
+    fn lab_invisibles_are_kept() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let docs = std::path::Path::new(&lab).join("docs");
+        for (name, on) in [
+            ("MK9/four", true),
+            ("MK8/keep", true),
+            ("MK8/headtable", true),
+            ("MK3/both", true),
+            ("O2/terminal.doc_5.1.88", true),
+            ("O2/Columnbo_info_WN", false),
+            ("MK8/print", false),
+            ("MK1/footnote", false),
+        ] {
+            let Ok(data) = std::fs::read(docs.join(format!("{name}.wn"))) else { continue };
+            assert_eq!(place(&data).expect("a place").invisibles, on, "{name}");
         }
     }
 

@@ -1147,6 +1147,7 @@ fn root_tail(
         ViewKind::Footnotes => 1,
         ViewKind::HeaderFooter => 0xff,
     };
+    t[tail::INVISIBLES] = if place.invisibles { 0xff } else { 0 };
     let scroll = place.scroll.round().max(0.0) as u32;
     let top = scroll % 0x4000;
     set_u16(&mut t, tail::WINDOW, top as u16);
@@ -1400,7 +1401,8 @@ mod tests {
                     let selection = Selection { anchor, active, goal_x: None };
                     for scroll in [0.0, 85.0, 40000.0, 70000.0] {
                         let main_scroll = if view == ViewKind::Document { scroll } else { 40001.0 };
-                        let place = WindowPlace { view, part, selection, scroll, main_scroll };
+                        let invisibles = scroll == 0.0;
+                        let place = WindowPlace { view, part, selection, scroll, main_scroll, invisibles };
                         let data = write_at(&doc, &Mono, &place);
                         assert_eq!(crate::wn::place(&data), Some(place));
                     }

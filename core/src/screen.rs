@@ -298,13 +298,14 @@ impl PageView {
     pub fn guides(
         &self,
         (story, layout): (&Story, &Layout),
-        paper: &Paper,
+        (paper, first_page): (&Paper, u16),
         visible: &Range<f64>,
         within: &Range<f64>,
     ) -> Vec<Guide> {
         let mut out = Vec::new();
         for k in self.pages_in(visible) {
-            guides_of(paper, self.page_height, self.pages[k], &mut out);
+            let aside = paper.shift(k + usize::from(first_page)).as_points();
+            guides_of(paper, aside, self.page_height, self.pages[k], &mut out);
         }
         // Over the column's width; at a table along the first cell, as wide as that is inside (MK8 cells, columns).
         let mut along = |kind: GuideKind, line: f64, rect: Rect| {
@@ -443,24 +444,32 @@ impl PageView {
 }
 
 /// The lines that Show Invisibles shows on a page whose top is at `top`: how far the printer reaches, and across the
-/// paper where the header ends and the footer begins (MK8 first, pages). Which of their dots are black goes by how far
-/// they are from the paper's left edge and from the header's end (headtable); each line begins with one.
-fn guides_of(paper: &Paper, height: f64, top: f64, out: &mut Vec<Guide>) {
+/// paper where the header ends and the footer begins (MK8 first, pages). A page is as wide as the paper without its
+/// binding margins, the left one of which is `aside`: what the printer reaches beside that is not seen (bind,
+/// alternate). Which of their dots are black goes by how far they are from the page's left edge and from the end of the
+/// first page's header, or from the first page's top if Page Setup sets the header's height (headopen, landpages,
+/// hfheight); each line begins with one.
+fn guides_of(paper: &Paper, aside: f64, height: f64, top: f64, out: &mut Vec<Guide>) {
     let [from, left, to, right] = paper.reach.map(f64::from);
+    let (left, right, width) = (left - aside, right - aside, paper.width.as_points());
     let header = paper.header.as_points().floor();
-    let odd = |n: f64| n.rem_euclid(2.0).floor();
+    let first = top - if paper.fixed_bands { 0.0 } else { header - 1.0 };
+    let odd = |n: f64| (first + n).rem_euclid(2.0).floor();
     let mut line = |kind: GuideKind, x: f64, y: f64, right: f64, bottom: f64| {
         let rect = Rect { x, y: top + y, width: right - x, height: bottom - y };
-        out.push(Guide { kind, rect });
+        if rect.width > 0.0 && rect.height > 0.0 {
+            out.push(Guide { kind, rect });
+        }
     };
     for y in [from, to - 1.0] {
-        line(GuideKind::Edge, left + odd(left + y - header + 1.0), y, right, y + 1.0);
+        let left = left.max(0.0);
+        line(GuideKind::Edge, left + odd(left + y), y, right.min(width), y + 1.0);
     }
-    for x in [left, right - 1.0] {
-        line(GuideKind::Edge, x, from + odd(x + from - header + 1.0), x + 1.0, to);
+    for x in [left, right - 1.0].into_iter().filter(|&x| x >= 0.0 && x < width) {
+        line(GuideKind::Edge, x, from + odd(x + from), x + 1.0, to);
     }
     for y in [header - 1.0, height - paper.footer.as_points().floor()] {
-        line(GuideKind::Band, 2.0 * odd(y - header + 1.0), y, paper.width.as_points(), y + 1.0);
+        line(GuideKind::Band, 2.0 * odd(y), y, width, y + 1.0);
     }
 }
 

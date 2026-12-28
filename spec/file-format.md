@@ -114,6 +114,7 @@ The root's 334 bytes after the slots hold Page Setup settings, the selection and
 | 0xfa | 2 | 0xff00 marks a document that **nobody has saved**: WriteNow deletes its file when it is closed ("What a writer must write", MG5). 0 in saved documents, 0x00ff in some (151 of some 1600, *unknown*) | 0xff00 |
 | 0x1c2 | 2 | 0xff00 in a new document, 0 in saved ones; alone it does no harm (MG5 fa) | 0xff00 |
 | 0xfc | 2 | 0x00ff in 116 of 187 saved documents, else 0; it differed between F5's unchanged controls | 0 |
+| 0xfe | 1 | 0xff with Show Invisibles on (MK9; so in all 26 of 3643 documents that were saved with it, three of them made by users of older versions) | 0 |
 | 0xf2 | 1 | what the window shows: 0 the pages, 1 Footnote View, 0xff Header/Footer View (15 documents, WP1) | 0 |
 | 0x10a | 8 | the part of the pages that the window shows: top, left, bottom and right in points. The top is 85 in most saved documents, where the main text starts at 89 | 0 |
 | 0x112 | 4 | to be added to that top and bottom, 0 in most documents. Up to 30757 has been seen, in documents where the window had gone far down; with 32768 and 65536 there WriteNow opened a document of 200 pages at 40000 and 80000 points (WP1 deep, deeper) | 0 |

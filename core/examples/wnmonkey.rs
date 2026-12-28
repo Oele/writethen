@@ -1,6 +1,7 @@
 //! wnmonkey SEEDS STEPS [FIRST]: does random things in sessions, as a shell would: typing,
 //! keys, clicks, drags, styles, breaks, notes, headers, tables, pictures and horizontal lines. After
 //! every step the view is made, and what the session keeps for it must be what it would be anew; every few
+//! steps no line may be elsewhere with the icons and signs of Show Markers and Show Invisibles; every few
 //! steps all of the document must be on its printed pages, and it must be the same after being written and
 //! read, and after Undo and Redo; every second session is in today's habits, and is undone and done again from
 //! one end to the other. Says what went wrong with which seed and the steps before it, and then ends
@@ -15,9 +16,10 @@ use writethen_core::document::{Break, Document, Story};
 use writethen_core::format::CharFormat;
 use writethen_core::layout::ScreenMetrics;
 use writethen_core::navigate::Selection;
-use writethen_core::session::{Habits, Session};
+use writethen_core::session::{Habits, Session, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::style::{Style, StyleKind};
+use writethen_core::view::{Guide, GuideKind, ViewLine};
 use writethen_core::{
     document, docx, docx_read, find, format, graphic, layout, navigate, paginate, print, ruler, session,
     table, units, wn2,
@@ -48,6 +50,59 @@ fn check_reading(s: &Session<&ScreenMetrics>) {
         let read = selected.replace('\n', "");
         assert!(text.starts_with(&read) || text.ends_with(&read), "{read:?} is read for {text:?}");
     }
+}
+
+/// Whether a line is elsewhere or of another height with what Show Markers and Show Invisibles show, which takes no
+/// room (MK3, MK8, G5).
+fn signs_take_no_room(s: &mut Session<&ScreenMetrics>) -> Result<(), String> {
+    let seen = |s: &mut Session<&ScreenMetrics>, markers: bool, signs: bool| {
+        (s.show_markers, s.show_invisibles) = (markers, signs);
+        let (all, window) = (s.view(), s.window_view());
+        let places = |lines: &[ViewLine]| -> Vec<[f64; 3]> {
+            lines.iter().map(|l| [l.top, l.height, l.baseline]).collect()
+        };
+        let places = [&all.lines, &window.lines, &window.decorations].map(|lines| places(lines));
+        let caret = window.caret.map(|caret| (caret.y, caret.height));
+        let right = window.pages.iter().map(|page| page.x + page.width).fold(0.0, f64::max);
+        // Along a cell they are where that is, which may be beside the page.
+        let is_on_page = |g: &Guide| {
+            let to = g.rect.x + g.rect.width;
+            g.kind == GuideKind::KeptFrom || g.rect.x >= 0.0 && g.rect.width > 0.0 && to <= right
+        };
+        let off = window.guides.iter().find(|g| !is_on_page(g)).copied();
+        let shows_page =
+            window.pages.iter().any(|p| p.y < s.scroll + s.window_height && p.y + p.height > s.scroll);
+        (places, caret, window.guides.len(), off, shows_page)
+    };
+    let before = (s.show_markers, s.show_invisibles);
+    let plain = seen(s, false, false);
+    let mut wrong = None;
+    for (markers, signs) in [(true, false), (false, true), (true, true)] {
+        let shown = seen(s, markers, signs);
+        let what = format!("with markers {markers} and signs {signs}");
+        for (here, there) in plain.0.iter().zip(&shown.0) {
+            if here != there {
+                let at = here.iter().zip(there).position(|(a, b)| a != b);
+                let first = at.map(|i| (i, here[i], there[i]));
+                let lines = (here.len(), there.len());
+                wrong = wrong.or(Some(format!("{what} the lines are elsewhere: {lines:?} {first:?}")));
+            }
+        }
+        if shown.1 != plain.1 {
+            wrong = wrong.or(Some(format!("{what} the caret goes from {:?} to {:?}", plain.1, shown.1)));
+        }
+        let has_some = signs && s.view_kind == ViewKind::Document;
+        if shown.3.is_some() || shown.2 > 0 && !has_some || shown.2 == 0 && has_some && shown.4 {
+            wrong = wrong.or(Some(format!(
+                "{what} {} guides, {:?} on {:?}",
+                shown.2,
+                shown.3,
+                s.document().paper
+            )));
+        }
+    }
+    (s.show_markers, s.show_invisibles) = before;
+    wrong.map_or(Ok(()), Err)
 }
 
 /// What a document has become after being written and read, if it is not the same.
@@ -308,6 +363,9 @@ fn main() {
                 }
                 session.check_kept();
                 check_reading(&session);
+                if k % 5 == 4 {
+                    signs_take_no_room(&mut session)?;
+                }
                 let _ = session.window_view();
                 cells_name_styles(&session)?;
                 styles_are_whole(&session)?;

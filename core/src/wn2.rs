@@ -37,6 +37,8 @@ mod at {
     /// top and bottom, four bytes (WP1).
     pub const WINDOW: usize = 0x46;
     pub const WINDOW_OFFSET: usize = 0x4e;
+    /// Show Invisibles, 0xff for on (MK9).
+    pub const INVISIBLES: usize = 0x41;
     pub const FOOTER_HEIGHT: usize = 0x52;
     pub const HEADER_HEIGHT: usize = 0x5c;
     /// The binding margins.
@@ -195,6 +197,8 @@ pub fn place(data: &[u8], doc: &Document) -> WindowPlace {
         let top = wn::u16_at(h, at::WINDOW).ok()? as i16;
         Some(f64::from(top) + f64::from(wn::u32_at(h, at::WINDOW_OFFSET).ok()? as i32))
     });
+    let invisibles = header.is_some_and(|h| h.get(at::INVISIBLES).is_some_and(|&b| b != 0));
+    let start = WindowPlace { invisibles, ..start };
     scroll.map_or(start, |scroll| WindowPlace { scroll, main_scroll: scroll, ..start })
 }
 
@@ -722,6 +726,7 @@ fn make_header(doc: &Document, place: &WindowPlace, pointers: [u32; 5], text: u3
     put(at::RESOLUTION, &[72, 72]);
     let on = |set: bool, byte: u16| if set { byte } else { 0 };
     put(at::AUTO_NOTES, &[on(numbering.auto_notes, 0xff00) | on(paper.fractional, 0x00ff)]);
+    put(at::INVISIBLES - 1, &[on(place.invisibles, 0x00ff)]);
     put(at::ALTERNATE - 1, &[on(paper.alternate, 0x00ff)]);
     put(
         at::FIRST_PAGE,
@@ -1065,6 +1070,9 @@ mod tests {
                 let old = std::fs::read(entry.path()).unwrap();
                 assert!(is_old(&old) && !is_old(&new), "{name}");
                 let ours = read_any(&old).unwrap_or_else(|e| panic!("{name}: {e}"));
+                // WriteNow 4 does not write it in this format, but goes by it (MK9).
+                let shows = place(&old, &ours).invisibles;
+                assert_eq!(shows, wn::place(&new).unwrap().invisibles, "{name}: Show Invisibles");
                 let ours = described(Session::open_older(ours, &metrics).document());
                 let theirs = described(read_any(&new).unwrap());
                 for (ours, theirs) in ours.iter().zip(&theirs) {

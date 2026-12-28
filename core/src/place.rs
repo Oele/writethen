@@ -17,6 +17,8 @@ pub struct WindowPlace {
     pub scroll: f64,
     /// How far the main text is, while the window shows something else.
     pub main_scroll: f64,
+    /// Whether Show Invisibles is on; Show Markers is not kept (MK9).
+    pub invisibles: bool,
 }
 
 impl WindowPlace {
@@ -24,7 +26,8 @@ impl WindowPlace {
     pub fn start(paper: &Paper) -> WindowPlace {
         let scroll = opening_scroll(paper);
         let selection = Selection::caret(Position::new(0, 0));
-        WindowPlace { view: ViewKind::Document, part: Part::Body, selection, scroll, main_scroll: scroll }
+        let (view, part) = (ViewKind::Document, Part::Body);
+        WindowPlace { view, part, selection, scroll, main_scroll: scroll, invisibles: false }
     }
 
     /// The selection, if it is in the main text itself; its start otherwise.

@@ -71,9 +71,11 @@ MK1 (each of twelve variants once, Geneva 12) made a document with one marker or
 - Page breaks, column breaks and Keep on Same Page show no icon: MK2 (each variant once) went back to page 1 after a page or column break and found nothing after "Alpha", and kept paragraphs (one of three, or all three) looked the same with markers shown.
 - In Header/Footer View a page number field is always an icon, also with markers hidden, and takes the icon's 11 pixels (MK2: "Page " and Insert Page # in a new header). In Document View the header on the page shows the page's number, and with markers shown the icon, the centred text then a pixel further left (MK3, once); the core lays the header out with the icon's width and matches both icons' places (header and marker) to the pixel.
 
-## Show Invisibles (MK2, MK3, MK8)
+The core breaks lines as with markers hidden and then places the characters with the icons, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
 
-View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was.
+## Show Invisibles (MK2, MK3, MK8, MK9)
+
+View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows spaces, tabs and paragraph ends; it is independent of Show Markers and both can be on. MK2 (once) and MK3 (four variants once each, Geneva 12 and 36) photographed it. Nothing it shows takes room: the text stays where it was. A document keeps that it is on, and shows the signs as it opens (MK9: four; ours, a file of WriteThen's; ours22, one in the format of WriteNow 2.2; once each); a new window begins without them (window), but for a default document that has them (DD1 view). Show Markers is not kept.
 
 - A space: a dot of one pixel in the middle of the space (half its width, rounded down, from its start), 3 pixels above the baseline, in 12 and 36 point alike.
 - A tab: a bracket open at the top, from 2 pixels after the tab's start to 2 pixels before its end, 3 rows tall with its bottom on the row above the baseline, drawn in 50 % grey (every other pixel). A tab of a pixel showed nothing. A tab with a leader has both, the bracket and its leader (LD1 signs, once).
@@ -81,19 +83,18 @@ View ▸ Show Invisibles (⌘;; the item then reads Hide Invisibles) shows space
 
 The core's view gives each sign's place (`view::Invisible`); in the five documents photographed, every sign is where WriteNow drew it.
 
-MK8 (thirteen variants, once each; above, pages, columns and headtable twice, with the same pixels both times) shows the rest. Rows and columns are the page's, from its corner:
+MK8 (22 variants, once each; above, pages, columns and headtable twice, with the same pixels both times) shows the rest. Rows and columns are the page's, from its corner:
 
 - **Signs elsewhere.** Tables have them in every cell (cells, typed, tabbed), and so do headers, footers and notes, with the tables in them, both in their own view and on the page (pages, headtable, note). A tab that finds no stop and takes the rest of its line has a bracket as long as that, to the line's right margin (tabbed, in a cell). An empty header shows the arrows of its paragraphs, also those above the printer's edge.
-- **The printer's edges.** A frame of a pixel, every other one black, along the inside of the area that the printer reaches: rows 31 and 760, columns 30 and 581 on US Letter. The black ones are those whose row and column, counted from the header's end, make an odd sum: with a header of 124 instead of 65 points they are the others (headtable).
-- **Header and footer.** Over the whole width of the page a line on the header's last row and on the footer's first, every fourth pixel black: from column 0 for the header (65 and 124 points high), from column 2 for the footer (65). A footer of another height has not been tried; the core counts its columns from the header's end as well.
+- **The printer's edges.** A frame of a pixel, every other one black, along the inside of the area that the printer reaches: rows 31 and 760, columns 30 and 581 on US Letter; on A4, in landscape and at 75 % where the paper's rectangle in the file says (a4, a4land, landscape, reduce75). A page is shown without its binding margins, and the frame lies the left one further to the left: with 36 points there it has no left side, and its right one is column 545. With margins that alternate the other one counts on even pages (bind, alternate).
+- **Header and footer.** Over the whole width of the page a line on the header's last row and on the footer's first, every fourth pixel black.
+- **Which pixels are black** goes by the place in the document, through all its pages: of the frame those whose row and column make an even sum, of the lines every fourth from column 0 in even rows and from column 2 in odd ones. Rows count from the end of the first page's header (65 points high, and 124 in headtable and headopen), or from the top of the first page where Page Setup sets its height (hfheight, 108 points). That fits 29 photographs; a header with a set height whose text has an odd one was not tried.
 - **Text kept on one page.** Over the whole width of the page a row of small v's on the first two rows of the first line, and one of ^'s on the last two rows of the last line. They are 8 pixels apart, with black pixels at 3 and 5 of every 8 columns on the outer row and at 4 on the inner one. Two paragraphs that are each kept by itself have both between them (apart). With columns they are as wide as the column (columns, two of 306).
 - **A table** has them too, with the paragraph after it, as those two are always kept together. The v's are inside the first cell, 3 pixels from its lines, and only as wide; the ^'s are on the paragraph's last rows, over the page (cells, typed). A line above the table that is kept has its own two rows, not one with the table (above).
 - All of this is drawn by inverting: where a v lies on the frame's dots they are white, and on selected text so are the v's.
 - The Header/Footer and Footnote views have the signs alone. Print Preview shows nothing of it (preview), and paper has nothing of it: the PostScript printed with the signs shown is the same, byte for byte, as without them (print).
 
-In the core these lines are the view's `guides`. They are where WriteNow drew them in the ten photographs compared, and in ten so are all signs in the window, but for those of a selected line, which were not compared. WriteThen draws them in the grey of its signs, below the text, and does not invert.
-
-The core breaks lines as with markers hidden and then places the characters with the icons, and its view gives each marker's icon (`view::Icon`); the six documents with icons match the shots to the pixel, as does where the text after the last icon starts.
+In the core these lines are the view's `guides`. They are where WriteNow drew them in the 29 photographs compared, and in ten so are all signs in the window, but for those of a selected line, which were not compared. WriteThen draws them in the grey of its signs, below the text, and does not invert.
 
 ## Print Preview (V2, V5, V8, V9)
 

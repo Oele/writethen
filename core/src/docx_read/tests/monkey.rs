@@ -239,7 +239,8 @@ fn things_of_table(table: &Table, margin: i32) -> Vec<Thing> {
 /// The paragraphs of a document one after the other, each with the table before it.
 fn all_things(doc: &Document) -> Vec<(String, Vec<Thing>)> {
     let mut out: Vec<(String, Vec<Thing>)> = Vec::new();
-    let mut first_line = 0;
+    // The lines so far that are one paragraph in Word.
+    let mut lines: Vec<usize> = Vec::new();
     let lists = doc.word.as_ref().map(|word| word.lists.id);
     let margin = doc.word.as_ref().and_then(|word| word.margins).map_or(0, |(of_page, _)| of_page[0]);
     let stories = [&doc.body].into_iter().chain(&doc.footnotes);
@@ -258,13 +259,15 @@ fn all_things(doc: &Document) -> Vec<(String, Vec<Thing>)> {
         let [next_one, whole] = p.keeps_in_word.unwrap_or([p.keep && together, p.keep]);
         // Of lines that are one paragraph in Word the last one says whether it is kept with the next. They are one only
         // as long as they look alike.
-        let first = if p.same_in_word { first_line } else { out.len() };
-        for (_, line) in &mut out[first..] {
-            let says: &mut Thing = line.last_mut().expect("what was put there");
+        if !p.same_in_word || p.table_before.is_some() {
+            lines.clear();
+        }
+        for &line in &lines {
+            let says: &mut Thing = out[line].1.last_mut().expect("what was put there");
             let alone = says.1.split(OR).next().unwrap().to_owned();
             says.1 = format!("{alone}{OR}{:?}", [next_one, alone.ends_with("true]")]);
         }
-        first_line = first;
+        lines.push(out.len());
         own.push(("keeps", format!("{:?}", [next_one, whole])));
         out.push((p.text().to_owned(), own));
     }
