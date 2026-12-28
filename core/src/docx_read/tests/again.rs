@@ -2169,3 +2169,30 @@ fn a_stop_beyond_the_lines_of_another_page() {
         assert_eq!(end(&doc), Twips(1800 + 8300));
     }
 }
+
+/// The number of an item is raised or lowered as its paragraph's mark is, which can be otherwise than the text.
+#[test]
+fn a_raised_number_before_text_that_is_not() {
+    let of = |raised: &str, text: &str| {
+        item(7, 1, text).replace("</w:pPr>", &format!("<w:rPr>{raised}</w:rPr></w:pPr>"))
+    };
+    let lowered = "<w:position w:val=\"-2\"/>";
+    let by_name = "<w:vertAlign w:val=\"superscript\"/>";
+    let body = of(lowered, "text") + &of(by_name, "text") + &of(lowered, "");
+    let mut doc = opened(&body, &[("numbering", NUMBERS)]).document;
+    let heights = |doc: &Document| -> Vec<Vec<i16>> {
+        let of = |p: &Paragraph| p.runs().iter().map(|run| run.format.vertical.shift()).collect();
+        doc.body.paragraphs.iter().map(of).collect()
+    };
+    let first = heights(&doc);
+    let up = first[1][0];
+    assert!(up > 0 && first == [vec![-1, 0], vec![up, 0], vec![-1]], "{first:?}");
+    for _ in 0..2 {
+        let parts = saved(&doc);
+        for (text, raised) in parts.paragraphs().iter().zip([lowered, by_name, lowered]) {
+            assert!(text.contains(raised), "{text}");
+        }
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(heights(&doc), first);
+    }
+}

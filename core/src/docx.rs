@@ -903,10 +903,19 @@ impl Writer<'_> {
         // The mark's own format, which an empty line is as high as and the next text may go on with.
         let of_item = item.as_ref().and_then(|item| item.mark.as_ref());
         if let Some(mark) = of_item.or(p.mark.as_ref()).or(p.runs().last().map(|r| &r.format)) {
-            // LibreOffice raises all text of a paragraph whose mark is raised by so much. By name it does not.
-            let of_mark = match end_of_text(p) {
-                Some(last) if last.vertical == mark.vertical && last.vertical != VerticalPosition::Normal => {
+            // LibreOffice raises all text of a paragraph whose mark is raised by so much. By name it does not. But of
+            // an item it is the number that is raised, which nothing else tells.
+            let is_raised = mark.vertical != VerticalPosition::Normal;
+            let text = item.as_ref().map_or(p.text(), |item| &p.text()[item.end..]);
+            let of_mark = match end_of_text(p).filter(|_| text.contains(is_written)) {
+                Some(last) if is_raised && last.vertical == mark.vertical => {
                     self.styles.props(mark, n, Height::ByName)
+                }
+                Some(last) if is_raised && of_item.is_some() => {
+                    let is_by_name = last.size == mark.size
+                        && mark.vertical.shift().unsigned_abs() == raise_of(mark, self.metrics);
+                    let height = if is_by_name { Height::ByName } else { Height::Differs };
+                    self.styles.props(mark, n, height)
                 }
                 Some(_) => {
                     let level = CharFormat { vertical: VerticalPosition::Normal, ..mark.clone() };
@@ -1253,10 +1262,11 @@ struct Ruler {
 
 /// The format of the last character that is written, which a header's marker is not.
 pub(crate) fn end_of_text(p: &Paragraph) -> Option<&CharFormat> {
-    let shows = |c: char| {
-        !matches!(c, special::HEADER | special::FOOTER) && (!c.is_control() || matches!(c, '\t' | '\n'))
-    };
-    p.text().rfind(shows).map(|at| p.format_after(at))
+    p.text().rfind(is_written).map(|at| p.format_after(at))
+}
+
+fn is_written(c: char) -> bool {
+    !matches!(c, special::HEADER | special::FOOTER) && (!c.is_control() || matches!(c, '\t' | '\n'))
 }
 
 /// Where a tab stop at the end of the lines of a paragraph is by the file's measure, and where the file had it.
