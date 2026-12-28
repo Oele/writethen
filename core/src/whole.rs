@@ -41,8 +41,9 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
             }
             _ => false,
         };
-        // One character may be wider than a narrow column's text.
-        let one = line.edges.iter().filter(|e| e.0 < end).count() <= 1;
+        // One character may be wider than a narrow column's text. A header's marker before it is none.
+        let is_shown = |at: usize| at < end && !all[at..].starts_with([special::HEADER, special::FOOTER]);
+        let one = line.edges.iter().filter(|e| is_shown(e.0)).count() <= 1;
         // A centred line counts the tab that the next one starts with (L17 tabs3).
         let tabs = text.contains('\t') || all[line.range.end..].starts_with('\t');
         let wide = wide || one || tabs || text.contains(special::GRAPHIC);
