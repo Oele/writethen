@@ -74,7 +74,7 @@ function refresh() {
   if (showWayBack()) view = pages.show();
   format = session.json("format_json");
   palette.hidden = !view.palette;
-  if (view.palette) palette.querySelector("[data-tool='7']").disabled = session.call("chosen_cells") < 2;
+  if (view.palette) palette.querySelector("[data-tool='7']").disabled = !session.call("can_join");
   caretOn = true;
   clearInterval(blink);
   if (!still.matches) blink = setInterval(() => ((caretOn = !caretOn), draw()), 530);

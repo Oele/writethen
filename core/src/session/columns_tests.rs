@@ -248,3 +248,44 @@ fn a_line_goes_with_its_header() {
     s.release();
     assert_eq!(s.document(), saved);
 }
+
+/// A joined cell that reaches further than the chosen ones is not among them: they cannot be joined over it, and
+/// copied without it they close up (T22 overjoin, overwide).
+#[test]
+fn cells_chosen_over_a_joined_one() {
+    let mut s = with_table(2, 3);
+    let texts = |t: &crate::document::Table| -> Vec<String> {
+        t.cells.iter().map(|c| c.story.paragraphs[0].text().to_owned()).collect()
+    };
+    for text in ["A1", "B1", "A2", "B2", "A3"] {
+        s.type_text(text);
+        s.key("Tab").unwrap();
+    }
+    s.type_text("B3");
+    assert!(!s.can_join(), "one cell");
+    let choose = |s: &mut S, from: &str, to: &str| {
+        let view = s.view();
+        let at = |text: &str| {
+            let line = view.lines.iter().find(|l| l.pieces.first().is_some_and(|p| p.text == text));
+            line.map(|l| (l.pieces[0].x + 2.0, l.top + 5.0)).expect("the cell")
+        };
+        let [from, to] = [from, to].map(at);
+        s.click_view(from.0, from.1, 1);
+        s.extend_view(to.0, to.1);
+        s.release();
+    };
+    choose(&mut s, "A2", "B2");
+    assert!(s.can_join(), "a row");
+    s.table_tool(7).unwrap();
+    let joined = table(&s);
+    assert_eq!(texts(&joined), ["A1", "B1", "A2", "A3", "B3"]);
+
+    choose(&mut s, "A1", "A3");
+    assert_eq!((s.chosen_cells(), s.can_join()), (2, false));
+    s.table_tool(7).unwrap();
+    assert_eq!(texts(&table(&s)), texts(&joined));
+    let copied = crate::table::chosen_cells(&table(&s), ParaFormat::default()).unwrap();
+    assert_eq!(texts(&copied), ["A1", "A3"]);
+    let [first, last] = [copied.cells[0].rect, copied.cells[1].rect];
+    assert_eq!((first.top, first.bottom - 1, last.bottom), (0, last.top, copied.rect.bottom));
+}

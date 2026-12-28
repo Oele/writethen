@@ -356,6 +356,8 @@ public final class Session {
     public func fillCells(_ c: Colour) { wt_table_fill(session, c.red, c.green, c.blue) }
     /// How many cells are chosen, 0 outside a table.
     public var chosenCells: Int { wt_chosen_cells(session) }
+    /// Whether they can be joined: several that no other cell lies between.
+    public var canJoin: Bool { wt_can_join(session) != 0 }
 
     /// A line round or between cells, as the core numbers them.
     public enum Border: Int32, CaseIterable {

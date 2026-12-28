@@ -143,6 +143,24 @@ pageTest("in a table it has the tools for the cells", async (tab) => {
   await becomes("the cells with a colour", async () => (await tab.view()).fills.filter((f) => String(f.color) !== "65535,65535,65535").length, 1);
 });
 
+pageTest("cells are not joined over one that reaches further", async (tab) => {
+  await tab.page.evaluate(() => window.writethen.act((s) => s.call("insert_table", 1, 2, 3)));
+  await tab.type("a");
+  const { x, y } = (await tab.view()).caret;
+  const row = (n, by = 0) => screen(tab, x + by, y + 5 + 21 * n);
+  const isGrey = () => tab.page.locator("[data-tool='7']").isDisabled();
+  const chosen = () => tab.page.evaluate(() => window.writethen.session.call("chosen_cells"));
+  assert.deepEqual([await chosen(), await isGrey()], [1, true]);
+  await tab.drag(await row(1), await row(1, 250));
+  assert.deepEqual([await chosen(), await isGrey()], [2, false]);
+  await tab.page.locator("[data-tool='7']").click();
+  await tab.shows("\na\t\n\n\n\t\n");
+  await tab.drag(await row(0), await row(3));
+  assert.deepEqual([await chosen(), await isGrey()], [2, true]);
+  await rightClickAt(tab, x, y + 5);
+  await becomes("the menu", async () => (await items(tab)).filter((name) => /Join/.test(name)), ["(Join Cells)"]);
+});
+
 pageTest("on a picture it chooses that, and gives it its own size back", async (tab) => {
   await tab.type("ab");
   await tab.choose("#insert-file", "red.png", png(100, 60));

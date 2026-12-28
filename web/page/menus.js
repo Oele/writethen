@@ -201,7 +201,7 @@ const contextItems = (s, { on, edit, picture }) => {
     named("Cut", "cut", "alt+x"), named("Copy", "copy", "alt+c"), named("Paste", "paste", "alt+v"), call("Clear", "clear"), LINE,
     picture ? { ...call("Original Size", "original_size", 0), off: !s.call("original_size", 1) } : key("Select All", "alt+a"),
     ...(s.call("table_item") === 3
-      ? [LINE, ...TOOLS.map((label, k) => ({ label, off: k === 6 && s.call("chosen_cells") < 2, run: (c) => c.tool(k + 1) }))] : []),
+      ? [LINE, ...TOOLS.map((label, k) => ({ label, off: k === 6 && !s.call("can_join"), run: (c) => c.tool(k + 1) }))] : []),
   ];
 };
 

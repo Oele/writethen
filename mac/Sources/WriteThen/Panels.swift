@@ -747,7 +747,7 @@ final class TablePalette: ToolPanel {
     /// The same for the menu at the pointer.
     static var commands: [CommandItem] {
         tools.map { title, tool in
-            CommandItem(title, state: { .init(enabled: tool != .join || $0.session.chosenCells > 1) }) { $0.act { $0.use(tool) } }
+            CommandItem(title, state: { .init(enabled: tool != .join || $0.session.canJoin) }) { $0.act { $0.use(tool) } }
         } + [CommandItem("Fill…") { fill($0) }, CommandItem("Borders…") { Dialogs.borders($0) }]
     }
 
@@ -795,7 +795,7 @@ final class TablePalette: ToolPanel {
         if wanted != isOpen { if wanted { open() } else { panel.orderOut(nil) } }
         if wanted {
             follow()
-            join.isEnabled = (front?.session.chosenCells ?? 0) > 1
+            join.isEnabled = front?.session.canJoin ?? false
         }
     }
 

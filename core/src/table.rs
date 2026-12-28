@@ -430,22 +430,33 @@ pub fn chosen_span(table: &Table) -> Option<CellRect> {
 }
 
 /// The chosen cells as a table of their own, as Copy puts them on the clipboard and Paste
-/// brings them back: all chosen, as in a new table (T5 cellcut), and with this ruler.
+/// brings them back: all chosen, as in a new table (T5 cellcut), and with this ruler. Where a joined cell that was not
+/// chosen lay between them they close up (T22 overwide, overtall).
 pub fn chosen_cells(table: &Table, ruler: ParaFormat) -> Option<Table> {
-    let span = chosen_span(table)?;
     let mut cells: Vec<Cell> = table.cells.iter().filter(|c| c.is_chosen()).cloned().collect();
+    close_up(cells.iter_mut().map(|c| (&mut c.rect.top, &mut c.rect.bottom)).collect());
+    close_up(cells.iter_mut().map(|c| (&mut c.rect.left, &mut c.rect.right)).collect());
     for cell in &mut cells {
-        let r = &mut cell.rect;
-        (r.top, r.bottom) = (r.top - span.top, r.bottom - span.top);
-        (r.left, r.right) = (r.left - span.left, r.right - span.left);
         cell.format.state = state::SHOWN;
     }
     Some(Table {
         ruler,
         format: CellFormat { borders: [[0, 0]; 4], ..CellFormat::default() },
-        rect: CellRect { top: 0, left: 0, bottom: span.bottom - span.top, right: span.right - span.left },
+        rect: cells.iter().map(|c| c.rect).reduce(span)?,
         cells,
     })
+}
+
+/// Moves cells, of which these are the first and the last lines in one direction, to 0 and to each other, so that no
+/// room is left that none of them has. Two that meet have a line in common.
+fn close_up(mut cells: Vec<(&mut i16, &mut i16)>) {
+    cells.sort_by_key(|(from, _)| **from);
+    let (mut end, mut gone) = (0, cells.first().map_or(0, |(from, _)| **from));
+    for (from, to) in cells {
+        gone += (*from - gone - end).max(0);
+        (*from, *to) = (*from - gone, *to - gone);
+        end = end.max(*to - 1);
+    }
 }
 
 /// The rectangle all the cells span.
@@ -711,6 +722,17 @@ pub fn split_columns(table: &mut Table) {
     }
     table.cells.extend(new);
     sort_cells(table);
+}
+
+/// Whether the chosen cells can become one: several that no other cell lies between. With a joined one between them that
+/// was not chosen, as it reaches further, WriteNow's tape is grey (T22 overjoin).
+pub fn can_join(table: &Table) -> bool {
+    let Some(span) = chosen_span(table) else { return false };
+    let is_in = |r: CellRect| {
+        let across = r.left < span.right - 1 && r.right - 1 > span.left;
+        across && r.top < span.bottom - 1 && r.bottom - 1 > span.top
+    };
+    chosen(table) > 1 && !table.cells.iter().any(|c| !c.is_chosen() && is_in(c.rect))
 }
 
 /// The table palette's tool 7, the tape (T10, T13): the chosen cells become one, with the first

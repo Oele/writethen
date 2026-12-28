@@ -230,6 +230,7 @@ final class SelfTest {
 
         try asksFirst()
         try columns()
+        try joinedCells()
         try bands()
         try dimmed()
         try richText(document, controller)
@@ -2309,6 +2310,43 @@ final class SelfTest {
         controller.act { $0.use(.addColumns) }
         let now = lines()
         expect(controller.shown.alert == nil && now.count == 4 && now[3] <= before[2] + 2, "one more column: \(now)")
+    }
+
+    /// In a new document: cells are joined, but not over one that reaches further.
+    private func joinedCells() throws {
+        let document = try NSDocumentController.shared.openUntitledDocumentAndDisplay(true) as! Document
+        defer { document.close() }
+        guard let controller = document.windowControllers.first as? DocumentWindowController else { return }
+        // Panels belong to the window in front, which AppKit does not make it while another program is.
+        controller.comeToFront()
+        controller.act { $0.insertTable(format: 1, columns: 2, rows: 3) }
+        for text in ["A1", "B1", "A2", "B2", "A3"] {
+            type(text, in: controller)
+            controller.act { $0.key("Tab") }
+        }
+        type("B3", in: controller)
+        let texts = { controller.shown.lines.compactMap { $0.pieces.first?.text } }
+        let drag = { (from: String, to: String) in
+            let places = [from, to].compactMap { text in controller.shown.lines.first { $0.pieces.first?.text == text } }
+            guard places.count == 2 else { return self.expect(false, "\(from) and \(to) in \(texts())") }
+            controller.act {
+                $0.click(x: places[0].pieces[0].x + 2, y: places[0].top + 5, count: 1)
+                $0.extend(x: places[1].pieces[0].x + 2, y: places[1].top + 5)
+                $0.release()
+            }
+        }
+        let state = { () -> [Bool] in
+            let button = self.buttons(in: Panels.table.panel.contentView).first { $0.tag == Int(Session.TableTool.join.rawValue) }
+            return [controller.session.canJoin, button?.isEnabled ?? false]
+        }
+        expect(state() == [false, false], "one cell is not joined: \(state())")
+        drag("A2", "B2")
+        expect(state() == [true, true], "two are: \(state())")
+        controller.act { $0.use(.join) }
+        drag("A1", "A3")
+        expect(controller.session.chosenCells == 2 && state() == [false, false], "not over a third: \(state())")
+        controller.act { $0.use(.join) }
+        expect(texts() == ["A1", "B1", "A2", "B2", "A3", "B3"], "all cells are there: \(texts())")
     }
 
     /// The buttons with a title, in their order in the view.

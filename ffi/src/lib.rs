@@ -2580,6 +2580,15 @@ pub unsafe extern "C" fn wt_chosen_cells(session: *mut WtSession) -> usize {
     unsafe { self::session(session) }.map_or(0, |s| s.chosen_cells())
 }
 
+/// Whether the chosen cells can be joined: 1 if there are several and no other cell lies between them.
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_can_join(session: *mut WtSession) -> i32 {
+    unsafe { self::session(session) }.is_some_and(|s| s.can_join()).into()
+}
+
 /// Bytes for the shell, which gives them back with wt_bytes_free, and their number in `len`.
 unsafe fn give_bytes(bytes: Vec<u8>, len: *mut usize) -> *mut u8 {
     if let Some(len) = unsafe { len.as_mut() } {

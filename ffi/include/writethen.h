@@ -557,7 +557,7 @@ int32_t wt_set_page_setup(WtSession *session, const WtPageSetup *setup);
    wt_table_border: the style that line 0 to 5 of them has now, -1 where the cells differ.
    wt_chosen_cells: how many cells are chosen, 0 outside a table. Clicks in cells (wt_click)
    and drags across them (wt_extend) choose cells; Tab and shift+Tab (wt_key) move between
-   them. */
+   them. wt_can_join: 1 if tool 7 works, with several cells chosen that no other lies between. */
 void wt_insert_table(WtSession *session, uint8_t format, uint32_t columns, uint32_t rows);
 int32_t wt_table_item(WtSession *session);
 void wt_text_to_table(WtSession *session, uint8_t format);
@@ -567,6 +567,7 @@ void wt_table_fill(WtSession *session, uint16_t red, uint16_t green, uint16_t bl
 void wt_table_borders(WtSession *session, const int32_t styles[6]);
 int32_t wt_table_border(WtSession *session, uint32_t line);
 size_t wt_chosen_cells(WtSession *session);
+int32_t wt_can_join(WtSession *session);
 void wt_string_free(char *s);
 
 /* The document as WriteNow 4 bytes, or as WriteNow 2.2 or MacWrite ones, which keep less (NULL if it

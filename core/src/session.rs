@@ -3905,8 +3905,8 @@ impl<M: Metrics> Session<M> {
                 });
                 self.finish();
             }
-            // The tape is dimmed with one cell chosen.
-            7 if crate::table::chosen(table) < 2 => {}
+            // The tape is dimmed then.
+            7 if !crate::table::can_join(table) => {}
             7 => {
                 self.begin("Merge Cells");
                 self.restructure(crate::table::join);
@@ -4042,6 +4042,11 @@ impl<M: Metrics> Session<M> {
     /// How many cells are chosen in the table the insertion point is in; 0 outside a table.
     pub fn chosen_cells(&self) -> usize {
         self.table().map_or(0, crate::table::chosen)
+    }
+
+    /// Whether the table palette's tape works: with several cells chosen that no other lies between.
+    pub fn can_join(&self) -> bool {
+        self.table().is_some_and(crate::table::can_join)
     }
 
     /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
@@ -10459,7 +10464,7 @@ mod tests {
                 }
                 let (mut ours, theirs) = (shape(&session.document()), shape(&theirs));
                 // With nothing edited, or that undone, WriteNow still saved the choice of cells
-                // the opened file had.
+                // the opened file had; and copied cells that closed up with state 4 (T22).
                 if matches!(
                     (experiment, name.as_str()),
                     ("T4", "cancel")
@@ -10470,6 +10475,7 @@ mod tests {
                         | ("T5", "sclick")
                         | ("T17", "cellmain" | "click" | "down" | "tab" | "type")
                         | ("T21", "edges" | "hanging")
+                        | ("T22", "overwide" | "overtall")
                 ) || ["T5", "T8", "T9", "T10", "T21"].contains(&experiment)
                     && name.starts_with("undo")
                     && name != "undoinsert"

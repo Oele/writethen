@@ -252,7 +252,10 @@ fn all_things(doc: &Document) -> Vec<(String, Vec<Thing>)> {
         let mut own = things(p, lists);
         // Whether it is kept with the next one and all on one page.
         let together = next.is_some_and(|next| next.keep && !next.keep_anew);
-        own.push(("keeps", format!("{:?}", p.keeps_in_word.unwrap_or([p.keep && together, p.keep]))));
+        let [next_one, whole] = p.keeps_in_word.unwrap_or([p.keep && together, p.keep]);
+        // Of lines that are one paragraph in Word the last one says whether it is kept with the next.
+        let is_last = next.is_none_or(|next| !next.same_in_word);
+        own.push(("keeps", format!("{:?}", [next_one && is_last, whole])));
         out.push((p.text().to_owned(), own));
     }
     out

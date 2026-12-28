@@ -16,6 +16,9 @@
 #           with the middle two
 #   across… A1 and B1 joined, and B2 and C2: tool 3 with the first, the second
 #   half    B2 cut with tool 6, its left half cut again: tool 3 with its second quarter
+#   overwide  A2 to C2 joined: a drag from A1 to A3, over it; Copy, a click below the table, Paste
+#   overtall  B1 to B3 joined: a drag from A1 to C1, over it; the same
+#   overjoin  overwide's cells chosen, then tool 7
 #   body4, body5  the style C (margins of 144 points) in columns of 148.75 points, B (72) in columns of 122.4
 #   columns4      200 lines in four columns of 148.75 points: where each column begins
 # Give variant names as arguments to run only those.
@@ -98,4 +101,8 @@ variant half table3 'm click 300 112' 'tool 6' 'm click 240 112' 'tool 6' 'm cli
 variant body4 body4 'm click 40 72' 'm submenu 200 9 240 123 400 219; sleep 1'
 variant body5 body5 'm click 40 72' 'm submenu 200 9 240 123 400 203; sleep 1'
 variant columns4 columns4 'm click 40 72'
+COPY=('step chosen' 'm key alt+c' 'm click 300 560' 'm key alt+v')
+variant overwide table3 'm drag 120 112 420 112' 'tool 7' 'm type z' 'm drag 120 91 120 133' "${COPY[@]}"
+variant overtall table3 'm drag 300 91 300 133' 'tool 7' 'm type z' 'm drag 120 91 420 91' "${COPY[@]}"
+variant overjoin table3 'm drag 120 112 420 112' 'tool 7' 'm type z' 'm drag 120 91 120 133' 'step chosen' 'tool 7'
 "$H/wn" stop > /dev/null
