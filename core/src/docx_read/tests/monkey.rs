@@ -880,7 +880,9 @@ fn alike_text(own: &mut Story, read: &mut Story) {
             p.text().is_empty() && p.format.line_spacing == LineSpacing::Fixed(Twips::points(1))
         };
         if is_between(own) && is_between(read) {
-            (read.format, read.mark) = (own.format.clone(), own.mark.clone());
+            // But the room of a table beside it is its own there.
+            read.format = ParaFormat { room: read.format.room, ..own.format.clone() };
+            read.mark = own.mark.clone();
         }
         to_the_end(own, read);
         // Of two at one place it is the first that counts, and one at the very left never does.
