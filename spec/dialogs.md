@@ -145,7 +145,7 @@ Tabs = 1.5 in. Left
 - Alignment: Left, Center, Right or Justified. Line spacing: "16 pt. Flexible" or "17 pt. Fixed".
 - Tabs: "None", or each tab stop with its kind (Left, Center, Right, Decimal), the second and later ones on lines of their own.
 
-**Import Styles…** An open dialog headed *Import styles from:* (ST4a, once): the file list, Eject, Desktop, Cancel and Open, and below it *Type of document to insert:* with All Types, WriteNow, Text, Text with line breaks and more, as the Insert dialog has. It opened in the WriteNow 4.0 Folder; ⌘. closes it.
+**Import Styles…** An open dialog headed *Import styles from:* (ST4a, once): the file list, Eject, Desktop, Cancel and Open, and below it *Type of document to insert:* with All Types, WriteNow, Text, Text with line breaks and more, as the Insert dialog has. It opened in the WriteNow 4.0 Folder; ⌘. closes it. A document of WriteNow 2.2 is in the list too and gives the styles that every document starts with: a Body Style of 18 points has 12 again (MG6 importold, twice).
 
 ## Size and View
 

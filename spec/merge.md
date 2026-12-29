@@ -1,6 +1,6 @@
 # Merging
 
-How WriteNow 4.0.2 fills in a form letter with the records of a data document: File ▸ Merge… and Merge Helper. The experiments are MG1 (the data document and the fields), MG2 (the commands), MG3 (what the letters look like, and the range) and MG4 (Merge Helper, and merging to the printer), about 160 variants. **Each variant was run once**, in a fresh boot, unless a line says otherwise; the names in parentheses are variants. Letters and data documents were written by WriteThen, opened by WriteNow and merged to a new document, which WriteNow saved.
+How WriteNow 4.0.2 fills in a form letter with the records of a data document: File ▸ Merge… and Merge Helper. The experiments are MG1 (the data document and the fields), MG2 (the commands), MG3 (what the letters look like, and the range), MG4 (Merge Helper, and merging to the printer) and MG6 (headers, footnotes and tables where they meet), about 170 variants. **Each variant was run once**, in a fresh boot, unless a line says otherwise; the names in parentheses are variants. Letters and data documents were written by WriteThen, opened by WriteNow and merged to a new document, which WriteNow saved.
 
 A command or field stands in the text between « and » (⌥\ and ⇧⌥\):
 
@@ -25,7 +25,7 @@ A WriteNow document or a text file. For a text file WriteNow asks first *Does th
 - Fields that a record does not have are empty; those beyond the names are ignored (empties).
 - An empty paragraph is no record (blanklines). One with only tabs is a record of empty fields (lastreturn).
 - Names may have spaces, digits, hyphens and full stops (odd). Upper and lower case are the same (case). Of two fields with one name the first counts (twice). A field with a command's name cannot be reached: «Next» is the command (commandname).
-- Formats in the data document are not taken over (formatted, MG3 bothformats).
+- Formats in the data document are not taken over (formatted, MG3 bothformats), and neither are its footnotes: behind a value or a name they are left out, with their references (MG6 notedata, notename, each twice).
 
 WriteNow looks for a document by the name in the letter, in its own folder and in the System Folder.
 
@@ -74,7 +74,7 @@ A document can be put in again in the same letter and in the next ones (includek
 ### OMIT and NEXT
 
 - `«OMIT»` drops the whole letter, also what stands before the command (omit, omitlate). When it is the last one, an empty page stays at the end (omitlast), and when every letter is omitted there is one empty document (onlyomit).
-- `«NEXT»` goes on with the next record in the same letter (next). When there is none, the rest of the letter is left out (nextend).
+- `«NEXT»` goes on with the next record in the same letter (next). When there is none, the rest of the letter is left out (nextend). In a table's cell WriteNow stops responding then: with six people and five labels to a sheet the pointer was still a watch after a minute (MG6 labels, twice). Where every «NEXT» has its record such labels are right (MG6 labelsfull, twice).
 - Within an IF, NEXT works only where the test holds (nextif).
 
 ## What the letters look like
@@ -82,7 +82,7 @@ A document can be put in again in the same letter and in the next ones (includek
 - Every letter after the first starts with a page break before its first paragraph.
 - Rulers, page breaks within the letter, columns and Page Setup are the letter's (rulers, pages, setup).
 - A page break that the letter itself starts with does not count: the first letter has none, the others the one (breakfirst). Empty paragraphs at a letter's end stay (endempty), and so does Keep on Same Page (kept). A letter with only the DATA command makes an empty page for each record (onlydata).
-- Headers, footers and footnotes come along, and their fields are filled in too (notes, oddheader), after the letter's text and with the record that is the current one at its end (partsnext). The header and footer that a document starts with are missing in the result, though those the letter has further on are there (bands).
+- Headers, footers and footnotes come along, and their fields are filled in too (notes, oddheader), after the letter's text and with the record that is the current one at its end (partsnext). The header and footer that a document starts with are missing in the result, though those the letter has further on are there (bands). One that comes in on a later page goes on over the first page of the next letter, still with the fields of its own record (MG6 headlate, footlate, each twice).
 - A footnote whose reference is in the text that IF leaves out goes with it (notedropped).
 - Tables stay, and the fields in their cells are filled in where the table stands in the text: with a NEXT behind it, the cells have the record before (table, tablenext).
 
@@ -100,6 +100,7 @@ An alert says *Merge error:* and what it is, with Stop Merge and Continue (Retur
 | An IF instruction isn’t matched by an ENDIF instruction. | at the end of the text (ifopen): the text behind the IF is kept, whether the test holds or not, the command is gone, and the message stands at the end |
 | Equal (=) and Not Equal (≠) are the only operators that can be used … | > and < with texts; it is not written in the letter |
 
+- "Text containing header, footer, or footnote definitions cannot be inserted in views other than Document View." comes, with an OK alone, when INCLUDE in a header or a footnote names a document that has one of its own; the letter is empty then. Of a document without them the header takes the text in (MG6 headinclude, noteinclude, headplain, each twice).
 - An IF with an unknown name is no IF: its ELSE and ENDIF are errors as well (ifunknown).
 - Without DATA, or without its document, there is one letter with the errors in it (nocommand, nofile).
 - Fields in a question with unknown names give one alert each and nothing in the question (asknested).
@@ -129,7 +130,7 @@ A small window at the bottom of the screen with the pop-up menus Insert Command 
 
 ## In WriteThen
 
-The core merges (`core/src/merge.rs`), and stops where it needs a document, an answer or a decision; the shell gives it and goes on. The lab test `lab_merge` merges the letters of MG1 to MG3 and compares text, formats, headers, notes and page breaks with what WriteNow saved: all 135 agree. The letters with a table (table, tablenext) are not among them, because it was made in WriteNow; a unit test has what they showed. Nor are the documents that were changed in WriteNow before the merge (includesaved).
+The core merges (`core/src/merge.rs`), and stops where it needs a document, an answer or a decision; the shell gives it and goes on. The lab test `lab_merge` merges the letters of MG1 to MG3, and those of MG6 with notes in the data, and compares text, formats, headers, notes and page breaks with what WriteNow saved: all 137 agree. The letters with a table (table, tablenext) are not among them, because it was made in WriteNow; a unit test has what they showed. Nor are the documents that were changed in WriteNow before the merge (includesaved, and the others of MG6).
 
 Where WriteThen differs is in [docs/deviations.md](../docs/deviations.md).
 
@@ -137,5 +138,6 @@ Where WriteThen differs is in [docs/deviations.md](../docs/deviations.md).
 
 - Whether a WriteNow document that includes itself ever ends (includeselfsaved: it was still at it, without an alert, when the variant was given up). WriteThen says after a thousand documents that it cannot find the next one.
 - What Merge… ▸ Printer does with the second and later letters: the emulator has no printer, and after "Print Later" the letter was in front again (printer).
+- Pictures in the data document. WriteThen leaves them out, as it does the notes.
 - How long a value, a record or a name may be, and how many records there may be: WriteThen sets no limit.
 - What Stop Merge does when the letters go to the printer, for the same reason as above. WriteThen prints nothing then.

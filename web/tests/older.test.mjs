@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { macwrite, ruler, text } from "./macwrite.mjs";
 import { SAVE, becomes, pageTest } from "./page.mjs";
 
 const nameField = (tab) => tab.dialog.locator("input:not([type=radio])");
@@ -42,6 +43,17 @@ pageTest("a document saved as WriteNow 2.2 opens as a new one", async (tab) => {
   const saved = await tab.saved(() => tab.answer("Save"));
   assert.equal(saved.content.toString("latin1", 0, 8), "WriteNow");
   await becomes("the title once saved", () => tab.title(), "letter.wn – WriteThen");
+});
+
+// Such a document has WriteNow's own styles, each with the looks that it starts with (MG6 importold).
+pageTest("Import Styles from a document of WriteNow 2.2", async (tab) => {
+  await tab.type("Alpha");
+  const older = await saveOlder(tab, "letter");
+  const looks = () => tab.pieces((p) => [p.font, p.size]);
+  await tab.choose("#styles-file", "times", macwrite([ruler(), text(["Times", 18, 0, 20])]));
+  await becomes("another Body Style", looks, [["Times", 18]]);
+  await tab.choose("#styles-file", "letter.wn", older.content);
+  await becomes("the first one again", looks, [["Geneva", 12]]);
 });
 
 pageTest("a paragraph too large for WriteNow 2.2", async (tab) => {

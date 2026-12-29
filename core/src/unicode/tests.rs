@@ -247,6 +247,8 @@ fn changes_case() {
     };
     assert_eq!(changed("Łódź, привет, επτά 5 µm ÿ", Case::Upper), "ŁÓDŹ, ПРИВЕТ, ΕΠΤΆ 5 µM Ÿ");
     assert_eq!(changed("ŁÓDŹ, ПРИВЕТ, ΩΡΑ 5 Ω", Case::Lower), "łódź, привет, ωρα 5 Ω");
+    // Greek has another small sigma for a word's end.
+    assert_eq!(changed("Ο ΣΟΦΟΣ, Σ. ΣΑΣ", Case::Lower), "ο σοφος, σ. σας");
     assert_eq!(changed("łódź żółw", Case::Capitalize), "Łódź Żółw");
 }
 

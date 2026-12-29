@@ -2,6 +2,7 @@
 
 use crate::docx_read::{self, Refusal};
 use crate::text_file::text_of;
+use crate::wn2;
 
 /// Where the file was to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +99,7 @@ pub fn told(name: &str, data: &[u8], to: Use) -> Option<(String, &'static str)> 
         Some(Refusal::Damaged) => Some(DAMAGED_WORD),
         Some(Refusal::NoText) | None => None,
     };
+    let older = || wn2::is_old(data).then_some(DAMAGED);
     let kind = || {
         let found = KINDS.iter().find(|(start, sign, _)| {
             data.starts_with(start)
@@ -109,7 +111,7 @@ pub fn told(name: &str, data: &[u8], to: Use) -> Option<(String, &'static str)> 
         });
         found.map(|(.., told)| *told)
     };
-    let (what, more) = match of_word.or_else(kind).unwrap_or(UNKNOWN) {
+    let (what, more) = match of_word.or_else(older).or_else(kind).unwrap_or(UNKNOWN) {
         PICTURE if to == Use::Insert => STRANGE_PICTURE,
         PICTURE if to == Use::Other => (PICTURE.0, ""),
         told => told,
@@ -153,6 +155,14 @@ mod tests {
         let png = b"\x89PNG\r\n\x1a\n";
         assert!(told("a.png", png, Use::Insert).unwrap().1.contains("JPEG"));
         assert_eq!(told("a.png", png, Use::Other), Some(("“a.png” is a picture.".to_owned(), "")));
+        // One of WriteNow 2.2 with a wrong byte, which still shows what it is.
+        let older = wn2::write(&crate::document::Document::from_text("Dear Ann", false)).unwrap();
+        let damaged = (8..older.len()).find_map(|at| {
+            let mut data = older.clone();
+            data[at] ^= 0xff;
+            (wn2::is_old(&data) && wn2::read(&data).is_err()).then_some(data)
+        });
+        assert!(told("letter", &damaged.unwrap(), Use::Open).unwrap().0.contains("damaged"));
         for text in ["", "Dear Ann,\r\n\tthe menu\u{c}", "BM and GIF8", "%PDFs are files"] {
             assert_eq!(told("a.txt", text.as_bytes(), Use::Open), None, "{text}");
         }

@@ -104,6 +104,28 @@ pageTest("merging to the printer, and Cancel", async (tab) => {
   await tab.shows(letter);
 });
 
+for (const classic of [false, true]) {
+  pageTest(`a header on the second page of each letter, in ${classic ? "Classic" : "Modern"}`, async (tab) => {
+    await tab.type("«DATA people.txt»Dear «Name»");
+    await tab.menu("Format", "Page Break");
+    await tab.menu("Format", "Insert New Header");
+    await tab.type("To «Name»");
+    await tab.press("⌘d");
+    await merge(tab, "New Document");
+    await give(tab, "people.txt", "Name\nAnn\nBob");
+    if (classic) {
+      await tab.asked("Does the text file “people.txt” have line breaks inserted?");
+      await tab.answer("No");
+      await tab.asked("Save changes to the WriteNow document “Untitled” before closing?");
+      await tab.answer("Don’t Save");
+    } else await take(tab);
+    await tab.shows("Dear Ann\n\nDear Bob\n");
+    const pages = (await tab.told("print_json")).pages.map((page) => page.lines.flatMap((line) => line.pieces.map((piece) => piece.text)).join(""));
+    // WriteNow's header goes on up to the next one.
+    assert.deepEqual(pages, ["Dear Ann", "To Ann", classic ? "To AnnDear Bob" : "Dear Bob", "To Bob"]);
+  }, { classic });
+}
+
 pageTest("no data document chosen", async (tab) => {
   await tab.fill("«DATA nothing»Hello");
   await merge(tab, "New Document");

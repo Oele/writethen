@@ -148,6 +148,32 @@ fn replace_all_in_the_selection() {
     assert_eq!(s.story.text(), "x tiger dog\rdog");
 }
 
+/// What Find selected, and what Replace and Replace All left selected of it, is not for the next Replace All to stay in.
+#[test]
+fn replace_all_after_find() {
+    let mut s = Session::new(Tens);
+    s.set_habits(Habits::Today);
+    s.type_text("one cat one cat dog bird");
+    let all = |s: &mut S, find: &str, by: &str| {
+        (s.find.find_text, s.find.replace_text) = (find.to_owned(), by.to_owned());
+        s.replace_all();
+        (alert(s), s.story.text())
+    };
+    s.find.find_text = "one cat".to_owned();
+    s.find_next();
+    let once = "1 occurrence was replaced.".to_owned();
+    assert_eq!(all(&mut s, "bird", "fish"), (once.clone(), "one cat one cat dog fish".to_owned()));
+    let twice = "2 occurrences were replaced.".to_owned();
+    assert_eq!(all(&mut s, "one cat", "two cats"), (twice, "two cats two cats dog fish".to_owned()));
+    assert_eq!(all(&mut s, "dog", "wolf"), (once.clone(), "two cats two cats wolf fish".to_owned()));
+    s.find.replace_text = "a b".to_owned();
+    s.replace();
+    assert_eq!(all(&mut s, "wolf", "dog"), (once, "a b two cats dog fish".to_owned()));
+    // The same words selected by hand are.
+    select(&mut s, (0, 0), (0, 3));
+    assert_eq!(all(&mut s, "dog", "wolf").0, "Text not found in the selection.");
+}
+
 /// The table in a selection goes along; of chosen cells only those; and over several notes the pieces of them.
 #[test]
 fn replace_all_in_cells_and_notes() {

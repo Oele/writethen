@@ -1058,7 +1058,7 @@ pub unsafe extern "C" fn wt_import_styles(session: *mut WtSession, data: *const 
     let bytes = unsafe { std::slice::from_raw_parts(data, len) };
     let read = read_rich_text(bytes, s.metrics())
         .or_else(|| macwrite::read(bytes, s.metrics()))
-        .or_else(|| writethen_core::wn::read(bytes).ok());
+        .or_else(|| wn2::read_any(bytes).ok());
     let Some(doc) = read else { return false };
     s.import_styles(&doc.styles);
     true

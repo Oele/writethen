@@ -303,6 +303,8 @@ pub struct Session<M: Metrics> {
     /// The selection whose moving end shows at the end of its line, though the next line begins at the same place:
     /// there is no space between them, and End or a click went there. As long as it is still this one.
     line_end: Option<Selection>,
+    /// What Find or Replace selected, for as long as it is: nobody chose that for Replace All to stay in.
+    found: Option<Selection>,
     /// The selection that starts with a table, at the end of the paragraph above it, whose mark it does not
     /// take along (T20 dragup); as long as it is still this one.
     tabled: Option<Selection>,
@@ -687,6 +689,7 @@ impl<M: Metrics> Session<M> {
             borders_dialog: None,
             marked: None,
             line_end: None,
+            found: None,
             grown: None,
             tabled: None,
             words: None,
@@ -896,6 +899,7 @@ impl<M: Metrics> Session<M> {
                 self.show(ViewKind::of(part));
                 self.retarget(part);
                 self.select(Selection { anchor: a, active: b, goal_x: None });
+                self.found = Some(self.selection);
                 self.typing = None;
                 self.typing_open = false;
                 self.reveal(a);
@@ -910,6 +914,7 @@ impl<M: Metrics> Session<M> {
     pub fn replace(&mut self) {
         if !self.refuses_pieces() && !self.selection.is_empty() {
             self.replace_selection(&find::field(&self.find.replace_text));
+            self.found = Some(self.selection);
         }
     }
 
@@ -936,7 +941,8 @@ impl<M: Metrics> Session<M> {
     /// selected (S2 middle, selected, allback), each in its first character's format (S2 bold);
     /// the insertion point ends after the last replacement, and an alert says how many were
     /// replaced (S1). Undo takes all of it back. In today's habits it is every match in the document, or in
-    /// the selection if that is more than a word and no match itself; the selection stays where it is.
+    /// the selection if that is more than a word, no match itself and not what Find or Replace selected; the
+    /// selection stays where it is.
     pub fn replace_all(&mut self) {
         let searched = self.searched();
         let mut hits = Vec::new();
@@ -947,7 +953,8 @@ impl<M: Metrics> Session<M> {
         }
         let today = self.habits == Habits::Today;
         let own = (self.target, self.selection.start(), self.selection.end());
-        let selected = today && self.selects_words() && !hits.contains(&own);
+        let found = self.found == Some(self.selection) || hits.contains(&own);
+        let selected = today && self.selects_words() && !found;
         if selected {
             let selection = self.selected_text();
             hits.retain(|&hit| selection.iter().any(|&(part, s)| takes(part, s, hit)));
@@ -1020,6 +1027,7 @@ impl<M: Metrics> Session<M> {
             } else {
                 self.select_over((anchor.0.home(), anchor.1), (active.0.home(), active.1), None);
             }
+            self.found = found.then_some(self.selection);
         } else {
             self.retarget(now(last));
             self.caret(end.expect("a match"));
@@ -5475,6 +5483,7 @@ impl<M: Metrics> Session<M> {
     pub(crate) fn select(&mut self, selection: Selection) {
         self.selection = selection;
         self.line_end = None;
+        self.found = None;
         self.across = None;
         self.spelling.before = None;
     }
@@ -7532,7 +7541,11 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
             let at = from + i;
             let starts_word = !previous.is_some_and(|p| p.is_alphanumeric() || p == '\'' || p == '’');
             let before = previous.replace(c);
+            let after = paragraph.text()[at + c.len_utf8()..].chars().next();
+            let is_letter = |c: Option<char>| c.is_some_and(char::is_alphabetic);
             let mapped: Vec<char> = match case {
+                // Greek has another small one for a word's end.
+                Case::Lower if c == 'Σ' && is_letter(before) && !is_letter(after) => vec!['ς'],
                 Case::Upper => c.to_uppercase().collect(),
                 Case::Lower => c.to_lowercase().collect(),
                 Case::Capitalize if starts_word => c.to_uppercase().collect(),
@@ -7540,8 +7553,7 @@ fn change_case_in(story: &mut Story, start: Position, end: Position, case: Case)
             };
             let [new] = mapped[..] else { continue };
             let lacks = |c: char| crate::mac_roman::encode_char(c).is_none();
-            let foreign = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() && lacks(c));
-            let after = paragraph.text()[at + c.len_utf8()..].chars().next();
+            let foreign = |c: Option<char>| is_letter(c) && c.is_some_and(lacks);
             let stays = lacks(new) && !(lacks(c) || foreign(before) || foreign(after));
             if new == c || new.len_utf8() != c.len_utf8() || stays {
                 continue;

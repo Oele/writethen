@@ -2,10 +2,10 @@
 //! names stand between « and », and a data document make one document with a letter for each
 //! record.
 
-use crate::document::{Break, Document, Marks, Position, Story, special};
+use crate::document::{Attached, Break, Document, Marks, Pages, Position, Story, special};
 use crate::layout::Metrics;
 use crate::print::{Home, Part};
-use crate::session::{document_put_in, slot};
+use crate::session::{Habits, MARKERS_ONLY_IN_TEXT, document_put_in, slot};
 use crate::words::Language;
 
 /// The fields of the data document's records (MG1).
@@ -24,11 +24,17 @@ impl Data {
 
     /// Reads the main text: a record to a paragraph, the first with the fields' names; `None` when
     /// it holds no names. Tabs and commas part the fields, also both in one record, and the
-    /// spaces around a field do not count. A field in quotation marks, straight or curly, may hold
+    /// spaces around a field do not count. Where the names have neither, semicolons do it: Excel writes such a list
+    /// where numbers have a comma. A field in quotation marks, straight or curly, may hold
     /// tabs, commas and paragraph ends, and "" for a mark. Empty paragraphs are no records. The markers of
-    /// a header and a footer, which most documents of other programs start with, are no part of a name.
+    /// a header and a footer, which most documents of other programs start with, are no part of a name; nor
+    /// are notes and pictures, which do not come along (MG6 notedata, notename).
     pub fn read(document: &Document) -> Option<Data> {
-        let text = document.body.text().replace([special::HEADER, special::FOOTER], "");
+        let stands_for_more = |c| (special::FOOTNOTE..=special::GRAPHIC).contains(&c);
+        let text = document.body.text().replace(stands_for_more, "");
+        let first = text.split('\r').find(|p| !p.is_empty()).unwrap_or_default();
+        let semicolons = first.contains(';') && !first.contains(['\t', ',']);
+        let parts = |c: char| if semicolons { c == ';' } else { matches!(c, '\t' | ',') };
         let mut records = Vec::new();
         let mut chars = text.chars().peekable();
         let mut record = Vec::new();
@@ -45,7 +51,7 @@ impl Data {
                     } else {
                         open = false;
                     }
-                } else if matches!(c, '\t' | ',' | '\r') {
+                } else if parts(c) || c == '\r' {
                     break;
                 } else {
                     chars.next();
@@ -55,7 +61,7 @@ impl Data {
                 }
             }
             record.push(if quoted { field } else { field.trim_end_matches(' ').to_owned() });
-            let ends = !matches!(chars.next(), Some('\t' | ','));
+            let ends = !chars.next().is_some_and(parts);
             if ends {
                 let record = std::mem::take(&mut record);
                 if record.len() > 1 || !record[0].is_empty() {
@@ -64,7 +70,7 @@ impl Data {
             }
         }
         if !record.is_empty() {
-            // The text ends in a tab or a comma: an empty field follows.
+            // The text ends in what parts two fields: an empty one follows.
             record.push(String::new());
             records.push(record);
         }
@@ -96,6 +102,8 @@ pub enum Step {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Problem {
     NoDocument,
+    /// A document with notes, headers or footers for one of these.
+    OnlyInText,
     NoData,
     NoField,
     StrayElse,
@@ -110,6 +118,7 @@ impl Problem {
             Problem::NoDocument => {
                 "Merge error:  Document can’t be found, is the wrong type or is already being used in the merge."
             }
+            Problem::OnlyInText => MARKERS_ONLY_IN_TEXT,
             Problem::NoData => "Merge error:  No data in data document.",
             Problem::NoField => "Merge error:  Unrecognized field name.  It may be misspelled.",
             Problem::StrayElse => "Merge error:  An ELSE instruction isn’t matched by an IF instruction.",
@@ -147,6 +156,7 @@ pub struct Merge {
     copy: Copy,
     /// The language of its questions and of what it says is wrong.
     pub language: Language,
+    pub habits: Habits,
 }
 
 /// The most documents a letter takes in. One that includes itself would never end, as it does not
@@ -234,6 +244,7 @@ impl Merge {
             merged: None,
             done: false,
             language: Language::default(),
+            habits: Habits::default(),
         })
     }
 
@@ -401,6 +412,9 @@ impl Merge {
             return;
         };
         *first = Break::Page;
+        if self.habits == Habits::Today {
+            end_bands(merged, &mut letter);
+        }
         merged.styles = letter.styles.clone();
         let (at, all) = (merged.body.marks(), letter.body.marks());
         let attached = letter.attached(Marks::default(), all);
@@ -479,6 +493,12 @@ impl Merge {
                     Err(true) => return Some(Step::Document { name, data: false }),
                     Err(false) => return Some(self.wrong(tag, tag.text.len(), Problem::NoDocument)),
                 };
+                // A note, header or footer takes none in that has some of its own. WriteNow says the same, and leaves
+                // out the whole letter (MG6 headinclude, noteinclude).
+                let in_text = matches!(self.copy.part, Part::Body | Part::Cell(Home::Body, ..));
+                if !in_text && source.body.marks() != Marks::default() {
+                    return Some(self.wrong(tag, tag.text.len(), Problem::OnlyInText));
+                }
                 if self.copy.included == INCLUDES {
                     return Some(self.wrong(tag, tag.text.len(), Problem::NoDocument));
                 }
@@ -675,12 +695,43 @@ impl Copy {
         self.cut(Position::new(0, 0), end);
     }
 
-    /// Takes out a tag and the rest of the story, for a NEXT without a next record.
+    /// Takes out a tag and the rest of the story, for a NEXT without a next record. A cell's takes the rest of the
+    /// letter too: labels in the cells after it would all have the last record again. WriteNow stops responding then
+    /// (MG6 labels).
     fn cut_off(&mut self, tag: &Tag) {
         let end = self.end();
         self.cut(tag.start, end);
         self.go_to(tag.start);
         self.open = 0;
+        let Part::Cell(Home::Body, p, c) = self.part else { return };
+        let cells = self.document.body.paragraphs[p].table_before.as_ref().map_or(0, |t| t.cells.len());
+        let rest = (c + 1..cells).map(|c| Part::Cell(Home::Body, p, c));
+        for (part, from) in rest.map(|cell| (cell, 0)).chain([(Part::Body, p)]) {
+            self.part = part;
+            let end = self.end();
+            self.cut(Position::new(from, 0), end);
+        }
+        (self.part, self.at, self.outside) = (Part::Cell(Home::Body, p, cells - 1), Position::new(0, 0), 0);
+    }
+}
+
+/// A header goes on until the next one, so a letter that has none at its start would have that of the letter before,
+/// with the fields of its record, up to its own: it gets an empty one there. The same for a footer.
+fn end_bands(before: &Document, letter: &mut Document) {
+    for (footer, marker) in [(false, special::HEADER), (true, special::FOOTER)] {
+        let start = &letter.body.paragraphs[0];
+        let is_band = |c: &char| [special::HEADER, special::FOOTER].contains(c);
+        let own = start.text().chars().take_while(is_band).filter(|&c| c == marker).count();
+        let has_own = |page: usize| (1..=own).any(|n| letter.pages(footer, n).includes(page));
+        if (has_own(1) && has_own(2)) || if footer { &before.footers } else { &before.headers }.len() < 2 {
+            continue;
+        }
+        let format = start.format_at(0).clone();
+        let mut attached = Attached::default();
+        let list = if footer { &mut attached.footers } else { &mut attached.headers };
+        list.push((Story::header_footer(), Pages::Both));
+        letter.attach(Marks::default(), attached);
+        letter.body.insert(Position::new(0, 0), marker.encode_utf8(&mut [0; 4]), &format);
     }
 }
 
@@ -936,8 +987,16 @@ mod tests {
         assert_eq!(names, strings(&["name", "city", "age"]));
         let want = [&["Ann", "", "30"][..], &["", ""], &["Bob"], &["a, \"b\"\rc", "d", "e\"f", ""]];
         assert_eq!(records, want.map(strings));
+        // Excel's list where numbers have a comma.
+        let (names, records) = read("Name;City\rAnn;\"Rome; Italy\"\rBob;1,5\t").unwrap();
+        assert_eq!(names, strings(&["name", "city"]));
+        assert_eq!(records, [strings(&["Ann", "Rome; Italy"]), strings(&["Bob", "1,5\t"])]);
+        assert_eq!(read("Name;City,Age\rAnn").unwrap().0, strings(&["name;city", "age"]));
         // A document of another program starts with the markers of its header and footer.
         assert_eq!(read("\u{e001}\u{e002}Name\rAnn").unwrap().0, strings(&["name"]));
+        // A note and a picture do not come along, and neither do their places in the text.
+        let (names, records) = read("Name\u{e000}\rAnn\u{e000}\r\u{e003}Bob").unwrap();
+        assert_eq!((names, records), (strings(&["name"]), vec![strings(&["Ann"]), strings(&["Bob"])]));
     }
 
     #[test]
@@ -1018,6 +1077,34 @@ mod tests {
         assert_eq!(letters, ["Ann", "Paris", "Bob", "Carla", "Oslo"]);
     }
 
+    /// A sheet of labels ends with the last record, and does not have it again in every cell that is left.
+    #[test]
+    fn labels() {
+        let mut session = Session::open(text("«DATA people»\r"), ScreenMetrics::default());
+        session.key("alt+Down").unwrap();
+        session.insert_table_with(1, 3, 1);
+        session.type_text("«Name»«NEXT»");
+        session.key("Tab").unwrap();
+        session.type_text("«Name»«NEXT»");
+        session.key("Tab").unwrap();
+        session.type_text("«Name»");
+        let cells = |last: usize| {
+            let mut merge = Merge::new(session.document(), None, Some(last)).unwrap();
+            let metrics = ScreenMetrics::default();
+            while let Step::Document { name, .. } = merge.step(&metrics) {
+                merge.provide(&name, Some(text("Name\rAnn\rBob\rCas\rDee\rEve")));
+            }
+            let paragraphs = merge.finish().body.paragraphs;
+            let tables = paragraphs.iter().filter_map(|p| p.table_before.as_ref());
+            tables
+                .map(|t| t.cells.iter().map(|c| c.story.text()).collect::<Vec<_>>().join("|"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cells(6), ["Ann|Bob|Cas", "Dee|Eve|"]);
+        assert_eq!(cells(4), ["Ann|Bob|Cas", "Dee||"]);
+        assert_eq!(cells(3), ["Ann|Bob|Cas"]);
+    }
+
     /// What is wrong stands in the letter, inside the tag; the merge goes on behind it.
     #[test]
     fn problems() {
@@ -1066,7 +1153,61 @@ mod tests {
         );
     }
 
-    /// Merges documents WriteThen made for the experiments MG1 to MG3 and compares the result with
+    /// A header from the second page on is on that of its own letter only, and not on the first of the next one. In
+    /// WriteNow's habits it goes on as it does in any document.
+    #[test]
+    fn headers_of_letters() {
+        let metrics = ScreenMetrics::default();
+        let mut session = Session::open(text("«DATA people»Dear «Name»,\r"), &metrics);
+        session.key("alt+Down").unwrap();
+        session.insert_break(Break::Page);
+        session.insert_header_footer(false);
+        session.type_text("To «Name»");
+        let on_pages = |habits: Habits, pages: Pages| {
+            let mut letter = session.document();
+            letter.pages_mut(false)[1] = pages;
+            let mut merge = Merge::new(letter, None, Some(2)).unwrap();
+            merge.habits = habits;
+            assert_eq!(merge.step(&metrics), Step::Document { name: "people".into(), data: true });
+            merge.provide("people", Some(text(CITIES)));
+            assert_eq!(merge.step(&metrics), Step::Done);
+            let doc = merge.finish();
+            let header = |page: &crate::print::PrintedPage| -> String {
+                let lines = page.lines.iter().filter(|line| matches!(line.part, Part::Header(_)));
+                lines
+                    .map(|line| &line.story(&doc).paragraphs[line.paragraph].text()[line.range.clone()])
+                    .collect()
+            };
+            crate::print::print(&doc, &metrics).iter().map(header).collect::<Vec<_>>()
+        };
+        assert_eq!(on_pages(Habits::Today, Pages::Both), ["", "To Ann", "", "To Bob"]);
+        assert_eq!(on_pages(Habits::WriteNow, Pages::Both), ["", "To Ann", "To Ann", "To Bob"]);
+        assert_eq!(on_pages(Habits::Today, Pages::Even), ["", "To Ann", "", "To Bob"]);
+    }
+
+    /// A header takes in what a document has, and says so if that is a header too.
+    #[test]
+    fn include_in_a_header() {
+        let mut session = Session::open(text("Dear Ann"), ScreenMetrics::default());
+        session.insert_header_footer(false);
+        session.type_text("«INCLUDE more»");
+        let letter = session.document();
+        let include = |more: Document| {
+            let mut merge = Merge::new(letter.clone(), None, None).unwrap();
+            let first = merge.step(&ScreenMetrics::default());
+            assert_eq!(first, Step::Document { name: "more".into(), data: false });
+            merge.provide("more", Some(more));
+            let step = merge.step(&ScreenMetrics::default());
+            while merge.step(&ScreenMetrics::default()) != Step::Done {}
+            (step, merge.finish().headers[1].text().trim_start().to_owned())
+        };
+        assert_eq!(include(text("Bell & Son")), (Step::Done, "Bell & Son".to_owned()));
+        let (step, header) = include(letter.clone());
+        assert_eq!(step, Step::Problem(Problem::OnlyInText));
+        assert_eq!(header, format!("«INCLUDE more{}»", note(Problem::OnlyInText, Language::default())));
+    }
+
+    /// Merges documents WriteThen made for the experiments MG1 to MG3 and MG6 and compares the result with
     /// the document WriteNow saved.
     #[test]
     fn lab_merge() {
@@ -1076,7 +1217,7 @@ mod tests {
         let metrics = ScreenMetrics::parse(&metrics);
         let only = std::env::var("MERGE_ONLY").ok();
         let (mut failures, mut seen) = (Vec::new(), 0);
-        for set in ["MG1", "MG2", "MG3"] {
+        for set in ["MG1", "MG2", "MG3", "MG6"] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(set)) else { continue };
             let mut paths: Vec<_> = dir.flatten().map(|e| e.path()).collect();
             paths.sort();
@@ -1112,8 +1253,8 @@ mod tests {
                     "settext" => ["Hi"].iter(),
                     _ => ["Hi all"].iter(),
                 };
-                // These were changed in WriteNow before the merge.
-                if name.ends_with("saved") {
+                // The others were changed in WriteNow before the merge.
+                if name.ends_with("saved") || set == "MG6" && !["notedata", "notename"].contains(&name) {
                     continue;
                 }
                 let mut merge = Merge::new(read(".letter.wn").unwrap(), range[0], range[1]).unwrap();
