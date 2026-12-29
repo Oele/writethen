@@ -127,6 +127,7 @@ const NOT_SHOWN: &[&str] = &[
      tells the version",
     // Names that systems know.
     "Accept-Language",
+    "Alt",
     "AlternateContent",
     "Range",
     "Change",
