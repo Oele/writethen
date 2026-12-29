@@ -355,6 +355,27 @@ pageTest("Fit Width goes along with the window", async (tab) => {
   assert.equal((await marked(tab)).ticked[0], `${await zoom(tab)}%`, "and it follows no longer");
 });
 
+pageTest("a window that is minimized has no size in Windows, and shows the same place after that", async (tab) => {
+  const { page } = tab;
+  await page.evaluate(() => window.writethen.act((s) => s.say("type", "Alpha\r".repeat(200))));
+  // No browser makes a page that small.
+  const room = async (style, is) => {
+    await page.evaluate((style) => (document.body.style.cssText = style), style);
+    await becomes("the room for the pages", async () => { const { right, left } = await deskIs(tab); return right > left; }, is);
+    await page.evaluate(() => new Promise((then) => requestAnimationFrame(() => setTimeout(then))));
+  };
+  for (const size of [100, "fit"]) {
+    await choose(tab, size);
+    const down = () => page.evaluate(() => Math.round(document.getElementById("desk").scrollTop));
+    await page.evaluate(() => document.getElementById("desk").scrollTo(0, 1e6));
+    const before = await down();
+    assert.ok(before > 1000, `${before}`);
+    await room("width: 0; height: 0; overflow: hidden", false);
+    await room("", true);
+    assert.equal(await down(), before, `at ${size}`);
+  }
+});
+
 pageTest("the last choice counts for the next window and the next time", async (tab, open) => {
   await tab.type("Alpha");
   await choose(tab, 150);

@@ -667,8 +667,8 @@ desk.addEventListener("gesturechange", (e) => {
 });
 desk.addEventListener("gestureend", (e) => e.preventDefault());
 
-// After the menus and the ruler are there.
-const resized = new ResizeObserver(() => refresh());
+// After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
+const resized = new ResizeObserver(() => desk.clientWidth && refresh());
 document.fonts.addEventListener("loadingdone", draw);
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);

@@ -233,7 +233,7 @@ impl Test {
     }
 
     /// Chooses how large the pages show, in the pop-up at the right.
-    async fn sizes(&self, window: &Window, item: &str) {
+    pub async fn sizes(&self, window: &Window, item: &str) {
         self.click(window, "the sizes", "document.querySelector('#pop-ups .menu > button')").await;
         self.item(window, item).await;
     }

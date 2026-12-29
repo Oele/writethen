@@ -666,6 +666,31 @@ impl Test {
         self.front(window).await;
     }
 
+    /// A minimized window has no size, and shows the same place when it is back.
+    async fn minimized(&self, first: &Window) {
+        self.press(&["ctrl+n"]).await;
+        let window = self.newest(2).await;
+        let some = "(writethen.act((s) => s.say('type', 'Alpha\\r'.repeat(200))), 0)";
+        self.page(&window, "some pages", some, json!(0)).await;
+        self.sizes(&window, "Fit Width").await;
+        let at = "Math.round(document.getElementById('desk').scrollTop)";
+        let last = format!("(document.getElementById('desk').scrollTo(0, 1e6), {at})");
+        let last = window.run(&last).await.unwrap_or_default();
+        self.expect(last.as_f64() > Some(1000.), &format!("the last of them, at {last}"));
+        // SAFETY: a wish and a question.
+        let _ = unsafe { ShowWindow(window.hwnd, SW_MINIMIZE) };
+        self.becomes("minimized", true, async || unsafe { IsIconic(window.hwnd) }.as_bool()).await;
+        pause(500).await;
+        self.front(&window).await;
+        pause(500).await;
+        self.page(&window, "and back at the same place", at, last).await;
+        self.sizes(&window, "100%").await;
+        self.press(&["ctrl+w"]).await;
+        self.answer(&window, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
+        self.windows(1).await;
+        self.front(first).await;
+    }
+
     /// With a screen reader the page is given the keyboard anew once it is there, and Alt goes to the menus.
     async fn read_aloud(&self, window: &Rc<Window>) {
         let read = |by: bool| {
@@ -868,6 +893,7 @@ impl Test {
         self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;
         self.finer_screen(&window).await;
+        self.minimized(&window).await;
         self.read_aloud(&window).await;
         self.started_behind(&window).await;
         self.closing(window).await;
