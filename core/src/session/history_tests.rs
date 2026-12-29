@@ -170,6 +170,33 @@ fn the_clipboard_stays() {
     assert!(s.styles().numbers().any(|n| s.styles().get(n).unwrap().name == "Loud"));
 }
 
+/// A copied look in a style that Revert to Saved, or Undo in WriteNow's habits, took away.
+#[test]
+fn a_copied_look_without_its_style() {
+    for habits in [Habits::WriteNow, Habits::Today] {
+        for reverts in [true, false] {
+            let mut s = Session::new(Tens);
+            s.set_habits(habits);
+            typed(&mut s, "One two");
+            let (saved, at) = (s.document(), s.selection);
+            select(&mut s, 0, 3);
+            s.new_character_style();
+            s.style(StyleCommand::Bold);
+            s.key("Return").unwrap();
+            assert_ne!(s.current_format().style, 0);
+            s.copy_chars();
+            if reverts {
+                s.revert(saved, at)
+            } else {
+                s.undo()
+            }
+            select(&mut s, 4, 7);
+            s.paste_chars();
+            assert_eq!((s.current_format().bold, s.current_format().style), (true, 0));
+        }
+    }
+}
+
 /// Another paper: the right margin stays where it was from the edge, and only what no longer fits is told of.
 #[test]
 fn another_paper() {

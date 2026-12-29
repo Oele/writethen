@@ -1478,12 +1478,17 @@ impl<M: Metrics> Session<M> {
         self.show(ViewKind::Document);
         self.style_dialog = None;
         self.style_list = None;
+        let from = self.paper.ruler;
         (self.paper, self.metrics.fractional) = (to.paper, to.paper.fractional);
         // What was copied has the styles of the document as it was.
         if let Some(clip) = &mut self.clipboard {
             clip.leave(&self.rest.styles);
         }
-        self.rest = to;
+        if let Some(copied) = &mut self.copied_ruler {
+            crate::ruler::reduce(copied, from, self.paper.ruler);
+        }
+        let before = std::mem::replace(&mut self.rest, to).styles;
+        self.leave_copied_looks(&before);
         self.target = Part::Body;
         self.story = std::mem::take(&mut self.rest.body);
         self.select(at);
@@ -2152,12 +2157,13 @@ impl<M: Metrics> Session<M> {
         if number != 0 && self.rest.styles.get(number).is_none() {
             return;
         }
-        if self.selection.is_empty() && self.pieces().is_none() {
+        let several = self.chosen_cells() > 1;
+        if self.selection.is_empty() && self.pieces().is_none() && !several {
             return self.put_character_style(number);
         }
         self.begin("Style Change");
         self.on_pieces(|s| {
-            if !s.selection.is_empty() {
+            if !s.selection.is_empty() || several {
                 s.put_character_style(number);
             }
         });
@@ -2176,6 +2182,16 @@ impl<M: Metrics> Session<M> {
             };
             CharFormat { style: number, ..sheet.get(number).map_or(without.clone(), |s| s.over(&without)) }
         };
+        // All the text of several chosen cells (T25).
+        if self.chosen_cells() > 1 {
+            self.on_chosen(|_, story| {
+                for p in &mut story.paragraphs {
+                    let para = p.format.style;
+                    p.change_format_on(0, |f| restyle(para, f));
+                }
+            });
+            return;
+        }
         if self.selection.is_empty() {
             let para = self.story.paragraphs[self.selection.start().paragraph].format.style;
             self.typing = Some(restyle(para, &self.typing_format()));
@@ -2249,7 +2265,7 @@ impl<M: Metrics> Session<M> {
     /// The name in a style's dialog, as if typed over (that of WriteNow's own styles is fixed, ES1).
     pub fn name_style(&mut self, name: &str) {
         if let Some(d) = self.style_dialog.as_mut().filter(|d| !d.fixed_name()) {
-            (d.name, d.all) = (name.to_owned(), false);
+            (d.name, d.all) = (name.replace(special::is_private, ""), false);
         }
     }
 
@@ -2914,28 +2930,39 @@ impl<M: Metrics> Session<M> {
     }
 
     fn take_paragraph_changes(&mut self) {
-        let (chosen, short) = (self.ruler_paragraphs(), self.selection.stops_short());
         let (own, width) = (self.own_style(), self.margins_width());
+        // All the text of several chosen cells (T25).
+        if self.chosen_cells() > 1 {
+            self.on_chosen(|s, story| {
+                for p in &mut story.paragraphs {
+                    p.format = as_styled(&p.format, &s.rest.styles, own, width);
+                    *p = s.as_its_style(p, own);
+                }
+            });
+            return;
+        }
+        let (chosen, short) = (self.ruler_paragraphs(), self.selection.stops_short());
         for ruler in self.story.rulers_of(chosen.clone(), short) {
             *ruler = as_styled(ruler, &self.rest.styles, own, width);
         }
         for i in chosen.clone() {
-            let n = match self.story.paragraphs[i].format.style {
-                0 => own,
-                n => n,
-            };
-            let Some(style) = self.rest.styles.get(n).cloned() else { continue };
-            let old = self.story.paragraphs[i].clone();
-            let mut p = old.clone();
-            for (at, c) in old.text().char_indices() {
-                let f = self.styled_format(&style, c, old.format_at(at + c.len_utf8()));
-                p.change_format(at..at + c.len_utf8(), |_| f.clone());
-            }
-            p.mark = old.mark.as_ref().map(|m| self.styled_format(&style, '\r', m));
-            p.tidy_held();
-            self.story.paragraphs[i] = p;
+            self.story.paragraphs[i] = self.as_its_style(&self.story.paragraphs[i], own);
         }
         self.select_paragraphs(chosen);
+    }
+
+    /// A paragraph without what was changed by hand in its characters. `own` is its story's own style.
+    fn as_its_style(&self, old: &Paragraph, own: u8) -> Paragraph {
+        let number = if old.format.style == 0 { own } else { old.format.style };
+        let mut p = old.clone();
+        let Some(style) = self.rest.styles.get(number) else { return p };
+        for (at, c) in old.text().char_indices() {
+            let f = self.styled_format(style, c, old.format_at(at + c.len_utf8()));
+            p.change_format(at..at + c.len_utf8(), |_| f.clone());
+        }
+        p.mark = old.mark.as_ref().map(|m| self.styled_format(style, '\r', m));
+        p.tidy_held();
+        p
     }
 
     /// Custom ▸ Character Styles ▸ Remove: the selected characters lose what was changed by
@@ -2943,7 +2970,7 @@ impl<M: Metrics> Session<M> {
     /// word in Character Style-1 lost its italic), the others to their paragraph style's
     /// (ST4c cremoveplain: a bold word became plain). The selection stays.
     pub fn remove_character_changes(&mut self) {
-        if self.selection.is_empty() && self.pieces().is_none() {
+        if self.selection.is_empty() && self.pieces().is_none() && self.chosen_cells() < 2 {
             return;
         }
         self.begin("Remove");
@@ -2954,8 +2981,7 @@ impl<M: Metrics> Session<M> {
     fn take_character_changes(&mut self) {
         let styles = self.rest.styles.clone();
         let own = self.own_style();
-        let (start, end) = (self.selection.start(), self.selection.end());
-        self.story.change_format(start, end, |style, f| {
+        let bare = |style: u8, f: &CharFormat| {
             let chars = styles
                 .get(if style == 0 { own } else { style })
                 .map_or_else(CharFormat::default, |s| CharFormat { style: 0, ..s.chars.clone() });
@@ -2963,7 +2989,19 @@ impl<M: Metrics> Session<M> {
                 Some(c) => CharFormat { style: f.style, ..c.over(&chars) },
                 None => chars,
             }
-        });
+        };
+        // All the text of several chosen cells (T25).
+        if self.chosen_cells() > 1 {
+            self.on_chosen(|_, story| {
+                for p in &mut story.paragraphs {
+                    let para = p.format.style;
+                    p.change_format_on(0, |f| bare(para, f));
+                }
+            });
+            return;
+        }
+        let (start, end) = (self.selection.start(), self.selection.end());
+        self.story.change_format(start, end, bare);
     }
 
     /// Whether the active ruler disables the Format, Custom, Font, Size and Style menus: outside
@@ -5400,9 +5438,10 @@ impl<M: Metrics> Session<M> {
                     d.name.clear();
                     d.all = false;
                 }
-                // The file has a byte for its length.
+                // The file has a byte for its length, and a name no page number or date in it.
                 let mut room = 255usize.saturating_sub(d.name.chars().count());
-                for c in clusters(text) {
+                let text = text.replace(special::is_private, "");
+                for c in clusters(&text) {
                     let Some(left) = room.checked_sub(c.text().chars().count()) else { break };
                     d.name.push_str(c.text());
                     room = left;
@@ -10847,7 +10886,7 @@ mod tests {
         for experiment in [
             "T1", "T1c", "T2", "T3", "T3b", "T3c", "T3e", "T3f", "T4", "T4b", "T4c", "T4d", "T4e", "T4f",
             "T4g", "T4h", "T5", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17",
-            "T18", "T20", "T21", "T22", "ST9",
+            "T18", "T20", "T21", "T22", "T25", "ST9",
         ] {
             let Ok(dir) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut names: Vec<String> = dir
@@ -10876,10 +10915,12 @@ mod tests {
                 let log =
                     std::fs::read_to_string(lab.join("docs").join(experiment).join(format!("{name}.log")))
                         .unwrap();
-                let in_opened =
-                    ["T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "T21", "T22", "ST9"]
-                        .contains(&experiment)
-                        || experiment.starts_with("T4");
+                let in_opened = [
+                    "T3e", "T5", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T17", "T21", "T22", "T25",
+                    "ST9",
+                ]
+                .contains(&experiment)
+                    || experiment.starts_with("T4");
                 let mut session = match opened(experiment, &name) {
                     Some(doc)
                         if in_opened

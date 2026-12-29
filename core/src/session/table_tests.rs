@@ -186,3 +186,58 @@ fn tables_outside_the_main_text_in_other_files() {
         }
     }
 }
+
+/// A row of two cells, chosen by a drag from the first to the second, with "one" and "two" in them.
+fn two_cells(habits: Habits) -> Session<Tens> {
+    let mut s = Session::new(Tens);
+    s.window_height = 700.0;
+    s.set_habits(habits);
+    s.insert_table_with(1, 2, 1);
+    s.retarget(Part::Cell(Home::Body, 1, 0));
+    s.choose_cell();
+    s.type_text("one");
+    s.key("Tab").unwrap();
+    s.type_text("two");
+    let (left, wide) = s.ruler_place();
+    let view = s.window_view();
+    let y = view.lines.iter().find(|l| l.pieces.iter().any(|p| p.text == "one")).unwrap().top + 6.0;
+    s.click_view(left - 60.0, y, 1);
+    s.extend_view(left + wide - 5.0, y);
+    s.release();
+    assert_eq!(s.chosen_cells(), 2);
+    s
+}
+
+/// T25: a character style, a new one too, and both commands Remove go to all the chosen cells.
+#[test]
+fn styles_for_several_chosen_cells() {
+    let formats = |s: &Session<Tens>| -> Vec<CharFormat> {
+        let table = s.document().body.paragraphs[1].table_before.clone().unwrap();
+        table.cells.iter().map(|c| c.story.paragraphs[0].runs()[0].format.clone()).collect()
+    };
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let removals = [Session::remove_character_changes, Session::remove_paragraph_changes];
+        for remove in removals {
+            let mut s = two_cells(habits);
+            let plain = formats(&s);
+            s.style(StyleCommand::Italic);
+            assert!(formats(&s).iter().all(|f| f.italic));
+            remove(&mut s);
+            assert_eq!((formats(&s), s.chosen_cells()), (plain, 2));
+            s.undo();
+            assert!(formats(&s).iter().all(|f| f.italic), "{habits:?}");
+        }
+        let mut s = two_cells(habits);
+        s.new_character_style();
+        s.style(StyleCommand::Bold);
+        s.key("Return").unwrap();
+        let made = s.styles().numbers().last().unwrap();
+        assert!(formats(&s).iter().all(|f| f.bold && f.style == made), "{habits:?}");
+        s.apply_character_style(0);
+        assert!(formats(&s).iter().all(|f| !f.bold && f.style == 0));
+        s.apply_character_style(made);
+        assert!(formats(&s).iter().all(|f| f.bold && f.style == made));
+        s.undo();
+        assert!(formats(&s).iter().all(|f| !f.bold && f.style == 0));
+    }
+}

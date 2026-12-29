@@ -566,13 +566,24 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The styles as they were. In today's habits, where they may have been others many steps ago, what was
-    /// copied keeps its look, but no number that is another style's or none's then.
+    /// The styles as they were. What was copied in today's habits, where they may have been others many steps
+    /// ago, keeps its look, but no number that is another style's or none's then.
     fn take_styles(&mut self, styles: StyleSheet) {
         let now = std::mem::replace(&mut self.rest.styles, styles);
-        if self.habits == Habits::WriteNow || now == self.rest.styles {
+        if now == self.rest.styles {
             return;
         }
+        self.leave_copied_looks(&now);
+        if self.habits == Habits::Today
+            && let Some(clip) = &mut self.clipboard
+        {
+            clip.leave(&now);
+        }
+    }
+
+    /// A copied ruler, or font, size and style, of when the styles were `now` keeps no number that is another
+    /// style's or none's in those there are.
+    pub(super) fn leave_copied_looks(&mut self, now: &StyleSheet) {
         let gone = |n: u8| {
             let [now, then] = [now.get(n), self.rest.styles.get(n)].map(|s| s.map(|s| (&s.name, s.kind)));
             now != then
@@ -582,9 +593,6 @@ impl<M: Metrics> Session<M> {
         }
         if let Some(f) = self.copied_ruler.as_mut().filter(|f| gone(f.style)) {
             f.style = 0;
-        }
-        if let Some(clip) = &mut self.clipboard {
-            clip.leave(&now);
         }
     }
 }
