@@ -52,6 +52,9 @@ extension SelfTest {
         let sizes = { graphics().map { [$0.frame[3] - $0.frame[1], $0.frame[2] - $0.frame[0]] } }
         let text = { controller.session.reading.text }
         let (before, words) = (graphics().count, text().filter(\.isLetter))
+        let toStart = {
+            controller.act { session in ["alt+a", "Left"].forEach { session.key($0) } }
+        }
         let board = NSPasteboard.general
         board.clearContents()
         board.writeObjects(files.map { file in
@@ -60,7 +63,7 @@ extension SelfTest {
             item.setString(file.lastPathComponent, forType: .string)
             return item
         })
-        goToStart(controller)
+        toStart()
         controller.paste()
         expect(graphics().count == before + 2, "copied files are pasted as pictures: \(sizes())")
         expect(text().filter(\.isLetter) == words, "and not as their names: \(text())")
@@ -79,7 +82,7 @@ extension SelfTest {
         else { return expect(false, "a photograph is made") }
         CGImageDestinationAddImage(file, lying, [kCGImagePropertyOrientation: 6] as CFDictionary)
         expect(CGImageDestinationFinalize(file), "a photograph is written")
-        goToStart(controller)
+        toStart()
         controller.insert(photo)
         guard let first = graphics().first, let size = sizes().first else { return expect(false, "the photograph is there") }
         expect(size[0] * 3 == size[1] * 2, "a photograph stands upright: \(size)")
