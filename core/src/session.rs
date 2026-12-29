@@ -4053,9 +4053,14 @@ impl<M: Metrics> Session<M> {
             }
             5 | 6 => {
                 self.begin(if tool == 5 { "Split Cells Horizontally" } else { "Split Cells Vertically" });
+                let goes_on = self.habits == Habits::Today && self.chosen_cells() == 1;
                 self.restructure(|t, m| {
                     if tool == 5 { crate::table::split_rows(t, m) } else { crate::table::split_columns(t) }
                 });
+                if goes_on {
+                    // With both halves chosen the next letter would take the place of the text.
+                    self.choose_cell();
+                }
                 self.finish();
             }
             // The tape is dimmed then.
@@ -4063,8 +4068,12 @@ impl<M: Metrics> Session<M> {
             7 => {
                 self.begin("Merge Cells");
                 self.restructure(crate::table::join);
-                // Its text is selected (T10 type).
-                self.select_cell_text();
+                if self.habits == Habits::Today {
+                    self.caret(self.story.end());
+                } else {
+                    // Its text is selected (T10 type).
+                    self.select_cell_text();
+                }
                 self.finish();
             }
             9 => {

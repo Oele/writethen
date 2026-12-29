@@ -296,6 +296,34 @@ fn a_command_in_a_cell_leaves_its_text() {
     assert_eq!(cells(&s), ["Xa", "b"]);
 }
 
+/// The same with a cell that is cut in two, and with one that others were joined into.
+#[test]
+fn typing_goes_on_in_a_cell_that_was_cut_or_joined() {
+    for (tool, today, writenow) in
+        [(5, ["AX", "B", ""], ["X", "B", ""]), (6, ["AX", "", "B"], ["X", "", "B"])]
+    {
+        for (habits, wanted) in [(Habits::Today, today), (Habits::WriteNow, writenow)] {
+            let mut s = lettered(habits, 2, 1, 0);
+            s.table_tool(tool).unwrap();
+            s.type_text("X");
+            assert_eq!(cells(&s), wanted, "{habits:?}, tool {tool}");
+        }
+    }
+    for (habits, wanted) in [(Habits::Today, "A\rBX"), (Habits::WriteNow, "X")] {
+        let mut s = lettered(habits, 2, 1, 0);
+        s.key("shift+Right").unwrap();
+        assert_eq!(s.chosen_cells(), 2);
+        s.table_tool(7).unwrap();
+        s.type_text("X");
+        assert_eq!(cells(&s), [wanted], "{habits:?}");
+        if habits == Habits::Today {
+            s.undo();
+            s.undo();
+            assert_eq!(cells(&s), ["A", "B"]);
+        }
+    }
+}
+
 /// Where one cell alone is new it is the one chosen, and typing goes there.
 #[test]
 fn one_new_cell_is_typed_in() {
