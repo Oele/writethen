@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
-import { SAVE, becomes, browserTest, crash, pageTest } from "./page.mjs";
+import { SAVE, WEBKIT, becomes, browserTest, crash, pageTest } from "./page.mjs";
 
 /** The copies that are kept, as the page stores them: their names and formats. */
 const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
@@ -393,4 +393,31 @@ pageTest("a document that stops the page", async (tab, open) => {
       await marks(other, []);
     }
   }
+});
+
+pageTest("copies are kept again after the browser has thrown away what it kept", async (tab) => {
+  await tab.type("Dear Ann");
+  await kept(tab, "Untitled");
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  await cdp.send("Storage.clearDataForOrigin", { origin: new URL(tab.page.url()).origin, storageTypes: "indexeddb" });
+  await becomes("it is gone", () => copies(tab).catch(() => null), []);
+  await tab.type(", dear Bob");
+  await kept(tab, "Untitled");
+}, { skip: WEBKIT });
+
+pageTest("without anything that a browser keeps for a page it is there all the same, as in Firefox without cookies", async (tab) => {
+  await tab.page.addInitScript(() => {
+    const refused = () => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+    window.BroadcastChannel = class { constructor() { refused(); } };
+    for (const name of ["localStorage", "sessionStorage"]) Object.defineProperty(window, name, { get: refused });
+    IDBFactory.prototype.open = refused;
+    LockManager.prototype.request = async () => refused();
+  });
+  await tab.reload();
+  // It does not know that a look was chosen.
+  await tab.dialog.waitFor();
+  await tab.press("Escape");
+  await tab.type("Dear Ann");
+  await tab.press("⌘a", "⌘c", "ArrowRight", "⌘v");
+  await tab.shows("Dear AnnDear Ann");
 });

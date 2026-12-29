@@ -112,6 +112,9 @@ export function buildReader(keys, said, session, act, mute) {
     take();
   });
   keys.addEventListener("input", (e) => e.isComposing || take());
+  /** Ends a composition, before a press: not every browser does that for a finger, and what was composed would come where
+      the insertion point has gone to, or too late for the command. */
+  const settle = () => composing && anew(keys);
 
   // After a dialog Chromium has forgotten where it was.
   keys.addEventListener("focus", () => composing || select());
@@ -154,8 +157,13 @@ export function buildReader(keys, said, session, act, mute) {
     said.textContent = moved ? `${told.place}: ${line}` : line;
   }
 
-  /** `backward`: whether what is selected ends at its start. */
-  return { show, tell, tellSelected, get backward() { return !!told.backward; } };
+  /** `backward`: whether what is selected ends at its start. `composed`: what is being composed with an input method or a
+      dead key, which the document does not have yet. */
+  return {
+    show, settle, tell, tellSelected,
+    get backward() { return !!told.backward; },
+    get composed() { return composing && keys.value !== told.text ? changed().typed : ""; },
+  };
 }
 
 /** For a program whose web view leaves a screen reader without some of it (host.js): `say` gets what is in the

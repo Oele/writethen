@@ -88,9 +88,10 @@ impl Stamp {
         (self.2, (self.3, self.4))
     }
 
-    /// Whether a path leads to the same file.
+    /// Whether a path leads to the same file. Not every file system has numbers for its files: on some
+    /// network and cloud drives in Windows each one has 0, and only the paths tell them apart.
     pub fn same_file(&self, path: &Path) -> bool {
-        Self::of(path).is_some_and(|other| (other.0, other.1) == (self.0, self.1))
+        self.1 != 0 && Self::of(path).is_some_and(|other| (other.0, other.1) == (self.0, self.1))
     }
 }
 
@@ -195,6 +196,8 @@ pub mod tests {
         replace(&file, b"one").unwrap();
         let before = Stamp::of(&file).unwrap();
         assert!(before.same_file(&file));
+        // As on a drive where no file has a number.
+        assert!(!Stamp(0, 0, before.2, before.3, before.4).same_file(&file));
         replace(&file, b"two!").unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"two!");
         assert_ne!(Stamp::of(&file), Some(before));

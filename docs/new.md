@@ -7,10 +7,10 @@ What the next release says to those who have an older version: in the applicatio
 - Save updates a Word document itself, and asks first if something in it would be lost. In Classic it becomes a new document, as before. A new document that you save in the form of Word goes on in that file.
 - A word that you copy no longer breaks the line in which you paste it in another program. A picture file that you copied in the Finder or the Explorer is pasted as the picture. On Linux every document is printed in full, also after one of which you chose some pages.
 - More of a Word document stays as it was: margins, tabs, line spacing, line breaks, pictures and tables. A letterhead that only the first page has stays there. The boxes of a form and very large letters show as they are.
-- RTF files open with all of their text: also what stands in text boxes, and Chinese, Japanese and Korean. The text starts below the margin at the top of the page.
+- RTF files open with all of their text: also what stands in text boxes, and Chinese, Japanese and Korean. Text files from Windows, such as a list of addresses out of Excel, have the right accents.
 - WriteNow itself shows the header and footer of a document whose Page Setup sets their height, and prints on A4 at once.
 - In a table, a date or time that keeps itself up to date has the room that it needs. Show Invisibles also shows how far the printer reaches and what is kept on one page. A document keeps what the View menu shows and hides.
-- On Windows and Linux, the keys for Save, Open, Print, Find and Undo also work when you are in the ruler or in a panel. On Windows, Alt goes to the menus.
+- On Windows and Linux, the keys for Save, Open, Print, Find and Undo also work when you are in the ruler or in a panel, and on a Russian or Greek keyboard. On Windows, Alt goes to the menus.
 - WriteThen works better with a screen reader: VoiceOver on the Mac and NVDA on Windows. Reading aloud goes on over the pages, and what you type always goes to the text.
 
 ## Nederlands
@@ -18,8 +18,8 @@ What the next release says to those who have an older version: in the applicatio
 - Bewaren werkt een Word-document zelf bij, en vraagt het eerst als er iets uit verloren zou gaan. In Klassiek wordt het een nieuw document, zoals voorheen. Een nieuw document dat je in de vorm van Word bewaart, gaat in dat bestand verder.
 - Een woord dat je kopieert, breekt de regel niet meer waarin je het in een ander programma plakt. Een afbeeldingsbestand dat je in de Finder of de Verkenner kopieerde, plak je als de afbeelding zelf. Op Linux wordt elk document helemaal afgedrukt, ook na een document waarvan je maar enkele pagina’s koos.
 - Meer van een Word-document blijft zoals het was: marges, tabs, regelafstand, regeleinden, plaatjes en tabellen. Een briefhoofd dat alleen op de eerste bladzijde staat, blijft daar. Aankruisvakjes en heel grote letters zie je zoals ze zijn.
-- RTF-bestanden gaan open met al hun tekst: ook wat in tekstvakken staat, en Chinees, Japans en Koreaans. De tekst begint onder de marge boven aan de bladzijde.
+- RTF-bestanden gaan open met al hun tekst: ook wat in tekstvakken staat, en Chinees, Japans en Koreaans. Tekstbestanden uit Windows, zoals een adressenlijst uit Excel, hebben de juiste accenten.
 - WriteNow zelf toont de kop- en voettekst van een document waarvan de pagina-instelling hun hoogte vastlegt, en drukt meteen af op A4.
 - In een tabel krijgt een datum of tijd die zichzelf bijwerkt de ruimte die hij nodig heeft. Toon onzichtbare tekens laat ook zien tot waar de printer komt en wat op één pagina blijft. Een document onthoudt wat je met het menu Weergave toont en verbergt.
-- Op Windows en Linux werken de toetsen voor opslaan, openen, afdrukken, zoeken en ongedaan maken ook als je in de liniaal of in een paneel bent. Op Windows ga je met Alt naar de menu’s.
+- Op Windows en Linux werken de toetsen voor opslaan, openen, afdrukken, zoeken en ongedaan maken ook als je in de liniaal of in een paneel bent, en op een Russisch of Grieks toetsenbord. Op Windows ga je met Alt naar de menu’s.
 - WriteThen werkt beter met een schermlezer: VoiceOver op de Mac en NVDA op Windows. Voorlezen gaat door over de pagina’s heen, en wat je typt komt altijd in de tekst.

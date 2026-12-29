@@ -2,6 +2,17 @@
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
+/** What a key is for a command. The keys of the commands are Latin letters and digits: a Greek, a Russian or a Hebrew
+    keyboard has the letters in the same places, and a French one gives the digits only with Shift. The signs that a
+    command has stay what they are, wherever a keyboard has them. */
+export function keyOf(e) {
+  const [, letter, digit] = /^(?:Key([A-Z])|Digit(\d))$/.exec(e.code) ?? [];
+  if (letter && /^\p{L}$/u.test(e.key) && !/^\p{Script=Latin}$/u.test(e.key)) return letter.toLowerCase();
+  if (digit && !e.shiftKey && e.key.length === 1 && !/[-+=_.,;]/.test(e.key)) return digit;
+  // Beside the Turkish i, which has a key of its own.
+  return e.key === "ı" ? "i" : e.key.toLowerCase();
+}
+
 /** What moves the insertion point and what deletes, by the core's names (ffi/include/writethen.h, wt_key): "alt+Left"
     and "alt+Right" are the ends of the line. With Shift the first ones select. */
 const MOVES = MAC ? {

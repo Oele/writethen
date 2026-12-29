@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 
 pageTest("typing with sizes, styles and underlines", async (tab) => {
   await tab.type("WriteThen in a web page");
@@ -422,3 +422,49 @@ pageTest("three clicks colour the paragraph, and nothing of the line after it", 
   await tab.look("Classic");
   assert.equal((await tab.view()).highlight.length, 2);
 });
+
+/** An input method composes this. */
+async function compose(tab, text) {
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+}
+/** Where on the screen the letters of a line begin. */
+const beginning = (tab, text) => tab.page.evaluate((text) => {
+  const { view, pages } = window.writethen;
+  const line = view.lines.find(({ pieces }) => pieces.map((p) => p.text).join("").includes(text));
+  return pages.toScreen(line.pieces[0].x + 2, line.top + line.height / 2);
+}, text);
+
+pageTest("what an input method composes shows where it goes", async (tab) => {
+  /** Whether there is ink behind the insertion point. */
+  const isInked = () => tab.page.evaluate(() => {
+    const { view: { caret }, pages } = window.writethen;
+    const canvas = document.getElementById("view");
+    const { left, top } = canvas.getBoundingClientRect();
+    const [x, y] = pages.toScreen(caret.x, caret.y);
+    const { data } = canvas.getContext("2d").getImageData(x - left + 3, y - top, 30, caret.height);
+    return data.some((n, k) => k % 4 === 0 && n < 100);
+  });
+  await tab.type("Alpha ");
+  assert.equal(await isInked(), false);
+  await compose(tab, "안녕");
+  assert.equal(await isInked(), true);
+  assert.equal(await tab.text(), "Alpha ", "the document does not have it yet");
+  await compose(tab, "");
+  await becomes("given up", isInked, false);
+}, { skip: WEBKIT });
+
+// Chromium on a computer ends it before the page hears of the mouse, and not for a finger, nor on a telephone.
+pageTest("a press ends what is being composed, in its place", async (tab) => {
+  await tab.type("first\nsecond ");
+  await compose(tab, "녕");
+  await tab.page.mouse.click(...await beginning(tab, "first"));
+  await tab.shows("first\nsecond 녕");
+  await tab.type("The ");
+  await tab.shows("The first\nsecond 녕");
+  await compose(tab, "안");
+  await tab.menu("Style", "Bold");
+  await tab.shows("The 안first\nsecond 녕");
+  await tab.type("b");
+  await becomes("the command was for what comes next", async () => (await tab.told("format_json")).style & 1, 1);
+}, { skip: WEBKIT });

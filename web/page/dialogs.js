@@ -461,8 +461,8 @@ export function meant(name, type, classic) {
   const ends = ({ extension }) => name.toLowerCase().endsWith(extension);
   return ends(TYPES[type]) ? type : ((classic ? TYPES : MODERN).find(ends)?.number ?? type);
 }
-/** The name of a file of that type: one that has some extension stays as it is. */
-export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
+/** The name of a file of that type: one that has some extension stays as it is. That of “Version 1.5” is none. */
+export const fileName = (name, type = 0) => (/\.\w*[a-z]\w*$/i.test(name) ? name : withExtension(name, type));
 
 /** Save As…: the name to save under and as what, a number in TYPES, of which `type` is proposed. `own` is what the
     document's own file is of, if it could be saved there. Without `asksName` a dialog of the browser asks for that. */

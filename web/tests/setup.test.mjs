@@ -287,3 +287,18 @@ pageTest("Ruler Reduction takes the rulers along", async (tab) => {
   await tab.drag([well.x + 10, well.y + 10], [zero + 279, scale.y + 20]);
   await becomes("the tabs", async () => (await tab.ruler()).tabs.map((t) => t.at), [153, 204, 276, 612]);
 });
+
+pageTest("what is chosen in one tab counts in the others, and is not undone there", async (tab, open) => {
+  const other = await open();
+  await tab.menu("File", "WriteThen Preferences…");
+  await tab.dialog.getByLabel("Quotation marks").selectOption({ label: 'Straight: " "' });
+  await tab.answer("OK");
+  await becomes("told", () => other.page.evaluate(async () => (await import("./preferences.js")).preferences().straight), true);
+  await other.type('"a"');
+  await other.shows('"a"');
+  await other.look("Classic");
+  await becomes("the look", () => tab.page.evaluate(() => document.documentElement.dataset.appearance), "classic");
+  await tab.type('"b"');
+  await tab.shows('"b"');
+  assert.equal(await tab.page.evaluate(() => JSON.parse(localStorage["writethen.preferences"]).straight), true);
+});

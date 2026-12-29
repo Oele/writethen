@@ -236,6 +236,19 @@ pageTest("⌘E on a selected word, then from word to word; Forget", async (tab) 
   await becomes("and learned again", async () => (await shown(tab))[0], "quikc");
 });
 
+pageTest("a word learned in one tab is known in another, which forgets none by learning its own", async (tab, open) => {
+  const other = await open();
+  for (const [one, word] of [[tab, "zork"], [other, "wrod"]]) {
+    await one.page.bringToFront();
+    await one.type(word);
+    await one.press("⌘Home", "⌘e");
+    await becomes("the word", async () => (await shown(one))[0], word);
+    await press(one, "Learn");
+    await becomes("the end", async () => (await shown(one))[1], "No more misspelled words were found.");
+  }
+  await becomes("both are kept", () => tab.page.evaluate(() => localStorage["writethen.learned"].split(/\s+/).filter(Boolean).sort().join()), "wrod,zork");
+});
+
 /** The pop-up with the languages. */
 const languages = (tab) => tab.page.locator("#spelling").getByLabel(/^(Language|Taal)/);
 /** The first word that Check stops at from the document's start. */

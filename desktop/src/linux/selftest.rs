@@ -548,6 +548,18 @@ impl Test {
         self.page(&window, "Tab goes on", place, json!("Table, row 1, column 2")).await;
         self.press(&["shift+Tab"]).await;
         self.page(&window, "Shift+Tab goes back", place, json!("Table, row 1, column 1")).await;
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+            let keyboard = async |words: &[&str]| {
+                let told = command(&words.iter().map(OsStr::new).collect::<Vec<_>>()).await;
+                self.expect(told.is_ok(), &format!("another keyboard: {told:?}"));
+            };
+            keyboard(&["setxkbmap", "ru"]).await;
+            // The key of the B, which has another letter there.
+            self.press(&["ctrl+56"]).await;
+            let style = "writethen.session.json('format_json').style";
+            self.page(&window, "Ctrl+B on a Russian keyboard", style, json!(1)).await;
+            keyboard(&["setxkbmap", "us", "-variant", "altgr-intl"]).await;
+        }
         self.press(&["ctrl+w"]).await;
         self.answer(&window, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;

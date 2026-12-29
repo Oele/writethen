@@ -3,6 +3,7 @@
 
 import { alertBox, pickFile } from "./dialogs.js";
 import { contents, host, keep, kept } from "./host.js";
+import { keyOf } from "./keys.js";
 import { choice, choose, hear, isHere, languagePopUp, languages, list } from "./lists.js";
 import { dress, element, locale } from "./words.js";
 
@@ -76,7 +77,7 @@ export function buildSpelling(panel, Session, current, act, focusText, mac) {
   after.addEventListener("change", () => action(5));
   // ⌘E is Check Next, also when one of its buttons has the keyboard.
   panel.addEventListener("keydown", (e) => {
-    if (!(mac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "e") return;
+    if (!(mac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey || keyOf(e) !== "e") return;
     e.preventDefault();
     action(1);
   });

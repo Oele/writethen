@@ -93,8 +93,23 @@ export function drawView(canvas, view, { left = 0, top, width, height, zoom = 1 
   if (!selection) invert(c, view.highlight.filter(visible));
   if (view.chosen) drawChosen(c, view.chosen, zoom);
   if (view.caret && caretOn) fill(view.caret);
+  // What is typed takes the place of what is selected.
+  const at = view.caret ?? view.highlight[0];
+  if (view.composed && at) drawComposed(c, view.composed, at);
 }
 const box = (c, r) => c.fillRect(r.x, r.y, r.width, r.height);
+
+/** What is being composed with an input method or a dead key, over the text from the insertion point on, underlined. */
+function drawComposed(c, { text, font, size, style }, { x, y, height }) {
+  c.font = textFont(font, size, style & 3);
+  c.letterSpacing = "0px";
+  const { width, fontBoundingBoxAscent: above } = c.measureText(text);
+  c.fillStyle = "#fff";
+  box(c, sharp({ x, y, width: width + 1, height }));
+  c.fillStyle = "#000";
+  c.fillText(text, x, y + above);
+  box(c, sharp({ x, y: y + above + 2, width, height: 1 }));
+}
 
 /** Where a picture shows: `rect` is its frame or the whole picture, from where it stands. */
 const placed = ([top, left, bottom, right], x, y) => ({ x: x + left, y: y + top, width: right - left, height: bottom - top });

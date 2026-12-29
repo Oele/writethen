@@ -10,7 +10,7 @@ use gtk::{
 };
 
 use super::{Frame, portal};
-use crate::ask::{Place, Type, meant, with_extension};
+use crate::ask::{Place, Type, has_extension, meant, with_extension};
 use crate::words::say;
 
 /// Takes a dialog away that has its answer. Its `close` would only ask for that, in vain while
@@ -128,7 +128,7 @@ pub async fn save(
         let Some(mut path) = dialog.filename() else { continue };
         let kind = chosen(&choice);
         // GTK asks nothing itself, as the name may still get its extension here.
-        if path.extension().is_none() {
+        if !has_extension(&crate::files::name(&path)) {
             path.set_file_name(with_extension(&crate::files::name(&path), kind, types));
         }
         let kind = meant(&crate::files::name(&path), kind, types);

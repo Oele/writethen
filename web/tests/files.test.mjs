@@ -111,7 +111,7 @@ pageTest("a file's name gets the extension of its type", async (tab) => {
   assert.equal(await nameField(tab).inputValue(), "Report.rtf");
   await type("MacWrite").check();
   assert.equal((await save()).name, "Report.mw");
-  for (const [given, saved] of [["Letter", "Letter.wn"], ["To Dr. Jones", "To Dr. Jones.wn"], ["letter.old", "letter.old"]]) {
+  for (const [given, saved] of [["Letter", "Letter.wn"], ["To Dr. Jones", "To Dr. Jones.wn"], ["Version 1.5", "Version 1.5.wn"], ["letter.old", "letter.old"]]) {
     await tab.menu("File", "Save As…");
     await nameField(tab).fill(given);
     assert.equal((await save()).name, saved);

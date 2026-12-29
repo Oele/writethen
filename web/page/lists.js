@@ -24,8 +24,8 @@ export function choose(code) {
   keep(KEPT, code || null);
   return before;
 }
-/** In a program another window may have chosen. */
-export const hear = () => host && (chosen = kept(KEPT));
+/** Another window may have chosen. */
+export const hear = () => (chosen = kept(KEPT));
 
 /** Whether a language's list is on this computer already. */
 export const isHere = async (code) =>

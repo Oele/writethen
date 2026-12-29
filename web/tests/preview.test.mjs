@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest, png } from "./page.mjs";
+import { becomes, drop, pageTest, png } from "./page.mjs";
 
 const PAGE = 802; // From the top of a page in the document to the next one's.
 
@@ -97,6 +97,22 @@ pageTest("Print Preview: the magnifier, the hand and the way back", async (tab) 
   await becomes("typing", async () => (await shown()) > 10, true);
   assert.ok((await tab.text()).endsWith("page 12.#"));
 }, { width: 900 });
+
+pageTest("Print Preview: a file that is dropped on it takes nothing away under it", async (tab) => {
+  await twelve(tab);
+  await tab.saved(async () => {
+    await tab.press("⌘s");
+    await tab.answer("Save");
+  });
+  await tab.press("⇧⌘p");
+  const { pages, press } = panel(tab);
+  await pages("it opens", [12]);
+  await drop(tab, "letter.txt", "text/plain", "another text\n");
+  await press("Many Pages");
+  await pages("every page", upTo(12));
+  await tab.press("Escape");
+  assert.match(await tab.text(), /^This is page 1\./);
+});
 
 pageTest("Print Preview: a key that comes at once", async (tab) => {
   await twelve(tab);

@@ -1,5 +1,6 @@
 // Edit ▸ Find/Replace…: a panel at the bottom of the window that stays while the text is worked on.
 
+import { keyOf } from "./keys.js";
 import { preferences } from "./preferences.js";
 import { element } from "./words.js";
 
@@ -50,8 +51,8 @@ export function buildFind(panel, run, close, mac) {
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") hide();
     else if (e.key === "Enter" && e.target === panel) press(1);
-    else if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && "fg".includes(e.key.toLowerCase())) press(1);
-    else if (!mac && !preferences().classic && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "h") goTo(replace);
+    else if ((mac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && "fg".includes(keyOf(e))) press(1);
+    else if (!mac && !preferences().classic && e.ctrlKey && !e.shiftKey && !e.altKey && keyOf(e) === "h") goTo(replace);
     else return;
     e.preventDefault();
   });

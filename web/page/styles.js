@@ -1,6 +1,7 @@
 // Custom ▸ New…, Edit/Delete Style…: a panel beside the text, so that the Font, Size and Style
 // menus and the ruler can define the style while it is open, as in WriteNow.
 
+import { keyOf } from "./keys.js";
 import { dress, element, say } from "./words.js";
 
 const AFFECTS = ["Font", "Size", "Style", "Color", "Super/Sub", "Left Margin", "First Line Indent", "Right Margin",
@@ -111,9 +112,9 @@ export function buildStyles(panel, session, run, focus, mac) {
   panel.addEventListener("keydown", (e) => {
     // The Style menu's and the Size menu's keys define the style here too.
     const command = mac ? e.metaKey : e.ctrlKey;
-    if (command && !e.altKey && !e.shiftKey && "tbiuhljk".includes(e.key.toLowerCase())) {
+    if (command && !e.altKey && !e.shiftKey && "tbiuhljk".includes(keyOf(e))) {
       e.preventDefault();
-      run((s) => s.say("key", `alt+${e.key.toLowerCase()}`));
+      run((s) => s.say("key", `alt+${keyOf(e)}`));
       return;
     }
     const enter = e.key === "Enter" && e.target === panel;

@@ -154,6 +154,14 @@ pub fn with_extension(name: &str, wanted: usize, types: &[Type]) -> String {
     format!("{}{}", stem.unwrap_or(name), types[wanted].extension)
 }
 
+/// Whether a name has an extension, if not one of those types: “Dr. Smith” and “Version 1.5” have none.
+#[cfg(any(not(windows), test))]
+pub fn has_extension(name: &str) -> bool {
+    let is_one =
+        |end: &str| end.chars().all(|c| c.is_alphanumeric() || c == '_') && end.contains(char::is_alphabetic);
+    name.rsplit_once('.').is_some_and(|(stem, end)| !stem.is_empty() && is_one(end))
+}
+
 /// What the page copies; without `all` the clipboard is to be empty.
 #[derive(Deserialize)]
 pub struct Clip {
@@ -296,6 +304,18 @@ mod tests {
             (".wn", 0, ".wn.wn"),
         ] {
             assert_eq!(with_extension(name, wanted, &types), becomes, "{name}");
+        }
+        for (name, has) in [
+            ("letter.wn", true),
+            ("letter.2.bak", true),
+            ("song.mp3", true),
+            ("letter", false),
+            (".letter", false),
+            ("Letter to Dr. Smith", false),
+            ("Version 1.5", false),
+            ("Dear Ann...", false),
+        ] {
+            assert_eq!(has_extension(name), has, "{name}");
         }
     }
 }

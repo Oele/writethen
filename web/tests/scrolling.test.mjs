@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 
 const PAGE = 802; // From the top of a page to the next one's: Letter, and the band between.
 
@@ -363,3 +363,38 @@ pageTest("in Classic the text goes up from a third of the window, as WriteNow's"
   const { top, from, high } = await deskIs(tab);
   assert.ok(top > 0 && Math.abs((from - top) - high / 3) < 3, `${from - top} of ${high}`);
 }, { classic: true, width: 1366, height: 633 });
+
+pageTest("a finger that scrolls leaves the insertion point where it is", async (tab) => {
+  await tab.fill(Array.from({ length: 200 }, (_, k) => `line ${k}`).join("\n"));
+  await tab.press("⌘Home");
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  /** Touches the start of a line, and goes from there through places as far from it. */
+  const touch = async (text, ...steps) => {
+    await tab.scrollTo(0);
+    const place = () => tab.page.evaluate((text) => {
+      const { view: { lines }, pages } = window.writethen;
+      const line = lines.find(({ pieces }) => pieces[0]?.text === text);
+      return line && pages.toScreen(line.pieces[0].x, line.top + 5);
+    }, text);
+    await becomes("the line is there", async () => !!(await place()), true);
+    const [x, y] = await place();
+    const send = (type, ...touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await send("touchStart", { x, y });
+    for (const [across, down] of steps) await send("touchMove", { x: x + across, y: y + down });
+    await send("touchEnd");
+  };
+  await touch("line 10", [0, -4], [1, -20], [1, -60], [2, -120]);
+  await becomes("scrolled", async () => (await tab.scrolled()) > 50, true);
+  await tab.type("|");
+  // At the start of the text there is nothing to scroll.
+  await touch("line 10", [0, 5], [1, 20], [40, 60]);
+  await tab.type("|");
+  assert.deepEqual((await tab.lines()).slice(0, 2), ["||line 0", "line 1"]);
+  // It chooses text and a place all the same.
+  await touch("line 10", [4, 0], [20, 2], [30, 3]);
+  await becomes("selected", async () => "line 10".includes((await tab.selected()) || "nothing"), true);
+  await touch("line 14");
+  await tab.type("|");
+  assert.equal((await tab.text()).split("\n")[14], "|line 14");
+}, { skip: WEBKIT });

@@ -35,7 +35,11 @@ const browser = {
   open: () => new Promise((resolve, reject) => {
     const asked = indexedDB.open("writethen", 1);
     asked.onupgradeneeded = () => asked.result.createObjectStore(STORE, { keyPath: "id" });
-    asked.onsuccess = () => resolve(asked.result);
+    asked.onsuccess = () => {
+      // Safari can lose it, and the user can throw away what the browser keeps: the next copy opens it anew.
+      asked.result.onclose = () => (browser.database = null);
+      resolve(asked.result);
+    };
     asked.onerror = () => reject(asked.error);
   }),
   async ask(mode, what) {

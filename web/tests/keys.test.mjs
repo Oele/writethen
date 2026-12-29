@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { asMac } from "./menus.mjs";
-import { becomes, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 
 const TEXT = "Alpha bravo charlie\nDelta echo foxtrot\nGolf hotel";
 /** The paragraph where the insertion point is after these keys, with a sign there. */
@@ -192,3 +192,44 @@ pageTest("in Classic the keys are WriteNow's", async (tab) => {
   await tab.press("⌘a", "⌘h");
   assert.ok((await tab.pieces((p) => p.vertical)).every((v) => v === 1), "Superscript");
 }, { classic: true });
+
+/** Presses a key with Control, on a keyboard that has something else in its place than the English one. */
+async function strike(tab, key, code) {
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  const number = code.at(-1).charCodeAt(0);
+  for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: number, modifiers: 2 });
+}
+
+pageTest("the keys of commands on a Russian, a Turkish and a French keyboard", async (tab) => {
+  const style = async () => (await tab.told("format_json")).style;
+  await tab.type("Alpha");
+  await strike(tab, "ф", "KeyA");
+  assert.equal(await tab.selected(), "Alpha");
+  await strike(tab, "и", "KeyB");
+  assert.equal(await style(), 1);
+  await strike(tab, "ı", "KeyI");
+  assert.equal(await style(), 3);
+  await strike(tab, "ч", "KeyX");
+  await tab.shows("");
+  await strike(tab, "м", "KeyV");
+  await tab.shows("Alpha");
+  await strike(tab, "я", "KeyZ");
+  await tab.shows("");
+  // The digits are on Shift there, and - is a sign of its own.
+  const zoom = () => tab.page.evaluate(() => Math.round(window.writethen.pages.zoom * 100));
+  await strike(tab, "-", "Digit6");
+  await becomes("smaller", async () => (await zoom()) < 100, true);
+  await strike(tab, "à", "Digit0");
+  await becomes("as on paper", zoom, 100);
+  // In a panel too.
+  await tab.type("Alpha bravo Alpha");
+  await strike(tab, "а", "KeyF");
+  const find = tab.page.locator("#find");
+  await find.waitFor();
+  await tab.type("Alpha");
+  await strike(tab, "п", "KeyG");
+  await becomes("found", () => tab.selected(), "Alpha");
+  await find.locator(".close").click();
+  await strike(tab, "ы", "KeyS");
+  assert.equal(await tab.dialog.locator("input:not([type=radio])").count(), 1, "Save");
+}, { skip: WEBKIT });

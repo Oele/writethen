@@ -15,7 +15,7 @@ import { fileOf, ownFile, pickOpen, pickPlace, writeFile, writes } from "./disk.
 import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { Unreadable, contents, host } from "./host.js";
-import { MAC, MOVED, OF_STYLES, moveOf, signOf } from "./keys.js";
+import { MAC, MOVED, OF_STYLES, keyOf, moveOf, signOf } from "./keys.js";
 import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
@@ -177,8 +177,9 @@ function draw() {
   if (over) return;
   const pictures = session.call("graphics_hidden", 1) ? null : (id) => session.picture(id);
   const focused = caretOn && !!document.activeElement?.closest("#keys, #context");
+  const { composed } = reader;
   if (landing) drawView(canvas, { ...view, caret: landing }, pages.shown, true, pictures);
-  else drawView(canvas, view, pages.shown, focused, pictures);
+  else drawView(canvas, composed ? { ...view, composed: { ...format, text: composed } } : view, pages.shown, focused, pictures);
 }
 
 /** Runs one of the core's commands and shows the result. */
@@ -227,7 +228,7 @@ keys.addEventListener("keydown", (e) => {
   const isCommand = MAC ? e.metaKey : e.ctrlKey;
   const ofStyle = styleKey(e);
   const sign = isCommand && e.shiftKey && (SIGNS[e.key] ?? (/^\p{L}$/u.test(e.key) ? null : SIGNS[e.code]));
-  const key = ofStyle ? e.key : (sign || NAMES[nameOf(e)]) ?? (e.key.length === 1 ? e.key.toLowerCase() : null);
+  const key = ofStyle ? e.key : (sign || NAMES[nameOf(e)]) ?? (e.key.length === 1 ? keyOf(e) : null);
   const modern = !preferences().classic;
   const move = modern && key && moveOf(e, key);
   if (move) {
@@ -283,6 +284,9 @@ keys.addEventListener("blur", () => {
 });
 // What is typed comes in through the field that a screen reader reads.
 const reader = buildReader(keys, $("said"), () => session, act, host?.mute);
+window.addEventListener("pointerdown", reader.settle, true);
+keys.addEventListener("input", (e) => e.isComposing && draw());
+keys.addEventListener("compositionend", draw);
 if (host?.mute) buildVoice(host.say);
 // To NVDA a page is a text to go through with keys of NVDA's own, and Escape goes back to that. This one is a program,
 // and has a use for Escape, the arrows and the letters itself.
@@ -294,7 +298,9 @@ let copied = {}; // what this document put on the system's clipboard
 let latest = {}; // what a document in any of WriteThen's tabs put there last
 let away = false; // whether something may have been copied elsewhere since
 window.addEventListener("blur", () => (away = true));
-const tabs = new BroadcastChannel("writethen");
+// Firefox has none for a page that it may keep nothing for: then the tabs do not know of each other.
+let tabs = { postMessage() {} };
+try { tabs = new BroadcastChannel("writethen"); } catch { /* the system's clipboard has the text */ }
 tabs.onmessage = ({ data }) => (data === "latest?" ? latest.all && tabs.postMessage(latest) : isLatest(data));
 /** Now this is on the system's clipboard. */
 function isLatest(put) {
@@ -486,6 +492,16 @@ canvas.addEventListener("pointerdown", (e) => {
   if (!$("styles").hidden) return;
   canvas.setPointerCapture(e.pointerId);
   dragging = true;
+  if (e.pointerType === "touch" && !handleAt(...place(e))) finger = e;
+  else press(e);
+});
+/** The press of a finger, for as long as that may be about to scroll: what is typed next comes where it was to come, and
+    not in the place of what the finger went over. */
+let finger = null;
+/** So many pixels a finger moves that is only put down. */
+const LOOSE = 10;
+function press(e) {
+  finger = null;
   const at = place(e);
   const { core } = handleAt(...at) ?? {};
   grip = core && !isIn(core, ...at) ? [at[0] - core.x - core.width / 2, at[1] - core.y - core.height / 2] : [0, 0];
@@ -493,7 +509,7 @@ canvas.addEventListener("pointerdown", (e) => {
   clicks = e.timeStamp - last.time < 400 && moved(e) < 5 ? clicks + 1 : 1;
   last = { x: e.clientX, y: e.clientY, time: e.timeStamp };
   act((s) => (e.shiftKey ? s.call("extend", x, y) : s.call("click", x, y, Math.min(clicks, 3))));
-});
+}
 /** How far from the last press: on the screen, as a click may scroll the text under it. */
 const moved = (e) => Math.hypot(e.clientX - last.x, e.clientY - last.y);
 let clicks = 0;
@@ -505,6 +521,13 @@ canvas.addEventListener("pointermove", (e) => {
     const handle = handleAt(...at)?.kind ?? (view.chosen && isIn(view.chosen.frame, ...at) && "inside");
     canvas.style.cursor = CURSORS[handle] ?? (view.columns.some((line) => isIn(line, ...at)) ? "col-resize" : "");
     return;
+  }
+  if (finger) {
+    const [across, down] = [e.clientX - finger.clientX, e.clientY - finger.clientY].map(Math.abs);
+    if (Math.max(across, down) < LOOSE) return;
+    // Up and down is the browser's (style.css), which does not tell so at once, and not where there is nothing to scroll.
+    if (down >= across) return canvas.releasePointerCapture(e.pointerId);
+    press(finger);
   }
   if (moved(e) < 2) return;
   clearInterval(following);
@@ -524,9 +547,13 @@ const ASIDE = 36;
 let following = 0;
 canvas.addEventListener("lostpointercapture", () => {
   dragging = false;
+  finger = null;
   clearInterval(following);
 });
-canvas.addEventListener("pointerup", () => dragging && act((s) => s.call("release")));
+canvas.addEventListener("pointerup", () => {
+  if (finger) press(finger);
+  if (dragging) act((s) => s.call("release"));
+});
 
 // The menu of a right click, in Modern: WriteNow's mouse had one button. The browser's own has nothing for the text.
 const hasContext = () => !over && !dragging && !preferences().classic && $("styles").hidden;
@@ -824,7 +851,8 @@ window.addEventListener("drop", async (e) => {
   showLanding(null);
   if (!holdsFiles(e)) return;
   e.preventDefault();
-  if ($("dialog").open) return;
+  // The preview shows the document that would make way.
+  if ($("dialog").open || !$("preview").hidden) return;
   let at = isOnDesk(e) && place(e);
   // The first one's, for Save: the browser gives it at once or not at all.
   const item = writes() && [...e.dataTransfer.items].find(({ kind }) => kind === "file");
@@ -1268,7 +1296,13 @@ async function firstLook() {
   await noDialog();
   if (host) return (await host.asksLook()) && chooseLook();
   if (!navigator.locks) return chooseLook();
-  return navigator.locks.request("writethen-look", { ifAvailable: true }, (lock) => lock && !isLookChosen() && chooseLook());
+  try {
+    return await navigator.locks.request("writethen-look", { ifAvailable: true }, (lock) => lock && !isLookChosen() && chooseLook());
+  } catch (error) {
+    // As with the other tabs, above.
+    if (!(error instanceof DOMException)) throw error;
+    return chooseLook();
+  }
 }
 
 /** Does what opens or closes a panel. The text keeps the keyboard, so a screen reader is told that one came. */
@@ -1496,7 +1530,7 @@ if (host && !host.mute && !MAC) {
     alone = e.key === "Alt" && !e.ctrlKey && !e.shiftKey && !e.metaKey;
     if (alone) return e.preventDefault();
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^\p{L}$/u.test(e.key) || !free()) return;
-    if (!menus.enter(e.key.toLowerCase())) return;
+    if (!menus.enter(keyOf(e))) return;
     e.preventDefault();
     e.stopPropagation();
   }, true);
@@ -1517,7 +1551,7 @@ if (host && !host.mute && !MAC) {
 const EVERYWHERE = [..."sopfgz", ...(MAC ? "" : "y"), ...(host ? "nwq" : "")];
 const isTyped = "input:not([type=checkbox], [type=radio], [type=range]), textarea";
 window.addEventListener("keydown", (e) => {
-  const key = e.key.toLowerCase();
+  const key = keyOf(e);
   if (e.defaultPrevented || e.target === keys || e.altKey || !(MAC ? e.metaKey : e.ctrlKey)) return;
   if (!EVERYWHERE.includes(key) || (e.shiftKey && !"sz".includes(key))) return;
   if ("zy".includes(key) && e.target.matches?.(isTyped)) return;
@@ -1564,15 +1598,18 @@ async function mayClose() {
   closing = false;
   return givenUp;
 }
+/** Another window has kept something, or another tab: this one goes on with that, and does not put its own back there. */
+function takeKept() {
+  if (over) return;
+  readPreferences();
+  inLanguage();
+  spelling.learned(session);
+  act(applyPreferences);
+}
 if (host) {
   host.onclose(close);
   host.onquit(mayClose);
-  host.onkept(() => {
-    readPreferences();
-    inLanguage();
-    spelling.learned(session);
-    act(applyPreferences);
-  });
+  host.onkept(takeKept);
   window.addEventListener("unhandledrejection", ({ reason }) => over || alertBox(reason.message, ["OK"]));
 } else {
   window.addEventListener("unhandledrejection", (e) => {
@@ -1580,6 +1617,7 @@ if (host) {
     e.preventDefault();
     alertBox(e.reason.message, ["OK"]);
   });
+  window.addEventListener("storage", ({ key }) => /^writethen\.(preferences|language|learned|spelling-language)$/.test(key) && takeKept());
   // Without it the page works as well, only not without a network.
   navigator.serviceWorker?.register("worker.js").catch(() => {});
   window.addEventListener("beforeunload", (e) => !over && (changed() || (saving && writes())) && e.preventDefault());
