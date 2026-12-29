@@ -38,14 +38,16 @@ export async function serve(head = "", hear = () => {}) {
     const { pathname } = new URL(request.url, "http://localhost");
     if (request.method === "POST") {
       const [, what] = pathname.split("/host/");
-      if (!what) {
-        hear(await new Response(request).text());
+      const question = what && JSON.parse(decodeURIComponent(what));
+      if (question) asked.push(question.ask);
+      // Null from a page that went away while it was sending, as at the end of a test.
+      const sent = await new Response(request).arrayBuffer().then(Buffer.from, () => null);
+      if (!sent) return;
+      if (!question) {
+        hear(String(sent));
         return response.end();
       }
-      const question = JSON.parse(decodeURIComponent(what));
       const { ask } = question;
-      asked.push(ask);
-      const sent = Buffer.from(await new Response(request).arrayBuffer());
       const answer = (await held.get(ask)?.(question, sent)) ?? answers[ask] ?? 204;
       if (typeof answer === "number") response.statusCode = answer;
       else response.write(answer instanceof Uint8Array ? answer : JSON.stringify(answer));
