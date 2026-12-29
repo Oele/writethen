@@ -534,6 +534,12 @@ impl Test {
         self.page(&second, "and has nothing left to save", "writethen.session.call('changed')", json!(0))
             .await;
         self.expect(fs::read(&copy).unwrap() == before, "opened and saved, the bytes are the same");
+        // Asked for twice, as by a key that is held a little too long, there is one dialog.
+        let twice = "([0, 1].forEach(() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', \
+            { key: 'o', code: 'KeyO', ctrlKey: true, bubbles: true, cancelable: true }))), 0)";
+        self.page(&second, "Open…, and once more", twice, json!(0)).await;
+        self.choose(&copy).await;
+        self.file_dialog(None).await;
         // A file that is open shows its window.
         self.expect(self.app.show_path(copy.clone()).is_ok(), "opened again from the desktop");
         self.windows(2).await;

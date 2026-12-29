@@ -90,6 +90,8 @@ pub struct Window {
     copy: RefCell<Option<Arc<Copy>>>,
     /// It was opened for that copy, and nothing has changed since.
     back: Cell<bool>,
+    /// A dialog for files is open or on its way: whoever asks once more, as nothing shows yet, gets no other one.
+    choosing: Cell<bool>,
     /// Pages are on their way to the printer.
     printing: Cell<bool>,
     /// The print dialog is open, which must not lose its window.
@@ -389,6 +391,7 @@ impl Window {
             own: RefCell::default(),
             back: Cell::new(copy.is_some()),
             copy: RefCell::new(copy),
+            choosing: Cell::new(false),
             printing: Cell::new(false),
             print_dialog: Cell::new(false),
             changed: Cell::new(false),
@@ -582,7 +585,12 @@ impl Window {
     }
 
     async fn choose(&self, title: &str, documents: bool) -> Answer {
-        match dialogs::open(self, title, documents, &self.app.folder(self)).await {
+        if self.choosing.replace(true) {
+            return Answer::Nothing;
+        }
+        let chosen = dialogs::open(self, title, documents, &self.app.folder(self)).await;
+        self.choosing.set(false);
+        match chosen {
             Some(path) => {
                 self.app.remember(&path);
                 // A document has one window.
@@ -787,10 +795,13 @@ impl Window {
                 let used = |path: &Path, kind: usize| {
                     app.in_use(path).is_some_and(|window| !types[kind].own || !Rc::ptr_eq(&window, &self))
                 };
-                let folder = app.folder(&self);
-                let Some(place) = dialogs::save(&self, &now, &folder, &types, chosen, used).await else {
+                if self.choosing.replace(true) {
                     return Answer::Nothing;
-                };
+                }
+                let folder = app.folder(&self);
+                let place = dialogs::save(&self, &now, &folder, &types, chosen, used).await;
+                self.choosing.set(false);
+                let Some(place) = place else { return Answer::Nothing };
                 app.remember(&place.path);
                 let (name, own) = (name(&place.path), app.in_use(&place.path).is_some());
                 let file = app.files.borrow_mut().add(place.path);
