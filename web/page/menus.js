@@ -254,6 +254,8 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     }
     button.addEventListener("click", (e) => {
       close();
+      // As after a click with the mouse: a menu that has gone would leave nothing with the keyboard after a dialog.
+      if (bar.contains(document.activeElement)) focus();
       item.run(commands, e, again);
     });
     return button;
