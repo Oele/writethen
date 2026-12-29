@@ -482,7 +482,9 @@ jobs:
           **In het Nederlands.** Is je computer in het Nederlands, dan is WriteThen dat ook. Hoe alles werkt, lees je in [de handleiding]($page/guide/nl/).
 
           - **Mac:** download **[WriteThen.zip]($files/WriteThen.zip)**. Open de map Downloads, en dubbelklik op WriteThen.zip als je dat daar ziet. Sleep WriteThen naar de map Apps en open het daar. $eerst
-          - **Windows 10 en 11:** download **[WriteThen-windows-x64-setup.exe]($files/WriteThen-windows-x64-setup.exe)**. Edge meldt dat dit bestand niet vaak wordt gedownload. Wijs het aan in de lijst met downloads, klik op de drie puntjes en kies **Behouden**. Klik dan op het pijltje bij **Verwijderen**, kies **Toch behouden** en klik op **Bestand openen**. Komt er een blauw venster met “Uw pc wordt beschermd”, klik dan daarin op **Meer informatie** en op **Toch uitvoeren**. WriteThen wordt automatisch getest op Windows Server 2025. Met de hand is het geprobeerd op Windows 11, op een computer met een ARM-processor, en nog niet op een gewone pc met Windows 10 of 11.
+          - **Windows 10 en 11:** download **[WriteThen Installer.exe](https://get.microsoft.com/installer/download/9P1SCS33Z9HW)** en open het. Microsoft maakt dat bestand. Het haalt WriteThen uit de Microsoft Store, zonder waarschuwingen, en nieuwe versies komen vanzelf. De Store kan een paar dagen achterlopen.
+            - Wil je de versie van deze pagina, download dan [WriteThen-windows-x64-setup.exe]($files/WriteThen-windows-x64-setup.exe). Edge meldt dat dit bestand niet vaak wordt gedownload. Wijs het aan in de lijst met downloads, klik op de drie puntjes en kies **Behouden**. Klik dan op het pijltje bij **Verwijderen**, kies **Toch behouden** en klik op **Bestand openen**. Komt er een blauw venster met “Uw pc wordt beschermd”, klik dan daarin op **Meer informatie** en op **Toch uitvoeren**.
+            - WriteThen wordt automatisch getest op Windows Server 2025. Met de hand is het geprobeerd op Windows 11, op een computer met een ARM-processor, en nog niet op een gewone pc met Windows 10 of 11.
           - **Linux:** voor Ubuntu 22.04, Debian 12 en nieuwer download je **[WriteThen-amd64.deb]($files/WriteThen-amd64.deb)**. Open het met het softwarecentrum. Heb je een ander Linux met Flatpak, typ dan \`flatpak install $page/linux/WriteThen.flatpakref\`. Nieuwe versies komen daarna mee met de gewone updates van je computer.
 
           ## On a Mac
@@ -495,9 +497,11 @@ jobs:
 
           ## On Windows
 
-          For Windows 10 and 11. Edge and Windows do not know WriteThen yet, so they warn you.
+          For Windows 10 and 11. Download **[WriteThen Installer.exe](https://get.microsoft.com/installer/download/9P1SCS33Z9HW)** and open it. Microsoft makes that file. It gets WriteThen from the Microsoft Store, without warnings, and new versions come by themselves. The Store can be a few days behind.
 
-          1. Download **[WriteThen-windows-x64-setup.exe]($files/WriteThen-windows-x64-setup.exe)**. Edge says that it isn't commonly downloaded. Point at it in the list of downloads, click the three dots and choose **Keep**.
+          If you want the version of this page, there is an installer of our own. Edge and Windows do not know it yet, so they warn you.
+
+          1. Download [WriteThen-windows-x64-setup.exe]($files/WriteThen-windows-x64-setup.exe). Edge says that it isn't commonly downloaded. Point at it in the list of downloads, click the three dots and choose **Keep**.
           2. Click the small arrow at **Delete** and choose **Keep anyway**. Then click **Open file**.
           3. If a blue window says “Windows protected your PC”, click **More info** in it, then **Run anyway**.
 
