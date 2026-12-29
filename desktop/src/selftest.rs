@@ -525,6 +525,16 @@ impl Test {
         // A file that is open shows its window.
         self.expect(self.app.show_path(copy.clone()).is_ok(), "opened again from the desktop");
         self.windows(2).await;
+        // So does one whose page still comes, for whoever clicks once more as nothing shows yet.
+        let impatient = self.folder.join("impatient.wn");
+        fs::copy(&copy, &impatient).unwrap();
+        for _ in 0..2 {
+            self.expect(self.app.show_path(impatient.clone()).is_ok(), "opened twice, one after the other");
+        }
+        let third = self.newest(3).await;
+        self.page(&third, "one window shows it", "document.title", json!("impatient.wn – WriteThen")).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(2).await;
 
         // Everything goes from window to window, and text and RTF to other programs.
         self.front(window).await;

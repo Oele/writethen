@@ -81,6 +81,8 @@ pub struct Window {
     asked: Cell<bool>,
     /// What it was opened for.
     opened: Cell<Option<usize>>,
+    /// The file of that, until it is the document, cannot be read, or somebody has written something else meanwhile.
+    coming: RefCell<Option<PathBuf>>,
     /// It was made for a new document, and may take a file in its place.
     new: bool,
     own: RefCell<Option<Own>>,
@@ -277,11 +279,13 @@ impl App {
         self.quits.borrow().is_some()
     }
 
-    /// The window whose document this file is.
+    /// The window whose document this file is, or will be once its page has come up.
     fn in_use(&self, path: &Path) -> Option<Rc<Window>> {
         let (there, real) = (Stamp::of(path)?, system::real(path));
-        let same = |own: &Own| there.same_file(&own.path) || system::real(&own.path) == real;
-        self.windows().into_iter().find(|window| window.own.borrow().as_ref().is_some_and(same))
+        let same = |file: PathBuf| there.same_file(&file) || system::real(&file) == real;
+        self.windows()
+            .into_iter()
+            .find(|window| window.file().or_else(|| window.coming.borrow().clone()).is_some_and(same))
     }
 
     /// Asks the desktop not to log out while a document has changes that are not saved.
@@ -369,6 +373,8 @@ impl Window {
         if app.trial {
             start.push_str(FAULTS);
         }
+        let file = opened.filter(|_| copy.is_none());
+        let coming = file.and_then(|file| app.files.borrow().path(file).map(Path::to_owned));
         let window = Rc::new(Self {
             app: app.clone(),
             frame: Frame::new(app, title, place, &start),
@@ -378,6 +384,7 @@ impl Window {
             loaded: Cell::new(false),
             asked: Cell::new(false),
             opened: Cell::new(opened),
+            coming: RefCell::new(coming),
             new: opened.is_none(),
             own: RefCell::default(),
             back: Cell::new(copy.is_some()),
@@ -595,6 +602,7 @@ impl Window {
             system::was_opened(&own.path);
         }
         *self.own.borrow_mut() = own;
+        self.coming.take();
         // The window's place is kept for this file from now on.
         self.moved();
     }
@@ -700,9 +708,13 @@ impl Window {
                 }
                 Answer::Json(there.into_iter().map(|path| self.handed(path)).collect())
             }
-            Ask::Read { file } => {
-                app.files.borrow_mut().read(file).map_or_else(Answer::failed, Answer::Bytes)
-            }
+            Ask::Read { file } => match app.files.borrow_mut().read(file) {
+                Ok(bytes) => Answer::Bytes(bytes),
+                Err(error) => {
+                    self.coming.take();
+                    Answer::failed(error)
+                }
+            },
             Ask::Show { file } => {
                 app.show(file);
                 Answer::Nothing
@@ -745,6 +757,7 @@ impl Window {
             }
             Ask::Changed { changed } => {
                 self.changed.set(changed);
+                self.coming.borrow_mut().take_if(|_| changed);
                 app.hold();
                 Answer::Nothing
             }
