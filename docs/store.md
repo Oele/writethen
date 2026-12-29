@@ -46,6 +46,14 @@ The owner does this, once. An AI agent must not make the account ([opening an ac
    - *Submission options*: why it needs `runFullTrust`, and a word for whoever tries it out.
 5. *Submit to the Store*. It is looked at within three working days ([certification](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-certification-process)).
 
+## Without opening the Store
+
+Microsoft makes a small installer for every free application in its Store, signed by Microsoft: <https://get.microsoft.com/installer/download/9P1SCS33Z9HW> downloads `WriteThen Installer.exe` at once ([how it works](https://learn.microsoft.com/en-us/windows/apps/distribute-through-store/how-to-use-store-web-installer-for-distribution)). It gets the same package from the Store and opens WriteThen.
+
+It was tried on 29 December 2026 on GitHub's `windows-11-arm`, with SmartScreen as Windows has it and the file marked as one from the internet. WriteThen was open 22 seconds after the installer was started, without a warning, a question or a Microsoft account. On the same computer our own `WriteThen-windows-x64-setup.exe` brought *Windows protected your PC*. Those computers of GitHub do not let the Store reach Windows Update, through which it installs. With that rule still there the installer only opened the Store. On Windows Server, which has no Store, it opened the page in Edge. Not tried: Windows 10, and the download in Edge itself.
+
+Signing our own installer would not take the warning away at first. Windows shows it until enough people have used a file, or others with the same signature, without harm ([reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation), read on 29 December 2026).
+
 ## A next version
 
 By hand, with a program that main has published:

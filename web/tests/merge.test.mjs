@@ -104,6 +104,15 @@ pageTest("merging to the printer, and Cancel", async (tab) => {
   await tab.shows(letter);
 });
 
+// As Excel saves a CSV file where numbers have a comma.
+pageTest("a list with semicolons", async (tab) => {
+  await tab.type("«DATA people.csv»Dear «Name» of «City», € «Amount»");
+  await merge(tab, "New Document");
+  await give(tab, "people.csv", "\ufeffName;City;Amount\r\nAnn;\"Rome; Italy\";12,50\r\nBob;Oslo;1.250,00\r\n");
+  await take(tab);
+  await tab.shows("Dear Ann of Rome; Italy, € 12,50\nDear Bob of Oslo, € 1.250,00");
+});
+
 for (const classic of [false, true]) {
   pageTest(`a header on the second page of each letter, in ${classic ? "Classic" : "Modern"}`, async (tab) => {
     await tab.type("«DATA people.txt»Dear «Name»");
