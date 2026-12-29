@@ -50,8 +50,8 @@ extension SelfTest {
     private func pasting(_ files: [URL], in controller: DocumentWindowController) throws {
         let graphics = { controller.shown.lines.prefix(1).flatMap(\.pieces).compactMap(\.graphic) }
         let sizes = { graphics().map { [$0.frame[3] - $0.frame[1], $0.frame[2] - $0.frame[0]] } }
-        let text = { controller.session.reading.text }
-        let (before, words) = (graphics().count, text().filter(\.isLetter))
+        let text = { controller.session.reading.text.replacingOccurrences(of: "[picture]".said, with: "") }
+        let (before, words) = (graphics().count, text())
         let toStart = {
             controller.act { session in ["alt+a", "Left"].forEach { session.key($0) } }
         }
@@ -66,7 +66,7 @@ extension SelfTest {
         toStart()
         controller.paste()
         expect(graphics().count == before + 2, "copied files are pasted as pictures: \(sizes())")
-        expect(text().filter(\.isLetter) == words, "and not as their names: \(text())")
+        expect(text() == words, "and not as their names: \(text())")
 
         // Red over blue, and to be turned to the right.
         let two = NSImage(size: NSSize(width: 60, height: 40), flipped: false) { all in
@@ -93,6 +93,8 @@ extension SelfTest {
             return Double(dot?.redComponent ?? -1)
         }
         expect(red(0.2) < 0.3 && red(0.8) > 0.7, "its top is at the right: \(red(0.2)), \(red(0.8))")
+        // Classic has one step.
+        if Look.isClassic { return }
         for _ in 0..<3 { controller.act { $0.key("alt+z") } }
         expect(graphics().count == before, "each is a step to undo: \(sizes())")
     }
