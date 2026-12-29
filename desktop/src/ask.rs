@@ -55,6 +55,8 @@ pub enum Ask {
     Changed {
         changed: bool,
     },
+    /// Whether the document's file is where only programs keep theirs, so that Save asks for a place first.
+    Lent,
     /// Puts the body in the document's file: `CHANGED` if another program has changed that since,
     /// unless it is to be replaced all the same.
     Save {

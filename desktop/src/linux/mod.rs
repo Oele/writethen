@@ -218,6 +218,12 @@ pub fn home() -> PathBuf {
     glib::home_dir()
 }
 
+/// The folders where programs alone keep files.
+pub fn of_programs() -> [PathBuf; 5] {
+    let home = home();
+    [env::temp_dir(), "/tmp".into(), "/var/tmp".into(), home.join(".cache"), home.join(".var/app")]
+}
+
 /// A file as an address, `file://…`, and back.
 pub fn address(path: &Path) -> Option<String> {
     Some(glib::filename_to_uri(path, None).ok()?.into())

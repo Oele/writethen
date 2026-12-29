@@ -64,6 +64,13 @@ pub fn name(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+/// Whether a file is in one of these folders, however deep.
+pub fn is_in(path: &Path, folders: &[PathBuf]) -> bool {
+    let plain = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let path = plain(path);
+    folders.iter().any(|folder| folder.is_absolute() && path.starts_with(plain(folder)))
+}
+
 /// What went wrong, without the number Rust puts behind it, and to go on after it.
 pub fn why(error: &io::Error) -> String {
     let text = error.to_string();
@@ -203,6 +210,19 @@ pub mod tests {
         assert_ne!(Stamp::of(&file), Some(before));
         assert_eq!(folder.names(), ["letter.wn"]);
         assert!(replace(&folder.0.join("none/letter.wn"), b"two").is_err());
+    }
+
+    #[test]
+    fn what_is_in_a_folder() {
+        let folder = Folder::new("in");
+        let deep = folder.0.join("of a letter");
+        fs::create_dir(&deep).unwrap();
+        fs::write(deep.join("invitation.wn"), "").unwrap();
+        let is_in = |path: &Path, other: &Path| is_in(path, &[other.to_owned()]);
+        assert!(is_in(&deep.join("invitation.wn"), &folder.0));
+        // One that has gone meanwhile too.
+        assert!(is_in(Path::new("/there was/one.wn"), Path::new("/there was")) || cfg!(windows));
+        assert!(!is_in(&folder.0, &deep) && !is_in(&deep.join("invitation.wn"), Path::new("")));
     }
 
     #[test]

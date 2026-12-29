@@ -39,12 +39,12 @@ use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockR
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR_CONTENTTYPE, AssocQueryStringW, FOLDERID_Documents, KF_FLAG_DEFAULT,
-    PathCreateFromUrlW, SHARD_PATHW, SHAddToRecentDocs, SHGetKnownFolderPath, ShellExecuteW,
+    ASSOCF_NONE, ASSOCSTR_CONTENTTYPE, AssocQueryStringW, FOLDERID_Documents, FOLDERID_LocalAppData,
+    KF_FLAG_DEFAULT, PathCreateFromUrlW, SHARD_PATHW, SHAddToRecentDocs, SHGetKnownFolderPath, ShellExecuteW,
     UrlCreateFromPathW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR, Result as Done, w};
+use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, Result as Done, w};
 use writethen_core::view::Rect;
 
 use crate::kept::Kept;
@@ -240,9 +240,19 @@ fn move_in([roaming, data, local, unsaved]: &[PathBuf; 4]) -> io::Result<()> {
 }
 
 pub fn documents() -> Option<PathBuf> {
+    known(&FOLDERID_Documents)
+}
+
+/// The folders where programs alone keep files. Outlook has one for what came with a letter in the second.
+pub fn of_programs() -> Vec<PathBuf> {
+    [env::temp_dir()].into_iter().chain(known(&FOLDERID_LocalAppData)).collect()
+}
+
+/// Where Windows has a folder of the user's.
+fn known(folder: &GUID) -> Option<PathBuf> {
     // SAFETY: the text is this program's to free.
     unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None).ok()?;
+        let path = SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None).ok()?;
         let folder = path.to_hstring().to_os_string().into();
         CoTaskMemFree(Some(path.0.cast()));
         Some(folder)

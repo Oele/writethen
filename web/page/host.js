@@ -96,6 +96,8 @@ export const host = start ? {
   adopt: (given) => askNow({ ask: "adopt", file: given?.id }),
   /** The document has changes that are not saved, or has none any more. */
   changed: (changed) => ask({ ask: "changed", changed }),
+  /** Whether its file is one of a program for mail, which nobody finds again: Save asks for a place first. */
+  lent: () => JSON.parse(askNow({ ask: "lent" }).text),
   /** Saves in that file: null, or {changed, message}. `changed`: another program has changed the
       file, and `replace` was not said. */
   save: (bytes, replace) => put({ ask: "save", replace }, bytes),

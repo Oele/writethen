@@ -852,6 +852,7 @@ impl Test {
         self.rich_text(&window).await;
         self.mac_write(&window).await;
         self.word(&window).await;
+        self.out_of_a_letter(&window).await;
         self.usual_printer(&window);
         self.printing(&window).await;
         self.no_even_page(&window).await;

@@ -193,6 +193,22 @@ pageTest("a picture's file is pasted, and not the name that the Finder puts besi
   assert.deepEqual(await sizes(tab), [[40, 20]]);
 });
 
+pageTest("a picture copied in Safari is pasted, and not where it comes from", async (tab) => {
+  const paste = (text, address) => tab.page.evaluate(([text, address, bytes]) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    data.setData("text/uri-list", address);
+    data.items.add(new File([new Uint8Array(bytes)], "image.png", { type: "image/png" }));
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [text, address, [...png(40, 20)]]);
+  await paste("https://example.org/a tulip.png", "https://example.org/a%20tulip.png");
+  await becomes("the picture", () => sizes(tab), [[40, 20]]);
+  assert.equal((await tab.text()).includes("example"), false);
+  await paste("A tulip", "https://example.org/a%20tulip.png");
+  await tab.shows("A tulip");
+  assert.deepEqual(await sizes(tab), [[40, 20]]);
+});
+
 /** The PNG files in RTF, each with its width and height and the pixels to the metre. */
 const pngsIn = (rtf) => [...rtf.matchAll(/\\shppict\{\\pict\\pngblip[^\n]*\n([0-9a-f\n]+)\}\}\{\\nonshppict\{\\pict\\macpict/g)].map(([, hex]) => {
   const bytes = Buffer.from(hex.replaceAll("\n", ""), "hex");

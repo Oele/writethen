@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use writethen_core::arrangement::Arrangement;
 
 use crate::ask::{Answer, Ask, CHANGED, parse};
-use crate::files::{Files, Stamp, beside, name, replace, why};
+use crate::files::{Files, Stamp, beside, is_in, name, replace, why};
 use crate::kept::{AT_START, Kept, LOOK};
 use crate::page::{self, Response};
 use crate::places::Place;
@@ -53,6 +53,16 @@ pub struct App {
 struct Own {
     path: PathBuf,
     stamp: Option<Stamp>,
+    /// It was opened out of a letter: a program for mail has it in a folder of its own, where nobody finds it again.
+    is_lent: bool,
+}
+
+impl Own {
+    /// A file that was opened, as it was when it was read.
+    fn opened(path: PathBuf, stamp: Option<Stamp>) -> Self {
+        let is_lent = is_in(&system::real(&path), &system::of_programs());
+        Self { path, stamp, is_lent }
+    }
 }
 
 pub struct Window {
@@ -282,7 +292,8 @@ impl App {
 
     /// The folder a dialog starts in.
     fn folder(&self, window: &Window) -> PathBuf {
-        let own = window.own.borrow().as_ref().and_then(|own| Some(own.path.parent()?.to_owned()));
+        let own = window.own.borrow();
+        let own = own.as_ref().filter(|own| !own.is_lent).and_then(|own| Some(own.path.parent()?.to_owned()));
         own.or_else(|| self.folder.borrow().clone())
             .or_else(system::documents)
             .filter(|folder| folder.is_dir())
@@ -594,9 +605,11 @@ impl Window {
         let Some(file) = about.and_then(|about| about.file) else { return };
         let Some(path) = file.path() else { return };
         // Else Save As… starts where it was.
-        self.app.remember(&path);
+        if !is_in(&system::real(&path), &system::of_programs()) {
+            self.app.remember(&path);
+        }
         if file.is_the_same() && self.app.in_use(&path).is_none() {
-            *self.own.borrow_mut() = Some(Own { stamp: Stamp::of(&path), path });
+            *self.own.borrow_mut() = Some(Own::opened(path.clone(), Stamp::of(&path)));
         }
     }
 
@@ -727,7 +740,7 @@ impl Window {
                 {
                     self.go(place);
                 }
-                self.adopt(read.map(|(path, stamp)| Own { path, stamp }));
+                self.adopt(read.map(|(path, stamp)| Own::opened(path, stamp)));
                 Answer::Nothing
             }
             Ask::Changed { changed } => {
@@ -735,6 +748,7 @@ impl Window {
                 app.hold();
                 Answer::Nothing
             }
+            Ask::Lent => Answer::Json(json!(self.own.borrow().as_ref().is_some_and(|own| own.is_lent))),
             Ask::Save { replace } => self.save(&body, replace),
             Ask::KeepCopy { name, format } => {
                 self.keep_copy(name, format, body).await;
@@ -774,7 +788,7 @@ impl Window {
                 };
                 let done = write(&path, &body);
                 if done.is_ok() && own {
-                    self.adopt(Some(Own { stamp: Stamp::of(&path), path }));
+                    self.adopt(Some(Own { stamp: Stamp::of(&path), path, is_lent: false }));
                 }
                 done.into()
             }

@@ -392,6 +392,12 @@ async function pasteImage(image) {
     beside which there is a text with their names. A page
     may read text and pictures only; the formats come from the tab that copied it. Where the browser refuses, `guess`
     takes what that copied last. */
+/** Whether a text beside a copied picture is only where that comes from, as Safari has it, which may write some of its
+    signs in another way there. */
+function isAddress(text, address) {
+  const scheme = address?.match(/^[a-z][a-z\d+.-]*:/i)?.[0];
+  return !!scheme && !!text?.startsWith(scheme) && !/[\r\n]/.test(text.trim());
+}
 async function onClipboard(guess = true) {
   if (host) {
     const { all, text, image, rtf, files } = host.clipboard();
@@ -401,7 +407,8 @@ async function onClipboard(guess = true) {
   if (!items && !(guess && latest.all)) return [];
   const [item] = items ?? [];
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
-  const text = await (await read("text/plain"))?.text();
+  const own = await (await read("text/plain"))?.text();
+  const text = isAddress(own, await (await read("text/uri-list"))?.text()) && item.types.includes("image/png") ? "" : own;
   const image = text ? null : await read("image/png");
   if (image && (await isOurs(image))) return [latest.all, ""];
   return [!image && (!text || text === latest.text) ? latest.all ?? null : null, text, image];
@@ -470,7 +477,8 @@ keys.addEventListener("paste", (e) => {
   const files = [...e.clipboardData.files];
   // The Finder puts the name of a file beside it.
   const isName = (line) => files.some((file) => file.name.normalize() === line.split("/").pop().normalize());
-  const image = !all && (!text || text.split(/[\r\n]+/).every(isName)) && files.find((file) => file.type.startsWith("image/"));
+  const isBeside = !text || isAddress(text, e.clipboardData.getData("text/uri-list")) || text.split(/[\r\n]+/).every(isName);
+  const image = !all && isBeside && files.find((file) => file.type.startsWith("image/"));
   if (image) pasteImage(image);
   else if (rtf && !all) pasteRtf(new TextEncoder().encode(rtf), text);
   else paste(all, text);
@@ -1003,7 +1011,7 @@ async function make(isWord, name, replaces, sure) {
 async function saveNow() {
   // A document without a file: the browser asks for that, or WriteThen for a name.
   const asks = !onDisk && writes();
-  if (!named && !asks) return saveAsNow();
+  if ((!named && !asks) || (named && host?.lent())) return saveAsNow();
   const proposed = word ? name : named ? fileName(name) : withExtension(name, 0);
   const { bytes, copy, agree } = await make(word, name, true);
   if (copy) return saveAsNow(true);

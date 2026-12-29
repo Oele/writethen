@@ -671,6 +671,40 @@ impl Test {
         self.front(window).await;
     }
 
+    /// A program for mail opens what came with a letter in a folder of its own, where nobody finds it again: Save
+    /// asks where to put it, among the user's documents, and goes on there.
+    pub async fn out_of_a_letter(&self, window: &Window) {
+        let place = std::env::temp_dir().join(format!("writethen-letter-{}", std::process::id()));
+        fs::create_dir_all(&place).unwrap();
+        for (from, name) in [("letter.wn", "invited.wn"), ("to Word.docx", "invited.docx")] {
+            let (file, kept) = (place.join(name), self.folder.join(name));
+            fs::copy(self.folder.join(from), &file).unwrap();
+            let before = fs::read(&file).unwrap();
+            self.expect(self.app.show_path(file.clone()).is_ok(), &format!("{name} of a letter"));
+            let second = self.newest(2).await;
+            let title = json!(format!("{name} – WriteThen"));
+            self.page(&second, "it opens", "document.title", title.clone()).await;
+            self.write("Mine. ").await;
+            self.press(&["ctrl+s"]).await;
+            self.save_as(Some(name), 0, None).await;
+            let changed = "writethen.session.call('changed')";
+            self.page(&second, "Save asks where to put it", changed, json!(0)).await;
+            self.expect(fs::read(&file).unwrap() == before, "the letter's own is as it was");
+            let first = fs::read(&kept).unwrap_or_default();
+            self.expect(!first.is_empty() && first != before, "and the document is there");
+            self.write("More. ").await;
+            self.press(&["ctrl+s"]).await;
+            self.page(&second, "from then on it is saved there", changed, json!(0)).await;
+            self.expect(fs::read(&kept).is_ok_and(|now| now != first), "without a question");
+            self.page(&second, "with its name", "document.title", title).await;
+            self.press(&["ctrl+w"]).await;
+            self.windows(1).await;
+            fs::remove_file(&file).unwrap();
+        }
+        fs::remove_dir(&place).unwrap();
+        self.front(window).await;
+    }
+
     /// A document of Word: opened, with what it does not have of the file, and saved in its place or beside it.
     pub async fn word(&self, window: &Window) {
         let docx = include_bytes!("../../core/tests/files/edited.docx");
