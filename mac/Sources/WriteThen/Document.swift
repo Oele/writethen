@@ -299,16 +299,32 @@ final class Document: NSDocument {
         panel.accessoryView = row
         panel.allowedContentTypes = [format.type]
         if fileURL == nil, let folder = madeOf?.deletingLastPathComponent(), Self.isOwn(folder) { panel.directoryURL = folder }
+        if isLent { panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first }
         return true
     }
 
-    /// Whether somebody keeps files in that folder: a program for mail has what came with a letter in one of its own,
-    /// where nobody finds a document again. iCloud Drive and its like are in the Library too.
+    /// Whether somebody keeps files in that folder.
     static func isOwn(_ folder: URL) -> Bool {
-        let folders = Set(folder.resolvingSymlinksInPath().pathComponents)
-        let ofPrograms = folders.contains("Library") && folders.isDisjoint(with: ["Mobile Documents", "CloudStorage"])
-        let isTemporary = folders.isSuperset(of: ["var", "folders"])
-        return !ofPrograms && !isTemporary && FileManager.default.isWritableFile(atPath: folder.path)
+        !isOfPrograms(folder) && FileManager.default.isWritableFile(atPath: folder.path)
+    }
+
+    /// Whether programs alone keep files there: one for mail has what came with a letter in such a folder, where nobody
+    /// finds a document again. iCloud Drive and its like are in the Library too.
+    private static func isOfPrograms(_ folder: URL) -> Bool {
+        let path = folder.resolvingSymlinksInPath().pathComponents
+        let home = FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().pathComponents
+        if path.starts(with: home + ["Library"]) {
+            return !["Mobile Documents", "CloudStorage"].contains(path.dropFirst(home.count + 1).first)
+        }
+        // "/var" is a link to "/private/var", which not every path is told by.
+        return path.drop { ["/", "private"].contains($0) }.starts(with: ["var", "folders"])
+    }
+
+    /// Where the user has put the document with Save.
+    private var chosen: URL?
+    /// It was opened out of a letter: Save asks where to put it, as with a new one.
+    private var isLent: Bool {
+        fileURL.map { $0 != chosen && Self.isOfPrograms($0.deletingLastPathComponent()) } == true
     }
 
     /// The kinds of file to choose from: WriteNow's list in Classic. In Modern the older ones stand last, below a line.
@@ -358,6 +374,9 @@ final class Document: NSDocument {
     /// here, as macOS cannot show the save panel for the copy once it has begun to save.
     override func save(withDelegate delegate: Any?, didSave: Selector?, contextInfo: UnsafeMutableRawPointer?) {
         makesCopy = false
+        if isLent {
+            return runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSave, contextInfo: contextInfo)
+        }
         guard isOfWord, let name = fileURL?.lastPathComponent, let window = controller?.window, let lost = lost(replaces: true)
         else { return super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo) }
         let (text, more, buttons) = question(name, lost, replaces: true)
@@ -420,6 +439,7 @@ final class Document: NSDocument {
             if error == nil, !copy, operation != .saveToOperation, operation != .autosaveElsewhereOperation {
                 if goesOn { session.markDocxSaved() } else { session.markSaved() }
                 self?.makesCopy = false
+                if operation == .saveAsOperation { self?.chosen = url }
                 self?.forgetCopy()
             }
             // Of a .docx that a document goes on in it was asked.
