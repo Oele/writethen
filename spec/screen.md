@@ -232,8 +232,8 @@ This is WriteThen's own; WriteNow has nothing of the kind, and nothing here was 
 
 WriteThen draws the text, and a drawing says nothing to a screen reader. So the core gives a shell the text beside it (`wt_reading_json`, `core/src/session/reader.rs`), and the shell puts that where the system looks for text:
 
-- In the main text it is the page with the insertion point; in a header, a footer, a footnote or a cell, the hundred lines round it.
-- Every line drawn is a line of it, so that a reader that goes by lines says what stands on the screen. A line that Return did not end has a line break there all the same.
+- In the main text it is the page with the insertion point; in a header, a footer, a footnote or a cell, the hundred lines round it. Reading aloud ends where the text does. So where the system says that somebody listens, as the Mac and Windows do, it is twenty pages at a time (`wt_set_reads`): most of an hour. Not all of a long text, and not for everybody, as it is worked out after each key.
+- Every line drawn is a line of it, so that a reader that goes by lines says what stands on the screen. A line that Return did not end has a line break there all the same, but not on the Mac, where VoiceOver would stop in the middle of a sentence: there the view tells where the lines are.
 - A note's number, a page number, a date and a time are the text they show. What has no text is a name in brackets: `[picture]`, `[footnote 2]`, `[table of 2 rows and 3 columns]`. A table's text comes when the insertion point is in the cell.
 - With it come the selection and the end of it that moves, and the place: "Page 2", "Footnote 1", "Table, row 1, column 2". The place is said when it changes.
 - The other way round, what the reader or a braille display selects there is selected in the document (`wt_read_at`), and text that a voice or a correcting keyboard changes there is typed over in the document.
@@ -261,7 +261,15 @@ The Windows application was tried with NVDA 2026.3.3 on Windows Server 2025, als
 - To NVDA a page is a text to go through with keys of its own. After an Escape in the text the letters typed were such keys, and were lost. The application's page is a program to it (`role=application`), and gets Escape and the letters itself.
 - NVDA tells how letters look by the field's own font. The field has that of the insertion point, its size, style and alignment.
 
-Open: NVDA's "say all" ends with the page, as the field has no more in it; the arrows go on to the next. In dialogs it keeps to keys of its own, so that the arrows do not go through the table formats. After Go to Page it reads the line of the insertion point, which stays where it was. Narrator and JAWS were not tried, nor VoiceOver on the Mac.
+The Mac application was tried with VoiceOver on macOS 15 and 26, by the words that it says: nine runs, with TextEdit beside it to compare with. What the application does for it:
+
+- VoiceOver gives the keyboard to each window that comes. The table's tools and Check Spelling, which leave it to the text, do not take it then, but for F6 and the mouse.
+- It says what is at the insertion point for each thing that it is told of, and breaks the first off for the second. So it is told only of what has changed: the text, the selection, or both.
+- Of another text it says nothing by itself. The line in it is said with the place: "Page 2, The garden in summer". While VoiceOver reads on by itself nothing is said, as that would end it.
+- What the first start asks, and what is told after a crash, is said two seconds after the window has come. VoiceOver begins with the button that has the keyboard, and drops what it was told before that.
+- It takes a text for one to type in only if its value can be set from outside.
+
+Open, everywhere: after Go to Page the line of the insertion point is read, which stays where it was. The number at the head of a note is read with its first word, as "1A note". With NVDA: in dialogs it keeps to keys of its own, so that the arrows do not go through the table formats. With VoiceOver: a page in Print Preview says nothing when it is pressed. With Orca and in a browser reading aloud ends with the page, and the arrows go on to the next: neither tells the page that somebody listens. Narrator, JAWS and braille were not tried.
 
 ## Left out
 

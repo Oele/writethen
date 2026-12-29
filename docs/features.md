@@ -283,7 +283,7 @@ WriteNow has none of this but the keys of its commands.
 
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
-| The text, the selection and the place for a screen reader | yes | yes | yes | yes | With how letters look after a command that changes it. Linux was tried with Orca and Windows with NVDA, by what their logs say that they speak. On the Mac and the page no screen reader was, only what one asks the system for was looked at. |
+| The text, the selection and the place for a screen reader | yes | yes | yes | yes | With how letters look after a command that changes it. Tried with VoiceOver, Orca and NVDA, by the words that they speak; of the page in a browser only what a screen reader asks for was looked at. Reading aloud goes on over the pages on the Mac and Windows; on Linux and the web it ends with the page. |
 | Menus without a mouse | yes | yes | yes | yes | Mac: macOS's own. The others: F10 and the arrows; on Windows also Alt. |
 | The ruler without a mouse | yes | yes | yes | yes | F6, Tab and the arrows; on the Mac also ⌃Tab. |
 | Dialogs, panels and buttons with names and states for a screen reader | yes | yes | yes | yes | |
