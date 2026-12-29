@@ -94,6 +94,28 @@ pageTest("an image goes in as large as it is, or as wide as the text", async (ta
   await becomes("Backspace", () => sizes(tab), [[240, 160]]);
 });
 
+pageTest("a photograph that a telephone took on its side stands upright", async (tab) => {
+  // Red over blue, and to be turned to the right: the red is at the right then.
+  const lying = Buffer.from(await tab.page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 60, height: 40 });
+    const c = canvas.getContext("2d");
+    ["#f00", "#00f"].forEach((colour, k) => {
+      c.fillStyle = colour;
+      c.fillRect(0, 20 * k, 60, 20);
+    });
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 1));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }));
+  const turned = [0x4d, 0x4d, 0, 42, 0, 0, 0, 8, ...words(1, 0x112, 3, 0, 1, 6, 0), 0, 0, 0, 0];
+  const exif = [...Buffer.from("Exif\0\0"), ...turned];
+  const photo = Buffer.from([...lying.subarray(0, 2), 0xff, 0xe1, ...words(exif.length + 2), ...exif, ...lying.subarray(2)]);
+  await tab.choose("#insert-file", "photo.jpg", photo);
+  await becomes("its size", () => sizes(tab), [[40, 60]]);
+  const [at] = await pictures(tab);
+  const red = async (x) => Number((await colour(tab, at.x + x, at.y + 30)).split(",")[0]);
+  await becomes("its colours", async () => [await red(10) < 60, await red(30) > 200], [true, true]);
+});
+
 pageTest("a picture that is dragged shows its place in the text, and goes there", async (tab) => {
   await tab.type("Alpha\nbravo\ncharlie");
   const inserted = async () => (await tab.view()).caret;
