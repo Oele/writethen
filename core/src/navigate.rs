@@ -259,6 +259,14 @@ impl Layout {
         Position::new(paragraph, best.0)
     }
 
+    /// The end of a line without a space there, as after a hyphen, in a word longer than a line or in Chinese: the
+    /// next line's start is the same place.
+    pub(crate) fn unspaced_end(&self, story: &Story, paragraph: usize, line: usize) -> Option<Position> {
+        let end = self.paragraphs[paragraph].get(line + 1)?.range.start;
+        let last = story.paragraphs[paragraph].text()[..end].chars().next_back()?;
+        (!last.is_whitespace()).then(|| Position::new(paragraph, end))
+    }
+
     /// The line before (`-1`) or after (`1`) a line, across paragraphs.
     pub(crate) fn step(&self, paragraph: usize, line: usize, dir: i32) -> Option<(usize, usize)> {
         if dir < 0 {

@@ -54,6 +54,31 @@ pageTest("Modern's keys that move the insertion point, select and delete", async
   assert.equal(await leaves(tab, "Control+End", "Control+Backspace"), TEXT.slice(0, -5));
 });
 
+// The next line starts at the same place, and there the insertion point showed.
+pageTest("End on a line that ends without a space", async (tab) => {
+  await tab.fill("a".repeat(250));
+  const { keyboard } = tab.page;
+  const caret = () => tab.page.evaluate(() => {
+    const { caret, lines } = window.writethen.view;
+    return [lines.findIndex((line) => caret.y < line.top + line.height), Math.round(caret.x)];
+  });
+  await keyboard.press("Control+Home");
+  const [, left] = await caret();
+  await keyboard.press("End");
+  const [line, end] = await caret();
+  assert.ok(line === 0 && end > left + 300, `${line}, ${end}`);
+  await keyboard.press("ArrowDown");
+  assert.equal((await caret())[0], 1);
+  await keyboard.press("Home");
+  assert.deepEqual(await caret(), [1, left]);
+  await keyboard.press("ArrowUp");
+  await keyboard.press("End");
+  await keyboard.press("End");
+  assert.deepEqual(await caret(), [0, end]);
+  const selected = await selects(tab, "Shift+Home");
+  assert.equal(selected.length, await tab.page.evaluate(() => window.writethen.view.lines[0].pieces.map((p) => p.text).join("").length));
+});
+
 pageTest("Modern's keys for the text on a Mac's keyboard", async (tab) => {
   await asMac(tab);
   await tab.fill(TEXT);

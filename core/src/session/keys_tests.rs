@@ -386,6 +386,56 @@ fn raised_and_lowered() {
     assert_eq!(defined(&s), was + 1);
 }
 
+/// Where a line ends without a space the next one starts at the same place. End and a click behind the line go to its
+/// end, and not before its last character as in WriteNow.
+#[test]
+fn the_end_of_a_line_without_a_space() {
+    let shown = |s: &S| s.view().caret.map(|c| (c.x, c.y)).unwrap();
+    let mut s = with(&"a".repeat(100));
+    s.set_habits(Habits::Today);
+    let start = shown(&s);
+    let (end, height) = ((start.0 + 460.0, start.1), s.view().caret.unwrap().height);
+    assert_eq!(after(&mut s, &["alt+Right", "alt+Right"]), [(0, 46); 2]);
+    assert_eq!(shown(&s), end);
+    assert_eq!(after(&mut s, &["alt+Left", "alt+Right", "Left"]), [(0, 0), (0, 46), (0, 45)]);
+    // Up and down from there, and on along the text.
+    let moved = after(&mut s, &["alt+Right", "Down", "Up", "alt+Right", "Right", "Left"]);
+    assert_eq!(moved, [(0, 46), (0, 91), (0, 45), (0, 46), (0, 47), (0, 46)]);
+    assert_eq!(shown(&s), (start.0, start.1 + height));
+    // To select, back and on again.
+    select(&mut s, (0, 3), (0, 3));
+    assert_eq!(after(&mut s, &["shift+alt+Right", "shift+alt+Right"]), [(0, 46); 2]);
+    assert_eq!(s.selection.anchor, Position::new(0, 3));
+    assert_eq!(
+        after(&mut s, &["shift+alt+Left", "shift+alt+Right", "alt+Right"]),
+        [(0, 0), (0, 46), (0, 46)]
+    );
+    assert!(s.selection.is_empty() && shown(&s) == end);
+    // A click behind the line, one at the start of the next, and what is let go there.
+    for (x, y, wanted) in
+        [(end.0 + 20.0, end.1, end), (start.0, start.1 + height, (start.0, start.1 + height))]
+    {
+        let there = s.insertion_at(x, y + 3.0).unwrap();
+        s.click_view(x, y + 3.0, 1);
+        assert_eq!((s.selection.active, shown(&s)), (Position::new(0, 46), wanted));
+        assert_eq!((there.x, there.y), wanted);
+    }
+    // In a line that ends with a space End goes before that, and typing goes on where it was.
+    let mut s = with(&"bravo ".repeat(20));
+    s.set_habits(Habits::Today);
+    assert_eq!(after(&mut s, &["alt+Right"]), [(0, 41)]);
+    let mut s = with(&"a".repeat(100));
+    s.set_habits(Habits::Today);
+    s.key("alt+Right").unwrap();
+    s.type_text("X");
+    assert_eq!(s.story.text().find('X'), Some(46));
+    let mut s = with(&"a".repeat(100));
+    s.set_habits(Habits::WriteNow);
+    assert_eq!(after(&mut s, &["alt+Right"]), [(0, 45)]);
+    s.click_view(end.0 + 20.0, end.1 + 3.0, 1);
+    assert_eq!(s.selection.active, Position::new(0, 45));
+}
+
 type Command = fn(&mut S);
 
 /// What a command does to whole paragraphs selects them in WriteNow's habits, so that the next letter takes their

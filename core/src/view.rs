@@ -394,8 +394,14 @@ pub fn cell_box(cell: &crate::document::Cell, left: f64, top: f64) -> Rect {
 
 /// The insertion point at a place of a laid-out story.
 pub fn caret(layout: &Layout, at: Position) -> Rect {
-    let line = &layout.paragraphs[at.paragraph][layout.line_of(at)];
-    Rect { x: layout.x_of(at), y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
+    caret_on(layout, at, layout.line_of(at))
+}
+
+/// The same on a line that ends where the next one begins.
+pub(crate) fn caret_on(layout: &Layout, at: Position, line: usize) -> Rect {
+    let line = &layout.paragraphs[at.paragraph][line];
+    let x = line.caret(at.offset).unwrap_or(0.0);
+    Rect { x, y: layout.tops[at.paragraph] + line.top, width: 1.0, height: line.height }
 }
 
 /// The view of a laid-out story with a selection.

@@ -300,6 +300,9 @@ pub struct Session<M: Metrics> {
     /// position of its own: a cell's last paragraph, or one before a table (T11). It holds as
     /// long as the selection is still this one.
     marked: Option<Selection>,
+    /// The selection whose moving end shows at the end of its line, though the next line begins at the same place:
+    /// there is no space between them, and End or a click went there. As long as it is still this one.
+    line_end: Option<Selection>,
     /// The selection that starts with a table, at the end of the paragraph above it, whose mark it does not
     /// take along (T20 dragup); as long as it is still this one.
     tabled: Option<Selection>,
@@ -683,6 +686,7 @@ impl<M: Metrics> Session<M> {
             table_dialog: None,
             borders_dialog: None,
             marked: None,
+            line_end: None,
             grown: None,
             tabled: None,
             words: None,
@@ -5327,6 +5331,9 @@ impl<M: Metrics> Session<M> {
         if !in_cell && self.leaves_margin() {
             view.leave_margin(&layout, &selection);
         }
+        if !in_cell {
+            self.show_line_end(&mut view, &layout);
+        }
         if !in_cell && self.takes_mark() {
             view.take_mark(&layout, &selection);
         } else if self.tabled == Some(selection) {
@@ -5421,9 +5428,18 @@ impl<M: Metrics> Session<M> {
         if self.takes_mark() {
             inner.take_mark(&text, &self.selection);
         }
+        self.show_line_end(&mut inner, &text);
         let moved = |r: crate::view::Rect| crate::view::Rect { x: r.x + x, y: r.y + y, ..r };
         view.caret = inner.caret.map(moved);
         view.highlight = inner.highlight.into_iter().map(moved).collect();
+    }
+
+    /// Puts the insertion point at its line's end, if it is there (`line_end`).
+    fn show_line_end(&self, view: &mut crate::view::View, layout: &Layout) {
+        if let Some(caret) = view.caret.as_mut().filter(|_| self.at_line_end()) {
+            let at = self.selection.active;
+            *caret = crate::view::caret_on(layout, at, self.line_shown(at));
+        }
     }
 
     /// The layout of the story being edited.
@@ -5434,8 +5450,39 @@ impl<M: Metrics> Session<M> {
     /// Selects in the story being edited only.
     pub(crate) fn select(&mut self, selection: Selection) {
         self.selection = selection;
+        self.line_end = None;
         self.across = None;
         self.spelling.before = None;
+    }
+
+    /// Whether the moving end of the selection shows at the end of a line where the next one begins (`line_end`).
+    fn at_line_end(&self) -> bool {
+        let at = self.selection.active;
+        self.line_end == Some(self.selection) && {
+            let layout = self.layout();
+            let line = layout.line_of(at).checked_sub(1);
+            line.and_then(|line| layout.unspaced_end(&self.story, at.paragraph, line)) == Some(at)
+        }
+    }
+
+    /// From there a key goes on as from within that line, across from its end.
+    fn take_from_line_end(&mut self, mv: Move) {
+        use Move::*;
+        if !matches!(
+            mv,
+            LineStart | LineEnd | Up | Down | WordUp | WordDown | Top | Bottom | PageUp | PageDown
+        ) || !self.at_line_end()
+        {
+            return;
+        }
+        let (layout, was) = (self.layout(), self.selection);
+        let edges = &layout.paragraphs[was.active.paragraph][self.line_shown(was.active)].edges;
+        let active = Position::new(was.active.paragraph, edges.get(edges.len() - 2).0);
+        let anchor = if was.is_empty() { active } else { was.anchor };
+        self.selection = Selection { anchor, active, goal_x: Some(edges.get(edges.len() - 1).1) };
+        if self.keyed == Some(was) {
+            self.keyed = Some(self.selection);
+        }
     }
 
     pub(crate) fn caret(&mut self, at: Position) {
@@ -6180,6 +6227,7 @@ impl<M: Metrics> Session<M> {
         if let Some(mv) = mv {
             // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
             // shiftup); ← and → always end it at its start or end. Today's keys go on from there.
+            self.take_from_line_end(mv);
             let goes_on = self.keyed == Some(self.selection) && !mv.level() && !mv.of_today();
             if let Some(pieces) = self.pieces().filter(|_| !shift) {
                 // From one over several headers or notes too (SA1 left, right, down).
@@ -6218,13 +6266,22 @@ impl<M: Metrics> Session<M> {
                 None if mv.leaves() && !(shift && in_table) => self.go_to_end(!mv.back(), shift),
                 None => {
                     let layout = self.layout();
-                    let moved = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+                    let mut moved = navigate::move_selection(&self.story, &layout, self.selection, mv, shift);
+                    let to = moved.active;
+                    let end = Some(mv)
+                        .filter(|&mv| mv == Move::LineEnd && self.habits == Habits::Today)
+                        .and_then(|_| layout.unspaced_end(&self.story, to.paragraph, layout.line_of(to)));
+                    if let Some(end) = end {
+                        moved.active = end;
+                        moved.anchor = if shift { moved.anchor } else { end };
+                    }
                     if self.pieces().is_some() {
                         let active = (self.target.home(), moved.active);
                         self.select_over(self.anchor(), active, moved.goal_x);
                     } else {
                         self.select(moved);
                     }
+                    self.line_end = end.map(|_| self.selection);
                     self.show_line();
                 }
             }
@@ -6414,6 +6471,9 @@ impl<M: Metrics> Session<M> {
             } else if self.leaves_margin() {
                 view.leave_margin(&layout, selection);
             }
+            if edited && !in_cell {
+                self.show_line_end(&mut view, &layout);
+            }
             // The highlight runs on to the paper's edge where the next story is selected too.
             if piece.is_some_and(|k| k + 1 < pieces.len()) {
                 view.take_mark(&layout, selection);
@@ -6602,20 +6662,34 @@ impl<M: Metrics> Session<M> {
     /// Where what is dragged over the text would go into it: the insertion point that a click there gives, as
     /// [`Self::view`] places it. Nothing changes.
     pub fn insertion_at(&self, x: f64, y: f64) -> Option<crate::view::Rect> {
-        let (part, at) = self.position_at(x, y)?;
-        self.caret_at(part, at)
+        let (part, x, y) = self.text_at(x, y)?;
+        let (story, layout) = (self.story_of(part), self.layout_of(part));
+        match self.past_line_end(story, &layout, x, y) {
+            Some((at, line)) => self.caret_on(part, at, line),
+            None => self.caret_at(part, navigate::click(story, &layout, x, y, 1).0.active),
+        }
     }
 
-    /// The place in the text that a click there gives.
-    fn position_at(&self, x: f64, y: f64) -> Option<(Part, Position)> {
-        let (part, x, y) = self.text_at(x, y)?;
-        let (selection, ..) = navigate::click(self.story_of(part), &self.layout_of(part), x, y, 1);
-        Some((part, selection.active))
+    /// The end of a line without a space there, for a click behind its last character, and that line. In WriteNow such
+    /// a click goes before that character.
+    fn past_line_end(&self, story: &Story, layout: &Layout, x: f64, y: f64) -> Option<(Position, usize)> {
+        if self.habits == Habits::WriteNow || y >= layout.height() {
+            return None;
+        }
+        let (p, l) = layout.line_at(y);
+        let end = layout.unspaced_end(story, p, l)?;
+        let edges = &layout.paragraphs[p][l].edges;
+        let [before, last] = [2, 1].map(|n| edges.get(edges.len() - n).1);
+        (x - before >= last - x).then_some((end, l))
     }
 
     /// Where the insertion point shows, or would show, at a place in the text; none if its view is not the one there.
     fn caret_at(&self, part: Part, at: Position) -> Option<crate::view::Rect> {
-        let mut caret = crate::view::caret(&self.layout_of(part), at);
+        self.caret_on(part, at, self.layout_of(part).line_of(at))
+    }
+
+    fn caret_on(&self, part: Part, at: Position, line: usize) -> Option<crate::view::Rect> {
+        let mut caret = crate::view::caret_on(&self.layout_of(part), at, line);
         if let Part::Cell(home, p, c) = part {
             let story = self.now(home);
             let table = story.paragraphs[p].table_before.as_deref().expect("a table");
@@ -6668,7 +6742,12 @@ impl<M: Metrics> Session<M> {
     pub fn click_text(&mut self, x: f64, y: f64, count: u8) {
         self.click_home = self.target.home();
         let layout = self.layout();
-        let (selection, mark, click) = navigate::click(&self.story, &layout, x, y, count);
+        let (mut selection, mark, mut click) = navigate::click(&self.story, &layout, x, y, count);
+        let end = self.past_line_end(&self.story, &layout, x, y).filter(|_| count < 2);
+        if let Some((at, _)) = end {
+            selection = Selection::caret(at);
+            click = Click { unit: Unit::Char, from: at, to: at };
+        }
         let chosen = |at: &Position| {
             let graphic = self.story.paragraphs[at.paragraph].graphic_at(at.offset);
             let left = layout.x_of(*at);
@@ -6686,6 +6765,7 @@ impl<M: Metrics> Session<M> {
         }
         self.framed = None;
         self.select(selection);
+        self.line_end = end.map(|_| selection);
         self.click = click;
         self.marked = mark.then_some(selection);
         self.words = self.click.by_words().then_some(selection);

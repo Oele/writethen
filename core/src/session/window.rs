@@ -136,7 +136,13 @@ impl<M: Metrics> Session<M> {
 
     /// The line `at` is on, in the view.
     fn line_span(&self, at: Position) -> Span {
-        self.span_of(self.target, at.paragraph, self.layout().line_of(at))
+        self.span_of(self.target, at.paragraph, self.line_shown(at))
+    }
+
+    /// The line on which a place shows.
+    pub(super) fn line_shown(&self, at: Position) -> usize {
+        let is_end = at == self.selection.active && self.at_line_end();
+        self.layout().line_of(at) - usize::from(is_end)
     }
 
     /// A line of a story or a cell, in the view.
@@ -230,7 +236,7 @@ impl<M: Metrics> Session<M> {
         if bottom - top <= height {
             return (top, bottom);
         }
-        let line = &self.layout().paragraphs[at.paragraph][self.layout().line_of(at)];
+        let line = &self.layout().paragraphs[at.paragraph][self.line_shown(at)];
         let end = bottom.min(top + line.baseline + height / 4.0).max(top + height);
         (end - height, end)
     }
