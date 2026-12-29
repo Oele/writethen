@@ -221,6 +221,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
         styleBar.show(styles, defining: styling)
         wayBack.button.isEnabled = !styling
         Panels.update(self)
+        Preview.follow(self)
         if let alert = shown.alert { answer(alert) }
     }
 

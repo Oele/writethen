@@ -28,6 +28,23 @@ final class Preview: NSWindowController, NSWindowDelegate {
         if open?.controller === controller { open?.close() }
     }
 
+    /// The document may have been changed. The pages are taken anew once nothing more comes for a moment: a longer one
+    /// in a long document, where that takes a while and typing would have to wait.
+    static func follow(_ controller: DocumentWindowController) {
+        guard let open, open.controller === controller else { return }
+        cancelPreviousPerformRequests(withTarget: open, selector: #selector(Preview.takeAnew), object: nil)
+        open.perform(#selector(Preview.takeAnew), with: nil, afterDelay: max(0.5, 5 * open.took))
+    }
+
+    /// The seconds that it took the last time.
+    private var took = 0.0
+
+    @objc private func takeAnew() {
+        let start = ProcessInfo.processInfo.systemUptime
+        sheets.takeAnew()
+        took = ProcessInfo.processInfo.systemUptime - start
+    }
+
     /// The look has been changed: the same preview with other controls.
     static func renew() {
         guard let open, let window = open.window else { return }
@@ -149,6 +166,9 @@ final class Preview: NSWindowController, NSWindowDelegate {
         (controller.document as? NSDocument)?.printDocument(nil)
     }
 
+    /// File ▸ Print…, which is a document's, while its pages are in front.
+    @objc func printDocument(_ sender: Any?) { printIt(sender) }
+
     /// The third tool: back to the document, that page at the top of its window. The insertion
     /// point stays where it is.
     private func goToPage(_ page: Int) {
@@ -158,7 +178,10 @@ final class Preview: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidResize(_ notification: Notification) { sheets.lay() }
-    func windowWillClose(_ notification: Notification) { Self.open = nil }
+    func windowWillClose(_ notification: Notification) {
+        Self.cancelPreviousPerformRequests(withTarget: self)
+        Self.open = nil
+    }
 
     /// For the self-test.
     static var content: NSView? { open?.window?.contentView }
@@ -182,7 +205,7 @@ final class PreviewSheets: NSView {
     enum Tool: Int { case magnifier, hand, go }
 
     private let session: Session
-    private let printed: Printed
+    private var printed: Printed
     private let picture: (Int) -> DrawnPicture?
     var view = Session.PreviewView.one
     var facing = false
@@ -211,6 +234,15 @@ final class PreviewSheets: NSView {
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }
+
+    /// The pages as the document has them now, which may be fewer.
+    func takeAnew() {
+        printed = session.printed
+        let last = printed.pages.count - 1
+        (first, whole) = (min(first, last), whole.map { min($0, last) })
+        spots = []
+        lay()
+    }
 
     override func accessibilityLabel() -> String? { "Pages".said }
     override var isFlipped: Bool { true }

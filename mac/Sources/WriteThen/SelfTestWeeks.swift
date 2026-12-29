@@ -9,6 +9,7 @@ extension SelfTest {
         try namesWithASlash()
         try oldNames()
         try pictureOfAPage()
+        try previewFollows()
         try overAnother()
     }
 
@@ -172,6 +173,29 @@ extension SelfTest {
         put(true, "Words of a table")
         controller.paste()
         expect(pictures() == before && text().contains("Words of a table"), "and so is text with a picture of it: \(text())")
+    }
+
+    /// Print Preview shows what was typed after it was opened, and Print… can be chosen in it.
+    private func previewFollows() throws {
+        let (document, controller) = try fresh("One page")
+        defer { document.close() }
+        choose("File", "Print Preview", in: controller)
+        wait { Preview.sheets != nil }
+        defer { Preview.end() }
+        guard let sheets = Preview.sheets, let window = Preview.content?.window else { return expect(false, "Print Preview opens") }
+        expect(sheets.places == "Page 1 of 1", "a page: \(sheets.places)")
+        let prints = #selector(NSDocument.printDocument(_:))
+        var next: NSResponder? = window.firstResponder
+        while let there = next, !there.responds(to: prints) { next = there.nextResponder }
+        expect(next != nil || window.windowController?.responds(to: prints) == true, "Print… can be chosen while it is in front")
+        type((1...60).map { "\rLine \($0)" }.joined(), in: controller)
+        wait { sheets.places != "Page 1 of 1" }
+        expect(sheets.places == "Page 1 of 2", "typed on, it has another page: \(sheets.places)")
+        sheets.click(0, at: 0.5, across: 0.5)
+        expect(sheets.whole == 0, "a page at full size")
+        controller.act { session in ["alt+a", "BackSpace"].forEach { session.key($0) } }
+        wait { sheets.places == "Page 1 of 1" }
+        expect(sheets.places == "Page 1 of 1", "and all deleted, one: \(sheets.places)")
     }
 
     /// Two windows have never one file: each would save over what the other has.

@@ -246,7 +246,7 @@ The commands for styles are under Styles.
 | Page Setup: binding margins, alternating | yes | yes | yes | yes | |
 | Page Setup: page wrap factor | yes | yes | yes | yes | |
 | Page Setup: fractional widths | yes | yes | yes | yes | Off, as in a new document, the letters of the old Macs' eight text fonts stand a little further apart or closer together, and bold ones are a little wider, so that lines end near where they do in WriteNow; on, they are as wide as the font has them. |
-| Print Preview, with Print and Done | yes | yes | yes | yes | |
+| Print Preview, with Print and Done | yes | yes | yes | yes | Mac: a window of its own, which follows what is typed in the document meanwhile. |
 | Preview: one page or two | yes | yes | yes | yes | |
 | Preview: many pages | yes | yes | yes | yes | |
 | Preview: page numbers under many pages | yes | yes | yes | yes | |
