@@ -32,6 +32,8 @@
 #               Body Style; Import Styles…; ⌘5; both styles' dialogs photographed, ⌘.
 #   pastekey    the same source, copied; a new document with Uno as above and "Alpha" in Body Style, and a second
 #               paragraph into which the copy is pasted; a click in "Alpha", ⌘5; the dialogs as above
+#   insertkey   the same source; a new document with Uno and "Alpha" as above; Insert Document/Graphic… below "Alpha";
+#               a click in "Alpha", ⌘5; the dialogs as above
 #   nextgone    One, and Two with One as its Next paragraph use; One deleted; Edit Two: Next
 #               paragraph use held open, ⌘.
 #   nextbetween "Alpha" and "Charlie"; Alpha in One, 18 points, with Header Style as its Next paragraph
@@ -66,6 +68,7 @@ edit() { m key shift+alt+e; sleep 2; m click 260 "$1"; sleep 0.5; m click 396 35
 RIGHT='m click 73 36; sleep 0.8; m click 168 53; sleep 0.8'
 CHAIN='pnew One 304; pnew Two 368; pnew Tre 384'
 importing() { OPENDOC_MENU="200 9 240 203" "$H/opendoc" "Macintosh HD:ST13 source"; sleep 2; }
+inserting() { OPENDOC_MENU="53 9 80 59" "$H/opendoc" "Macintosh HD:ST13 source"; sleep 2; }
 # after_one NAME: a new paragraph style based on none, with One next.
 after_one() {
   m submenu 200 9 240 123 410 123; sleep 1.5
@@ -165,6 +168,9 @@ variant importkey "source_doc '$KEYED; m type One; size 91; $FIVE; $OK'" 'm type
   'edit 237' 'shot first' "$CANCEL" 'edit 253' 'shot second' "$CANCEL" 'edit 269' 'shot third' "$CANCEL"
 variant pastekey "source_doc '$KEYED; m type One; size 91; $FIVE; $OK; m key alt+a alt+c'" 'm type Alpha' "$KEYED" 'm type Uno' \
   'size 75' "$FIVE" "$OK" 'm submenu 200 9 240 123 410 171; sleep 1' 'm click 300 75' 'm key Return alt+v; sleep 1' 'shot pasted' \
+  'm click 300 75; sleep 1; m key alt+5; sleep 1' 'shot pressed' 'edit 253' 'shot second' "$CANCEL" 'edit 269' 'shot third' "$CANCEL"
+variant insertkey "source_doc '$KEYED; m type One; size 91; $FIVE; $OK'" 'm type Alpha' "$KEYED" 'm type Uno' 'size 75' "$FIVE" \
+  "$OK" 'm submenu 200 9 240 123 410 171; sleep 1' 'm click 300 75' 'm key Return' 'inserting' 'shot inserted' \
   'm click 300 75; sleep 1; m key alt+5; sleep 1' 'shot pressed' 'edit 253' 'shot second' "$CANCEL" 'edit 269' 'shot third' "$CANCEL"
 variant nextcell 'm type Alpha' 'new18 346 260' 'm click 300 75' 'm key shift+alt+t; sleep 1.5; m key Return; sleep 1.5' \
   'm click 100 100' 'm type Bravo' 'shot cell' 'm key alt+5' 'm key Right' 'm key Return' 'm type Charlie'

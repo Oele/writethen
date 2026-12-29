@@ -7933,6 +7933,9 @@ mod tests {
         s.set_clipboard(&other.clipboard().unwrap());
         s.paste();
         assert_eq!(keys(&s), [("Uno".to_owned(), 0x35), ("One".to_owned(), 0)]);
+        s.undo();
+        s.insert_document(other.document());
+        assert_eq!(keys(&s), [("Uno".to_owned(), 0x35), ("One".to_owned(), 0)]);
         // One that nobody has comes along.
         let mut s = with("Uno", 0x36);
         s.set_clipboard(&other.clipboard().unwrap());
@@ -9038,8 +9041,8 @@ mod tests {
                 let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
                 // Import Styles… reads another document: see `lab_import_styles`.
                 let of_import = ["US3 redo", "US3 order", "US3 kindpara", "US3 kindchar"];
-                // The document of ST13 ringfile is made of another's, and pastekey has two.
-                let of_two = ["ST13 ringfile", "ST13 pastekey"].contains(&&*name);
+                // The document of ST13 ringfile is made of another's, and the other two have two.
+                let of_two = ["ST13 ringfile", "ST13 pastekey", "ST13 insertkey"].contains(&&*name);
                 if name.contains("import") || of_import.contains(&&*name) || of_two {
                     continue;
                 }
