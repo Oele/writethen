@@ -2228,7 +2228,8 @@ pub unsafe extern "C" fn wt_insert_pict(session: *mut WtSession, data: *const u8
 }
 
 /// The same with an image of `width` by `height` pixels, as wt_picture_pixels gives them, to show at
-/// `across` by `down` points: 0, or -1 if it is too large (4000 pixels either way).
+/// `across` by `down` points, or smaller if a page has no room for that: 0, or -1 if it is too large
+/// (4000 pixels either way).
 ///
 /// # Safety
 /// `session` must be a live session and `rgba` point at 4 × width × height bytes.
@@ -2247,11 +2248,7 @@ pub unsafe extern "C" fn wt_insert_image(
     }
     let (width, height) = (width as usize, height as usize);
     let rgba = unsafe { std::slice::from_raw_parts(rgba, 4 * width * height) };
-    match Graphic::from_rgba(width, height, rgba, (across.max(1), down.max(1))) {
-        Some(graphic) => s.insert_graphic(graphic),
-        None => return -1,
-    }
-    0
+    if s.insert_image(width, height, rgba, (across.max(1), down.max(1))) { 0 } else { -1 }
 }
 
 /// Format ▸ Insert Horizontal Line… with the dialog's choices: `line` 0 to 23 and `fill` 0 to 20,

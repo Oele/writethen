@@ -470,9 +470,9 @@ void wt_insert(WtSession *session, int32_t what);
    them go through wt_click, wt_extend and wt_release as others do. During a drag it is the
    frame the picture will get, without handles.
    wt_insert_pict: File ▸ Insert Document/Graphic… with a PICT file; wt_insert_image with an image
-   of width by height pixels, to show at across by down points; wt_insert_document with a WriteNow
-   4 document. All 0, or -1 if they cannot. wt_insert_text: with a text file (see
-   wt_session_open_text).
+   of width by height pixels, to show at across by down points, or smaller if a page has no room for
+   that; wt_insert_document with a WriteNow 4 document. All 0, or -1 if they cannot.
+   wt_insert_text: with a text file (see wt_session_open_text).
    wt_insert_line: Format ▸ Insert Horizontal Line… with the dialog's choices, line 0-23 and fill
    0-20; returns them as line + 256 × fill for the next time, and with a negative line only tells.
    wt_line_image: how such a line looks, for the dialog. */

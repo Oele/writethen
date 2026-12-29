@@ -5795,6 +5795,28 @@ impl<M: Metrics> Session<M> {
         self.finish();
     }
 
+    /// The same with an image's pixels (`Graphic::from_rgba`), to show at `points` across and down, or smaller where a
+    /// page has no room for that, as what is beyond it would be on no paper: a picture of a telephone's screen is
+    /// higher than a page when it is as wide as the text. Returns whether the numbers fit each other.
+    pub fn insert_image(&mut self, width: usize, height: usize, rgba: &[u8], points: (u16, u16)) -> bool {
+        let graphic = Graphic::from_rgba(width, height, rgba, self.with_room(points));
+        let made = graphic.is_some();
+        graphic.into_iter().for_each(|g| self.insert_graphic(g));
+        made
+    }
+
+    /// These points across and down, or as many as a page's text has room for at the insertion point.
+    fn with_room(&self, (across, down): (u16, u16)) -> (u16, u16) {
+        let margins = &self.story.paragraphs[self.selection.start().paragraph].format;
+        let left = margins.left_margin.max(margins.first_line);
+        let wide = (self.paper.column_width() - left).as_points();
+        // It stands on the line, which has letters below that too: a new document's line for those.
+        let high = crate::paginate::PageFrame::of(&self.paper).window() - 16.0;
+        let (across, down) = (f64::from(across), f64::from(down));
+        let part = (wide.max(1.0) / across).min(high / down).min(1.0);
+        ((across * part).round().max(1.0) as u16, (down * part).round().max(1.0) as u16)
+    }
+
     /// File ▸ Insert Document/Graphic… with a document (I1): its text takes the selection's place.
     ///
     /// The first paragraph's text goes on in the paragraph it is put in, the last one's is
@@ -12193,5 +12215,47 @@ mod tests {
         assert_eq!(pages(&s), Pages::Even);
         s.undo();
         assert_eq!(pages(&s), Pages::Both);
+    }
+
+    /// An image is all on the paper, also one of a telephone's screen, which is higher than a page once it is as wide
+    /// as the text. In columns it stays in its own.
+    #[test]
+    fn an_image_that_a_page_has_room_for() {
+        for (before, columns, size) in [
+            ("", 1, (284, 615)),
+            ("alpha", 1, (284, 615)),
+            ("alpha\r", 1, (284, 615)),
+            ("alpha\r", 2, (234, 507)),
+        ] {
+            let mut s = Session::new(ScreenMetrics::default());
+            let mut setup = s.page_setup();
+            setup.paper.columns = columns;
+            assert!(s.set_page_setup(setup));
+            s.type_text(before);
+            assert!(s.insert_image(1, 2, &[0; 8], (468, 1014)));
+            s.type_text("\rbravo");
+            let doc = s.document();
+            let picture =
+                doc.body.paragraphs.iter().flat_map(|p| p.runs()).find_map(|r| r.graphic.clone()).unwrap();
+            assert_eq!(
+                (picture.width(), picture.ascent()),
+                (f64::from(size.0), f64::from(size.1)),
+                "{before:?}"
+            );
+            for line in crate::print::print(&doc, s.metrics()).iter().flat_map(|page| &page.lines) {
+                assert!(
+                    line.top >= 65.0 && line.top + line.height <= 727.0,
+                    "{before:?}: {} {}",
+                    line.top,
+                    line.height
+                );
+            }
+        }
+        // One that fits is as large as it was asked for.
+        let mut s = Session::new(ScreenMetrics::default());
+        assert!(s.insert_image(1, 1, &[0; 4], (468, 350)) && !s.insert_image(1, 2, &[0; 4], (468, 350)));
+        let doc = s.document();
+        let picture = doc.body.paragraphs[0].runs()[0].graphic.as_ref().unwrap();
+        assert_eq!((picture.width(), picture.ascent()), (468.0, 350.0));
     }
 }

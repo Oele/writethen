@@ -169,7 +169,7 @@ The commands for styles are under Styles.
 | Feature | Mac | Linux | Windows | Web | Note |
 |---|---|---|---|---|---|
 | Inserting a QuickDraw picture (PICT) | yes | yes | yes | yes | |
-| Inserting a picture of today (PNG, JPEG and others) | yes | yes | yes | yes | |
+| Inserting a picture of today (PNG, JPEG and others) | yes | yes | yes | yes | One that is wider than the text of a new document, or higher than a page, is made smaller. |
 | Everything in a QuickDraw picture drawn | part | part | part | part | Its text too, in today's fonts, and QuickTime's JPEG images. For other QuickTime images the words show that the picture has in their stead. |
 | Dragging a picture from another program to its place in the text | yes | yes | yes | yes | The place shows meanwhile. A document that is dragged onto the window opens. Mac: onto the text and the desk round it, not onto the ruler; a picture that a program only promises to make a file of, as Photos does, is not taken yet. |
 | Pasting a picture from another program | yes | yes | yes | yes | |
