@@ -382,6 +382,10 @@ fn languages_differ(doc: &Document, back: &Document) -> Option<String> {
         let last = (n..).find(|k| !is_line(k + 1)).unwrap_or(n);
         let around: String = own_all[first..=last].iter().map(|p| format!("{}\n", p.text())).collect();
         for ((c, i), (_, k)) in letters(own).into_iter().zip(letters(read)) {
+            // The number of a list's item is Word's own there, in the language of the paragraph's mark.
+            if own.runs()[i].of_word.as_ref().is_some_and(|w| w.label.is_some()) {
+                continue;
+            }
             let Some(said) = own.runs()[i].format.exact.language.as_deref() else { continue };
             let now = read.runs()[k].format.exact.language.as_deref().or(main);
             let by_its_words = || {
