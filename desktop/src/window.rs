@@ -662,8 +662,9 @@ impl Window {
     fn save(&self, bytes: &[u8], anyhow: bool) -> Answer {
         let mut own = self.own.borrow_mut();
         let Some(own) = &mut *own else { return Answer::failed("The document has no file yet.") };
-        let now = Stamp::of(&own.path);
-        if now.is_some() && now != own.stamp && !anyhow {
+        let state = |stamp: Option<Stamp>| stamp.map(|stamp| stamp.state());
+        let now = state(Stamp::of(&own.path));
+        if now.is_some() && now != state(own.stamp) && !anyhow {
             return Answer::Refused(CHANGED, String::new());
         }
         write(&own.path, bytes).map(|()| own.stamp = Stamp::of(&own.path)).into()

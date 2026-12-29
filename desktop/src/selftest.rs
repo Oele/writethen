@@ -388,6 +388,18 @@ impl Test {
         self.page(window, "saved again", "writethen.session.call('changed')", json!(0)).await;
         self.page(window, "the file has what is new", BYTES, json!(encoded(&file))).await;
 
+        // Another file is there with the same in it and the same date, as after a program that keeps folders alike. On a
+        // stick that was away, and in a folder of another computer, the same file has another number too.
+        let twin = self.folder.join("twin.wn");
+        fs::copy(&file, &twin).unwrap();
+        let date = fs::metadata(&file).and_then(|about| about.modified()).unwrap();
+        fs::OpenOptions::new().write(true).open(&twin).and_then(|file| file.set_modified(date)).unwrap();
+        fs::rename(&twin, &file).unwrap();
+        self.write(" And that.").await;
+        self.press(&["ctrl+s"]).await;
+        self.page(window, "saved over the same file", "writethen.session.call('changed')", json!(0)).await;
+        self.page(window, "without a question", ASKS, json!(null)).await;
+
         // Another program has written it in the meantime.
         fs::write(&file, "something else").unwrap();
         self.write(" Then this.").await;
