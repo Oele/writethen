@@ -252,8 +252,13 @@ pageTest("the preview and the clipboard have names", async (tab) => {
 pageTest("a panel that opens is said, as the text keeps the keyboard", async (tab) => {
   assert.equal(await field(tab).getAttribute("aria-describedby"), "ways", "how to go somewhere else");
   await tab.type("Alpha");
+  await tab.page.evaluate(() => {
+    const place = document.getElementById("said");
+    window.heard = [];
+    new MutationObserver(() => window.heard.push(place.textContent)).observe(place, { childList: true, characterData: true, subtree: true });
+  });
   await tab.press("⌘e");
-  await becomes("what opens", () => said(tab), "Check Spelling");
+  await becomes("what opens, and what is in it", () => tab.page.evaluate(() => window.heard), ["Check Spelling", "No more misspelled words were found."]);
   assert.equal(await focused(tab), text);
   await tab.menu("Edit", "Show Clipboard");
   await becomes("the next", () => said(tab), "Clipboard");
