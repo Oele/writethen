@@ -37,6 +37,8 @@ const NOT_SHOWN: &[&str] = &[
     "CloudStorage",
     "Library",
     "Mobile Documents",
+    // An element of Word's files.
+    "OLEObject",
     // Fonts.
     "Athens",
     "Avant Garde",

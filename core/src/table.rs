@@ -124,13 +124,15 @@ pub fn rows(table: &Table) -> Vec<Vec<usize>> {
 
 /// Puts the pieces of `rows` in the cells of a new table of `columns` columns (Text to Table): a
 /// cell over the places of several gets them as paragraphs, row by row; in a black cell they turn
-/// white (T16 format). The pieces get the ruler of `empty`.
-pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty: &Paragraph) {
+/// white (T16 format). The pieces get the ruler of `empty`. Returns which piece is where in the cells' text.
+pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty: &Paragraph) -> Vec<usize> {
     let step = |size: i16, n: usize| (i32::from(size) - 1) / n.max(1) as i32;
     let (across, down) = (step(table.rect.right, columns), step(table.rect.bottom, rows.len()));
     let mut stories: Vec<Vec<Paragraph>> = vec![Vec::new(); table.cells.len()];
+    let (mut order, mut count) = (vec![Vec::new(); table.cells.len()], 0);
     for (r, row) in rows.into_iter().enumerate() {
         for (c, mut piece) in row.into_iter().enumerate() {
+            count += 1;
             let (x, y) = (c as i32 * across + 1, r as i32 * down + 1);
             let holds = |at: i32, from: i16, to: i16| (i32::from(from)..i32::from(to)).contains(&at);
             let inside = |k: &CellRect| holds(x, k.left, k.right) && holds(y, k.top, k.bottom);
@@ -143,6 +145,7 @@ pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty:
                 piece.change_format(0..end, |f| CharFormat { color: Rgb::WHITE, ..f.clone() });
             }
             stories[at].push(piece);
+            order[at].push(count - 1);
         }
     }
     for (cell, mut paragraphs) in table.cells.iter_mut().zip(stories) {
@@ -152,6 +155,7 @@ pub fn fill(table: &mut Table, columns: usize, rows: Vec<Vec<Paragraph>>, empty:
             cell.story = Story::new(paragraphs);
         }
     }
+    order.concat()
 }
 
 /// A cell's text laid out in its box: positions from the box's top left corner, which lies

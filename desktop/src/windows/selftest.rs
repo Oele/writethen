@@ -443,10 +443,11 @@ impl Test {
     pub async fn save_as(&self, name: Option<&str>, kind: usize, replace: Option<bool>) {
         self.dialog(&["Save As"]).await;
         if let Some(name) = name {
-            // The name is selected.
-            self.type_line(name).await;
+            // The name is selected. In quotes it stays as it is, also where nothing opens such files.
+            let quote = if name.contains('.') { "\"" } else { "" };
+            self.type_line(&format!("{quote}{name}{quote}")).await;
         }
-        // A name that ends as those of a type do stays as it is.
+        // With an extension of its own it says the type itself.
         if !name.is_some_and(|name| name.contains('.')) {
             // The list of types opens, and Return closes it. That of the document's own file is chosen in it.
             self.press(&["alt+t", "alt+Down"]).await;

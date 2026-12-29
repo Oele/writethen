@@ -259,6 +259,9 @@ impl Test {
         .await;
         if let Some(name) = name {
             // The name without its extension is selected.
+            if name.contains('.') {
+                self.press(&["ctrl+a"]).await;
+            }
             self.write(name).await;
             // On a busy computer GTK goes back to its start between two letters, when it has read the folder, and
             // the last letters may still be on their way: the name has to stay for a while.
@@ -266,7 +269,7 @@ impl Test {
             for _ in 0..100 {
                 pause(40).await;
                 let typed = PathBuf::from(dialog.current_name().unwrap_or_default());
-                if typed == wanted || typed.file_stem() == Some(wanted.as_os_str()) {
+                if typed == wanted || !name.contains('.') && typed.file_stem() == Some(wanted.as_os_str()) {
                     stays += 1;
                 } else {
                     stays = 0;

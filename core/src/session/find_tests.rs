@@ -184,3 +184,22 @@ fn replace_all_in_cells_and_notes() {
     assert_eq!(notes, ["cat tiger", "tiger", "tiger cat"]);
     assert_eq!((s.anchor(), s.selection.active), (at(0, n + 4), Position::new(0, n + 5)));
 }
+
+/// A header grows with what Replace All puts in it, also when the last match is in a footer.
+#[test]
+fn replace_all_makes_every_band_high_enough() {
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let mut s = Session::new(Tens);
+        s.set_habits(habits);
+        s.insert_header_footer(false);
+        s.type_text("cat");
+        s.show(ViewKind::Document);
+        s.insert_header_footer(true);
+        s.type_text("cat");
+        (s.find.find_text, s.find.replace_text) = ("cat".to_owned(), "x^Rx^Rx^Rx^Rx^Rx".to_owned());
+        s.replace_all();
+        let have = [s.paper.header, s.paper.footer];
+        s.fit_bands(true, true);
+        assert_eq!(have, [s.paper.header, s.paper.footer], "{habits:?}");
+    }
+}

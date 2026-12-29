@@ -82,6 +82,7 @@ impl<M: Metrics> Session<M> {
         self.select(Selection { anchor: from, active: to, goal_x: None });
         self.replace_selection(guess);
         self.caret(self.selection.end());
+        self.end_step();
     }
 
     /// The chosen picture as it was put in, if it is not so now.

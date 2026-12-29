@@ -148,7 +148,9 @@ fn changed(shown: &ParaFormat, change: Change, width: Twips) -> ParaFormat {
                 Marker::RightMargin => new.right_margin = to,
             }
             if new.left_margin + new.right_margin > width {
-                (new.left_margin, new.right_margin) = (width - new.right_margin, width - new.left_margin);
+                // A cell can have become narrower than its margins.
+                let right = (width - new.left_margin).max(Twips(0));
+                (new.left_margin, new.right_margin) = ((width - new.right_margin).max(Twips(0)), right);
             }
         }
         Change::Tab { from, to, kind } => drag_tab(&mut new, from, to, kind),

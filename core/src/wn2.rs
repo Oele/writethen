@@ -584,8 +584,11 @@ fn unknown(p: &Paragraph) -> usize {
 pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     let mut out =
         Out { data: vec![0; BLOCKS], unicode: Written::default(), rooms: rooms::Written::default() };
-    let mut body = doc.body.clone();
-    body.flatten_tables(false);
+    // A header, a footer or a note can have a table as well.
+    let mut flat = doc.clone();
+    let others = flat.headers.iter_mut().chain(&mut flat.footers).chain(&mut flat.footnotes);
+    others.chain([&mut flat.body]).for_each(|story| story.flatten_tables(false));
+    let doc = &flat;
 
     let first = |stories: &[Story]| stories.first().cloned().unwrap_or_else(Story::header_footer);
     let default = [&doc.headers, &doc.footers].map(|s| first(s)).map(|s| (is_default(&s), s));
@@ -602,7 +605,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
 
     let mut main = Vec::new();
     let mut encoder = Encoder::new(doc.paper.column_width());
-    let length: usize = body.paragraphs.iter().map(|p| p.text().len() + 1).sum();
+    let length: usize = doc.body.paragraphs.iter().map(|p| p.text().len() + 1).sum();
     // An index has room for some ten thousand blocks.
     let most = BLOCK_TEXT.max(length / 5000);
     // The block being filled: its flags, its bytes, how many of them are text, how high it is.
@@ -611,7 +614,7 @@ pub fn write_at(doc: &Document, place: &WindowPlace) -> Option<Vec<u8>> {
     let (mut notes, mut attached) = (Vec::new(), Vec::new());
     let (mut headers, mut footers) = (0, 0);
     let mut footnotes = doc.footnotes.iter();
-    for (i, p) in body.paragraphs.iter().enumerate() {
+    for (i, p) in doc.body.paragraphs.iter().enumerate() {
         let (flags, bytes) = encoder.paragraph(p);
         let (_, filled, text, height) = &now;
         let full = *text >= most

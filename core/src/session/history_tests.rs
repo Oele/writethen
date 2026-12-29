@@ -342,3 +342,16 @@ fn steps_have_limits() {
     s.size(9);
     assert_eq!(s.steps(), [1, 0]);
 }
+
+/// The insertion point is behind a guess, also after Undo and Redo, so that typing goes on there.
+#[test]
+fn a_guess_done_again_is_not_selected() {
+    let mut s = Session::new(Tens);
+    s.set_habits(Habits::Today);
+    s.type_text("The qick");
+    s.put_guess("quick");
+    s.undo();
+    s.redo();
+    s.type_text("!");
+    assert_eq!(s.story.text(), "The quick!");
+}

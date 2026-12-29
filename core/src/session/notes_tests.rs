@@ -773,3 +773,22 @@ fn a_selected_paragraph_ends_with_its_line() {
         assert_eq!(s.view().highlight[0], all);
     }
 }
+
+/// The notes have the same numbers in all views and on paper.
+#[test]
+fn notes_that_begin_with_0() {
+    let rtf = b"{\\rtf1\\ansi\\ftnstart0 a{\\super\\chftn{\\footnote\\pard\\plain{\\super\\chftn} b}}\\par}";
+    let doc = crate::rtf_read::read(rtf, &[], &Tens).expect("RTF");
+    assert_eq!(doc.footnotes.len(), 1);
+    let mut s = Session::open(doc, Tens);
+    let first = |s: &S| {
+        let view = s.view();
+        let pieces = view.lines.iter().flat_map(|l| &l.pieces);
+        let shown =
+            pieces.map(|p| p.text.clone()).find(|t| t.chars().all(|c| c.is_ascii_digit()) && !t.is_empty());
+        shown.expect("a number")
+    };
+    let in_text = first(&s);
+    s.show(ViewKind::Footnotes);
+    assert_eq!(first(&s), in_text);
+}

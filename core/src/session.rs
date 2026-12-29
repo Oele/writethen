@@ -2,7 +2,7 @@
 //! uses, and the actions a user makes, as the lab's harness logs them (`harness/m` with
 //! `M_LOG`). The lab tests replay those logs and compare the text with WriteNow's.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::clock::Clock;
@@ -47,6 +47,8 @@ mod pointed;
 mod reader;
 #[cfg(test)]
 mod scroll_tests;
+#[cfg(test)]
+mod table_tests;
 mod window;
 
 pub use history::Habits;
@@ -974,6 +976,8 @@ impl<M: Metrics> Session<M> {
             (self.main_part, main.anchor),
             (self.main_part, main.active),
         ];
+        // Where paragraphs came or went in a story, and how many: a table below has another place then.
+        let mut shifts: Vec<(Part, usize, isize)> = Vec::new();
         // From the last to the first, so that the places of those still to do stay right.
         for &(part, a, b) in hits.iter().rev() {
             let story = slot(&mut doc, part);
@@ -981,6 +985,9 @@ impl<M: Metrics> Session<M> {
             let first = paragraph.text()[a.offset..].chars().next().map_or(0, char::len_utf8);
             let format = paragraph.format_at(a.offset + first).clone();
             let (after, behind) = story.replace(a, b, &text, &format);
+            if behind.paragraph != b.paragraph {
+                shifts.push((part, b.paragraph, behind.paragraph as isize - b.paragraph as isize));
+            }
             end = Some(match end {
                 None => after,
                 Some(e) if part == last => moved(e, b, behind),
@@ -996,10 +1003,21 @@ impl<M: Metrics> Session<M> {
                 crate::table::refit(t, &self.metrics, &[]);
             }
         }
+        let now = |part: Part| match part {
+            Part::Cell(home, p, c) => {
+                let here = shifts.iter().filter(|(part, ..)| *part == home.into());
+                let p = here.fold(p, |p, &(_, at, by)| if p > at { p.strict_add_signed(by) } else { p });
+                Part::Cell(home, p, c)
+            }
+            part => part,
+        };
+        (self.target, self.main_part) = (now(self.target), now(self.main_part));
         self.story = std::mem::take(slot(&mut doc, self.target));
         self.rest = doc;
         self.caret(Position::new(0, 0));
         self.note_needs();
+        let any = |band: fn(Home) -> bool| hits.iter().any(|(part, ..)| band(part.home()));
+        self.fit_bands(any(|h| matches!(h, Home::Header(_))), any(|h| matches!(h, Home::Footer(_))));
         if today {
             let [anchor, active, main_anchor, main_active] = kept;
             self.main_selection = Selection { anchor: main_anchor.1, active: main_active.1, goal_x: None };
@@ -1008,10 +1026,8 @@ impl<M: Metrics> Session<M> {
             } else {
                 self.select_over((anchor.0.home(), anchor.1), (active.0.home(), active.1), None);
             }
-            let any = |band: fn(Home) -> bool| hits.iter().any(|(part, ..)| band(part.home()));
-            self.fit_bands(any(|h| matches!(h, Home::Header(_))), any(|h| matches!(h, Home::Footer(_))));
         } else {
-            self.retarget(last);
+            self.retarget(now(last));
             self.caret(end.expect("a match"));
         }
         self.finish();
@@ -3675,7 +3691,7 @@ impl<M: Metrics> Session<M> {
         self.caret(at);
         let format = crate::table::Format(d.format);
         let table = crate::table::new_table(columns, rows, format, width, &empty, &self.metrics);
-        self.place_table("Insert Table", table);
+        self.place_table("Insert Table", table, &[]);
     }
 
     /// Format ▸ Text to Table: the selected text becomes a table in one of the eight formats, a
@@ -3710,17 +3726,25 @@ impl<M: Metrics> Session<M> {
         let width = (frame.right - frame.left).round() as i32;
         let format = crate::table::Format(format.clamp(1, 8));
         let mut table = crate::table::new_table(columns, rows.len(), format, width, &empty, &self.metrics);
-        crate::table::fill(&mut table, columns, rows, &empty);
+        let pieces: Vec<Marks> = rows.iter().flatten().map(|piece| piece.marks()).collect();
+        let order = crate::table::fill(&mut table, columns, rows, &empty);
+        let order: Vec<(usize, Marks)> = order.into_iter().map(|k| (k, pieces[k])).collect();
         crate::table::refit(&mut table, &self.metrics, &[]);
-        self.place_table("Text to Table", table);
+        self.place_table("Text to Table", table, &order);
         if self.chosen_cells() == 1 {
             self.select_cell_text();
             self.finish();
         }
     }
 
-    /// Puts a new table in the selection's place, or gives the alert that it is too tall.
-    fn place_table(&mut self, name: &'static str, mut table: crate::document::Table) {
+    /// Puts a new table in the selection's place, or gives the alert that it is too tall. The pieces of the
+    /// selected text are in its cells in this `order`, with what each has of markers.
+    fn place_table(
+        &mut self,
+        name: &'static str,
+        mut table: crate::document::Table,
+        order: &[(usize, Marks)],
+    ) {
         // WriteNow chooses them all. In today's habits the first word goes into the first cell, and shows it.
         if self.habits == Habits::Today {
             crate::table::choose(&mut table, 0..1);
@@ -3735,6 +3759,20 @@ impl<M: Metrics> Session<M> {
         // It stands where the paragraph's first line starts, and stays there (T7 both, first).
         table.ruler = self.story.paragraphs[at.paragraph].format.clone();
         self.begin(name);
+        if self.target == Part::Body && !order.is_sorted_by_key(|piece| piece.0) {
+            // The notes go where their references go.
+            let first = self.story.marks_before(at.paragraph, None)
+                + self.story.paragraphs[at.paragraph].marks_to(at.offset);
+            let mut sorted: Vec<&(usize, Marks)> = order.iter().collect();
+            sorted.sort_by_key(|piece| piece.0);
+            let taken = |(k, marks): &(usize, Marks)| (*k, self.rest.detach(first, first + *marks));
+            let mut attached: HashMap<usize, Attached> = sorted.into_iter().map(taken).collect();
+            let mut next = first;
+            for (k, marks) in order {
+                self.rest.attach(next, attached.remove(k).unwrap_or_default());
+                next = next + *marks;
+            }
+        }
         // Text to Table: what is left of the first paragraph and of the last keep their own ruler
         // and, when empty, the format of the text beside them (T16 bold, times). Notes in the
         // text went into the table with it.
@@ -4219,7 +4257,8 @@ impl<M: Metrics> Session<M> {
             self.retarget(Part::Cell(home, p, first));
             self.choose_cell();
             self.select_cell_text();
-            self.end_step();
+            // The band of a header or footer grows with its table.
+            self.finish();
             return;
         }
         let next = if back { c.checked_sub(1) } else { Some(c + 1).filter(|&n| n < count) };
@@ -6212,7 +6251,7 @@ impl<M: Metrics> Session<M> {
             self.worked(|work| work.looked += story.paragraphs.len());
             let layout = self.layout_of(part);
             let number = match part {
-                Part::Footnote(i) => (i + usize::from(self.rest.numbering.first_note)).to_string(),
+                Part::Footnote(i) => (i + usize::from(self.rest.numbering.first_note.max(1))).to_string(),
                 _ => String::new(),
             };
             let none = Selection::caret(Position::new(0, 0));
