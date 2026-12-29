@@ -1,4 +1,5 @@
 use super::*;
+use crate::document::{Document, Paragraph, Story};
 use crate::mac_roman;
 
 /// A family, a flag, a skin tone, a sign made an emoji, a keycap, letters with accents of their own,
@@ -293,4 +294,42 @@ mod editing {
         s.key("alt+v").unwrap();
         assert_eq!(text(&s), "résumé");
     }
+}
+
+/// A document in which each accent that somebody typed apart is one with its letter, as in what is read from a file.
+pub(crate) fn composed_in(mut doc: Document) -> Document {
+    fn is_apart(story: &Story) -> bool {
+        let is_in = |p: &Paragraph| {
+            let mut cells = p.table_before.iter().flat_map(|table| &table.cells);
+            compose(p.text()) != p.text() || cells.any(|cell| is_apart(&cell.story))
+        };
+        story.paragraphs.iter().any(is_in)
+    }
+    fn of(story: &mut Story) {
+        if !is_apart(story) {
+            return;
+        }
+        for p in &mut story.paragraphs {
+            if let Some(table) = &mut p.table_before {
+                table.cells.iter_mut().for_each(|cell| of(&mut cell.story));
+            }
+            let mut at = 0;
+            while let Some(c) = p.text()[at..].chars().next() {
+                let before = p.text()[..at].chars().next_back();
+                let format = p.format_after(at).clone();
+                match joined(before, c).zip(before).filter(|_| *p.format_at(at) == format) {
+                    Some((both, before)) => {
+                        at -= before.len_utf8();
+                        p.delete(at..at + before.len_utf8() + c.len_utf8());
+                        p.insert(at, &both.to_string(), &format);
+                        at += both.len_utf8();
+                    }
+                    None => at += c.len_utf8(),
+                }
+            }
+        }
+    }
+    let bands = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+    bands.chain([&mut doc.body]).for_each(of);
+    doc
 }

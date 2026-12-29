@@ -183,4 +183,4 @@ pub fn push(text: &mut String, c: char) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

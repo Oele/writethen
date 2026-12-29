@@ -210,6 +210,9 @@ impl<'a> Writer<'a> {
         if self.facing {
             out.push_str("\\facingp");
         }
+        if paper.fractional {
+            out.push_str("\\fracwidth");
+        }
         write!(out, "\\deftab31680\\ftnbj\\pgnstart{}", numbering.first_page).unwrap();
         writeln!(out, "\\ftnstart{}", numbering.first_note).unwrap();
     }

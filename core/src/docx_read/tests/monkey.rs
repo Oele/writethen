@@ -1158,6 +1158,21 @@ fn sides_as_read(own: &mut Table, read: &Table) {
     }
 }
 
+/// Whether lines come to a tab stop: not to one of Word's own beyond their end.
+fn is_reached(tab: &Tab, end: Twips) -> bool {
+    tab.kind != TabKind::Left || tab.position <= end
+}
+
+/// What was read, without the tab stops in its headers and footers that `as_high` takes from the other.
+fn without_far_stops(mut back: Document) -> Document {
+    let column = back.paper.column_width();
+    for p in back.headers.iter_mut().chain(&mut back.footers).flat_map(|story| &mut story.paragraphs) {
+        let end = crate::docx::end_of_lines(column, &p.format);
+        p.format.tabs.retain(|tab| is_reached(tab, end));
+    }
+    back
+}
+
 /// The document with tables as high as they are in what was read, so that its pages begin where those do. In its headers
 /// and footers a tab stop beyond the end of the lines is at their end.
 fn as_high(doc: &Document, back: &Document) -> Document {
@@ -1181,7 +1196,7 @@ fn as_high(doc: &Document, back: &Document) -> Document {
         let is_far = |tab: &&mut Tab| tab.kind == TabKind::Right && far.contains(&(tab.position, end));
         p.format.tabs.iter_mut().filter(is_far).for_each(|tab| tab.position = end);
         // Nor do lines come to those of Word's own that are beyond their end.
-        p.format.tabs.retain(|tab| tab.kind != TabKind::Left || tab.position <= end);
+        p.format.tabs.retain(|tab| is_reached(tab, end));
         let tables = back.headers.iter().chain(&back.footers).flat_map(|story| &story.paragraphs);
         let tables: Vec<_> = tables.filter_map(|p| p.table_before.as_deref()).collect();
         if let Some(own) = &mut p.table_before
@@ -1205,7 +1220,8 @@ fn is_wrong_xml(file: &[u8]) -> Option<String> {
 /// Saves the document and looks at the file: gives it, as it is opened again.
 fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened), String> {
     let metrics = s.metrics();
-    let doc = s.document();
+    let as_typed = s.document();
+    let doc = crate::cluster::tests::composed_in(as_typed.clone());
     let written = s.export_docx(&png);
     let lost = written.lost();
     *LATEST.lock().unwrap() = (written.bytes.clone(), if log_wanted() { words(&doc) } else { String::new() });
@@ -1262,11 +1278,12 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
         |at: &(usize, bool)| again.tops.iter().flatten().any(|top| (top.paragraph, top.after_table) == *at);
     let is_other_page = crate::print::starts(&doc, metrics).bands != high.bands
         || !crate::sections::sections(&doc, metrics).iter().skip(1).all(|section| is_top(&section.at));
+    let reached = without_far_stops(back.document.clone());
     if !has_long_table
         && !has_picture
         && !is_other_page
         && let (Some(d), _) =
-            bands_differ([&as_high(&doc, &back.document), &back.document], band_as_word_holds_it, metrics)
+            bands_differ([&as_high(&doc, &back.document), &reached], band_as_word_holds_it, metrics)
     {
         return Err(format!("bands: {d}"));
     }
@@ -1282,7 +1299,7 @@ fn save(s: &Edited, told: &Told, count: &mut Count) -> Result<(Vec<u8>, Opened),
     if let Some(d) = all_differs(&back.document, &twice.document, metrics) {
         return Err(format!("again: {d}"));
     }
-    copied(s, &doc, told, &written.bytes, count)?;
+    copied(s, &as_typed, told, &written.bytes, count)?;
     Ok((written.bytes, back))
 }
 

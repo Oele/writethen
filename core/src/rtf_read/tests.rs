@@ -771,13 +771,13 @@ pub(crate) fn said(doc: &Document, styles: &[u8], metrics: &dyn Metrics) -> Vec<
     let mut out = Vec::new();
     let paper = &doc.paper;
     out.push(format!(
-        "paper {:?} {:?} {:?} {} {:?} {} {:?}",
+        "paper {:?} {:?} {:?} {} {:?} {:?} {:?}",
         paper.width,
         paper.height,
         (paper.header, paper.footer),
         paper.columns,
         paper.binding,
-        paper.alternate,
+        (paper.alternate, paper.fractional),
         (doc.numbering.first_page, doc.numbering.first_note)
     ));
     let width = paper.column_width();
@@ -1327,8 +1327,8 @@ fn made_up_documents_round_trip() {
     assert!(others < 40);
 }
 
-/// Takes away what RTF has no words for: a tab stop at the paper's edge, where no tab ever stops, and a header that
-/// is further down than any paper is long.
+/// Takes away what RTF has no words for: a tab stop at the paper's edge, where no tab ever stops, a header that is
+/// further down than any paper is long, and the Page Wrap Factor, by which pages can begin elsewhere.
 fn as_rtf_has_it(doc: &mut Document) {
     fn of(story: &mut Story) {
         for p in &mut story.paragraphs {
@@ -1346,9 +1346,11 @@ fn as_rtf_has_it(doc: &mut Document) {
     }
     let most = Twips(63060);
     (doc.paper.header, doc.paper.footer) = (doc.paper.header.min(most), doc.paper.footer.min(most));
+    doc.paper.wrap = crate::document::Paper::default().wrap;
 }
 
-/// So does what random edits make of an empty document. RTF_MONKEY="SESSIONS STEPS FIRST" does others.
+/// So does what random edits make of an empty document. RTF_MONKEY="SESSIONS STEPS FIRST" does others, of which a few in
+/// a thousand differ: a picture that was made so small that it has no height is as high again as it was made.
 #[test]
 fn edited_documents_round_trip() {
     let given = std::env::var("RTF_MONKEY").unwrap_or_default();
@@ -1370,7 +1372,7 @@ fn edited_documents_round_trip() {
             if step % 20 != 19 {
                 continue;
             }
-            let mut doc = session.document();
+            let mut doc = crate::cluster::tests::composed_in(session.document());
             as_rtf_has_it(&mut doc);
             let back = read(to_rtf(&doc, &metrics).as_bytes(), &[], &metrics).unwrap();
             let bands = |doc: &Document| doc.clone();

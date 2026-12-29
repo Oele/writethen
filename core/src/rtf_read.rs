@@ -2198,6 +2198,7 @@ impl<'a> Reader<'a> {
             (Dest::Text, "chdate" | "chdpl" | "chdpa") => self.piece(special::DATE, self.state.chars),
             (Dest::Text, "chtime") => self.piece(special::TIME, self.state.chars),
             (Dest::Text, "facingp") => self.facing = on,
+            (Dest::Text, "fracwidth") => self.fractional = on,
             (_, "tab") => self.put('\t'),
             (_, "lquote") => self.put('‘'),
             (_, "rquote") => self.put('’'),
