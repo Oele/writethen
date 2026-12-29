@@ -448,6 +448,40 @@ fn the_page() {
     );
 }
 
+/// With Fractional Widths a header and the rows of a table are as high as their text is with them.
+#[test]
+fn as_high_as_with_its_widths() {
+    struct Wide([f64; 2]);
+    impl Metrics for Wide {
+        fn advance(&self, _: &CharFormat, _: char) -> f64 {
+            self.0[0]
+        }
+        fn fractional_advance(&self, _: &CharFormat, _: char) -> f64 {
+            self.0[1]
+        }
+    }
+    let text = p(&"word ".repeat(60));
+    let body = format!(
+        "<w:tbl><w:tblGrid><w:gridCol w:w=\"9000\"/></w:tblGrid><w:tr><w:tc>{text}</w:tc></w:tr></w:tbl>"
+    ) + &p("a")
+        + "<w:sectPr><w:headerReference w:type=\"default\" r:id=\"h\"/><w:footerReference w:type=\"default\" r:id=\"h\"/>\
+           </w:sectPr>";
+    let relations =
+        "<Relationships><Relationship Id=\"h\" Type=\"x/header\" Target=\"head.xml\"/></Relationships>";
+    let head = format!("<w:hdr {SPACES}>{text}{text}{text}</w:hdr>");
+    let read = |settings: &str, widths: [f64; 2]| {
+        let parts =
+            [("settings", settings), ("word/_rels/document.xml.rels", relations), ("word/head.xml", &head)];
+        let doc = read(&file(&body, &parts), &[], &Wide(widths)).unwrap().document;
+        let table = doc.body.paragraphs.iter().find_map(|p| p.table_before.as_ref()).unwrap();
+        (doc.paper.header.0, doc.paper.footer.0, table.rect.bottom)
+    };
+    let on = "<w:printFractionalCharacterWidth/>";
+    let (narrow, wide) = (read("", [3.0, 9.0]), read("", [9.0, 3.0]));
+    assert!(narrow.0 < wide.0 && narrow.2 < wide.2, "{narrow:?} {wide:?}");
+    assert_eq!((read(on, [3.0, 9.0]), read(on, [9.0, 3.0])), (wide, narrow));
+}
+
 #[test]
 fn notes_and_bands() {
     let r = |text: &str| format!("<w:r><w:t>{text}</w:t></w:r>");

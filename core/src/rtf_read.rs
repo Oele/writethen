@@ -24,7 +24,7 @@ use crate::format::{
 };
 use crate::formula;
 use crate::graphic::Graphic;
-use crate::layout::{self, Metrics};
+use crate::layout::{self, Metrics, Widths};
 use crate::mac_roman;
 use crate::of_word::table::OfPlace;
 use crate::of_word::{Lines, OfWord, Unseen};
@@ -1216,12 +1216,17 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// How wide its text is, with Fractional Widths if the document has them.
+    fn widths(&self) -> Widths<&'a dyn Metrics> {
+        Widths::new(self.metrics, self.fractional)
+    }
+
     /// In RTF a leader belongs to a tab stop, in a WriteNow document to a tab (LD1): each tab gets the
     /// one of the stop it goes to.
     fn fill_tabs(&self, paragraph: &mut Paragraph, para: &Para, in_cell: bool) {
         let (origin, width) = self.width(in_cell);
         let width = if in_cell { self.cell_width().unwrap_or(width) } else { width };
-        let stops = layout::stops_in_word(paragraph, self.metrics, width);
+        let stops = layout::stops_in_word(paragraph, &self.widths(), width);
         let beyond = paragraph.unseen.as_ref().and_then(|unseen| unseen.1);
         let leader = |stop: Twips| {
             let to = para.tabs.iter().find(|t| match beyond {
@@ -1297,7 +1302,7 @@ impl<'a> Reader<'a> {
         let notes = if is_own { Vec::new() } else { self.heights_of_notes(&rows, &paper) };
         // Where the file says how wide it is here, it is no wider.
         let beyond = if width_here.is_some() { 0 } else { tables::BEYOND };
-        let parts = tables::build(rows, [width, beyond, window], &notes, self.ours, self.metrics);
+        let parts = tables::build(rows, [width, beyond, window], &notes, self.ours, &self.widths());
         let mut parts = parts.into_iter().peekable();
         while let Some(part) = parts.next() {
             match part {
@@ -2570,6 +2575,7 @@ pub(crate) fn fit_band(
     paper: &Paper,
     metrics: &dyn Metrics,
 ) -> Twips {
+    let metrics = &Widths::new(metrics, paper.fractional);
     // Two fifths of the page, in whole points as a document has it.
     let highest = Twips::points(paper.height.0 / 50);
     let tall = |story: &Story| {
