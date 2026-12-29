@@ -8,6 +8,7 @@ extension SelfTest {
         try cameWithALetter()
         try namesWithASlash()
         try oldNames()
+        try pictureOfAPage()
         try overAnother()
     }
 
@@ -133,6 +134,44 @@ extension SelfTest {
             let there = try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasPrefix(name) }
             expect(there == [name] && document.fileURL?.lastPathComponent == name, "with the name it has: \(there)")
         }
+    }
+
+    /// A browser puts the address of a picture beside it as text.
+    private func pictureOfAPage() throws {
+        let (document, controller) = try fresh("")
+        defer { document.close() }
+        let image = NSImage(size: NSSize(width: 40, height: 30), flipped: false) {
+            NSColor.red.setFill()
+            $0.fill()
+            return true
+        }
+        let pictures = { controller.shown.lines.flatMap(\.pieces).filter { $0.graphic != nil }.count }
+        let text = { controller.session.text(lineBreaks: false).trimmingCharacters(in: .whitespacesAndNewlines) }
+        let board = NSPasteboard.general
+        let address = "https://example.org/a%20picture.png"
+        let put = { (picture: Bool, text: String) in
+            board.clearContents()
+            let item = NSPasteboardItem()
+            if picture, let tiff = image.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+            item.setString(address, forType: .URL)
+            item.setString(text, forType: .string)
+            board.writeObjects([item])
+        }
+        for shown in [address, "https://example.org/a picture.png"] {
+            put(true, shown)
+            let before = pictures()
+            controller.paste()
+            expect(pictures() == before + 1 && !text().contains("example"), "a picture of a page is pasted: \(text())")
+            Panels.clipboard.look()
+            expect(Panels.clipboard.lines.isEmpty, "and shown on the Clipboard: \(Panels.clipboard.lines)")
+        }
+        let before = pictures()
+        put(false, address)
+        controller.paste()
+        expect(pictures() == before && text().contains(address), "an address is pasted as text: \(text())")
+        put(true, "Words of a table")
+        controller.paste()
+        expect(pictures() == before && text().contains("Words of a table"), "and so is text with a picture of it: \(text())")
     }
 
     /// Two windows have never one file: each would save over what the other has.

@@ -7,10 +7,22 @@ extension NSPasteboard.PasteboardType {
     static let writeThen = NSPasteboard.PasteboardType("org.writethen.clipping")
 }
 
+extension NSPasteboard {
+    /// A picture copied in Safari, which puts where it comes from beside it, as an address and as text.
+    fileprivate var isPictureWithAddress: Bool {
+        guard availableType(from: [.tiff, .png]) != nil, let address = string(forType: .URL), let text = string(forType: .string),
+            let scheme = address.firstIndex(of: ":").map({ address[...$0] })
+        else { return false }
+        // The text has some of its signs in another way.
+        return text.hasPrefix(scheme) && !text.contains(where: \.isNewline)
+    }
+}
+
 extension Session {
     /// Gives Paste the text on the pasteboard, of another document or another program; false if it has none.
     func take(_ board: NSPasteboard) -> Bool {
         if let clipping = board.data(forType: .writeThen), setClipboard(clipping) { return true }
+        if board.isPictureWithAddress { return false }
         let text = board.string(forType: .string)
         if let richText = board.data(forType: .rtf).flatMap({ RichText($0) }) {
             setClipboard(richText, text: text)
