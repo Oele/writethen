@@ -5,6 +5,7 @@ use crate::document::{CellRect, Position, Table};
 use crate::graphic::Graphic;
 use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
 use crate::sections::tests::{bands_differ, with_header, without_bands};
+use crate::session::{Habits, Session};
 use crate::style::{StyleKind, StyleSheet};
 
 /// Every character is half as wide as it is high, in whole pixels.
@@ -1324,6 +1325,64 @@ fn made_up_documents_round_trip() {
     }
     println!("{others} have other headers on their pages");
     assert!(others < 40);
+}
+
+/// Takes away what RTF has no words for: a tab stop at the paper's edge, where no tab ever stops, and a header that
+/// is further down than any paper is long.
+fn as_rtf_has_it(doc: &mut Document) {
+    fn of(story: &mut Story) {
+        for p in &mut story.paragraphs {
+            p.format.tabs.retain(|tab| tab.position > Twips(0));
+            if let Some(table) = &mut p.table_before {
+                table.ruler.tabs.retain(|tab| tab.position > Twips(0));
+                table.cells.iter_mut().for_each(|cell| of(&mut cell.story));
+            }
+        }
+    }
+    let bands = doc.headers.iter_mut().chain(&mut doc.footers).chain(&mut doc.footnotes);
+    bands.chain([&mut doc.body]).for_each(of);
+    for style in doc.styles.0.iter_mut().flatten() {
+        style.para.iter_mut().for_each(|p| p.tabs.retain(|tab| tab.position > Twips(0)));
+    }
+    let most = Twips(63060);
+    (doc.paper.header, doc.paper.footer) = (doc.paper.header.min(most), doc.paper.footer.min(most));
+}
+
+/// So does what random edits make of an empty document. RTF_MONKEY="SESSIONS STEPS FIRST" does others.
+#[test]
+fn edited_documents_round_trip() {
+    let given = std::env::var("RTF_MONKEY").unwrap_or_default();
+    let given: Vec<u64> = given.split_whitespace().map(|n| n.parse().unwrap()).collect();
+    let of = |at: usize, usual: u64| given.get(at).copied().unwrap_or(usual);
+    let (sessions, steps, first) = (of(0, 30), of(1, 80), of(2, 0));
+    let metrics = crate::layout::ScreenMetrics::default();
+    let watch = crate::watch::Watch::of_test();
+    let mut failures = Vec::new();
+    for seed in first..first + sessions {
+        let mut session = Session::new(&metrics);
+        if seed % 2 == 0 {
+            session.set_habits(Habits::Today);
+        }
+        let mut numbers = crate::random::Numbers::new(seed);
+        for step in 0..steps {
+            watch.on(format!("seed {seed}, step {step}"));
+            let done = crate::random::step(&mut session, &mut numbers);
+            if step % 20 != 19 {
+                continue;
+            }
+            let mut doc = session.document();
+            as_rtf_has_it(&mut doc);
+            let back = read(to_rtf(&doc, &metrics).as_bytes(), &[], &metrics).unwrap();
+            let bands = |doc: &Document| doc.clone();
+            let other = differ(&without_bands(&doc), &without_bands(&back), &metrics)
+                .or_else(|| bands_differ([&doc, &back], bands, &metrics).0);
+            if let Some(d) = other {
+                failures.push(format!("seed {seed}, step {step}, {done}: {d}"));
+                break;
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{} differ:\n{}", failures.len(), failures.join("\n"));
 }
 
 /// Damaged files are read as far as they go: whatever comes of it can be shown, printed and saved.

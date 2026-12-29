@@ -965,10 +965,14 @@ impl<'a> Reader<'a> {
     }
 
     /// Puts a character in the paragraph, in a font of signs if a WriteNow document has it only there:
-    /// α is the `a` of Symbol (SY1).
+    /// α is the `a` of Symbol (SY1). What WriteThen wrote is as it was in the document.
     fn letter(&mut self, c: char, chars: Chars) {
         if self.literal {
             return self.letter_as_is(c, chars);
+        }
+        if self.ours {
+            let chicago = self.fonts.get(&chars.font).is_some_and(|f| f.name == "Chicago");
+            return self.piece(mac_roman::in_chicago(c).filter(|_| chicago).unwrap_or(c), chars);
         }
         self.take_back_sign(c, chars);
         let c = match c {

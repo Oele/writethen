@@ -274,10 +274,14 @@ impl<'a> Reader<'a> {
 
     fn style(&self, entry: &Entry, number: u8, chars: CharFormat, para: ParaFormat) -> Style {
         // Word puts other names of the style after a comma.
-        let name = if self.ours { None } else { entry.name.split(',').next() };
+        let name = if self.ours { Some(&*entry.name) } else { entry.name.split(',').next() };
         let name = name.unwrap_or(&entry.name).trim();
-        let name: String = name.chars().take(31).collect();
-        let name = if name.is_empty() { format!("Style {number}") } else { name.trim_end().to_owned() };
+        // What WriteThen wrote as RTF has the names as they were.
+        let name = match self.ours && !self.literal {
+            true => entry.name.clone(),
+            false => name.chars().take(31).collect::<String>().trim_end().to_owned(),
+        };
+        let name = if name.is_empty() { format!("Style {number}") } else { name };
         let mut made = if entry.has("cs") {
             Style::character(&name, &chars)
         } else {

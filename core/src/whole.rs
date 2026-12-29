@@ -49,7 +49,8 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
         // A centred line counts the tab that the next one starts with (L17 tabs3).
         let tabs = text.contains('\t') || all[line.range.end..].starts_with('\t');
         let wide = wide || one || tabs || text.contains(special::GRAPHIC);
-        if (left < 0.0 || right > paper_width.as_points()) && !wide {
+        // What fits in whole pixels can be a part of one wider on paper.
+        if (left < 0.0 || right > paper_width.as_points() + 1.0) && !wide {
             let at = format!("{:?} {}", line.part, line.paragraph);
             wrong.push(format!(
                 "{at}: {text:?} from {left} to {right}, on paper of {}",

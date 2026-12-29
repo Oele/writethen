@@ -2528,8 +2528,8 @@ impl<M: Metrics> Session<M> {
     /// grey there (ST13 pops), or This Style (0).
     pub fn choose_next(&mut self, next: u8) {
         let there = self.rest.styles.get(next).is_some_and(|s| s.kind == StyleKind::Paragraph);
-        if let Some(d) = self.style_dialog.as_mut().filter(|d| next == 0 || there && d.editing != Some(next))
-        {
+        let dialog = self.style_dialog.as_mut().filter(|d| d.kind == StyleKind::Paragraph);
+        if let Some(d) = dialog.filter(|d| next == 0 || there && d.editing != Some(next)) {
             d.next = next;
         }
     }

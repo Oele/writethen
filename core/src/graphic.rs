@@ -220,7 +220,9 @@ impl Graphic {
                 // The new height is a whole number of points and the rest follows it (G3 line: 468
                 // by 9 dragged 100 narrower became 364 by 7).
                 let height = ((f64::from(h) * scale) as i32).max(1);
-                let scaled = frame.map(|n| n * height / h);
+                let mut scaled = frame.map(|n| n * height / h);
+                // Something of a narrow picture stays to be taken hold of.
+                scaled[3] = scaled[3].max(scaled[1] + 1);
                 // The picture goes from the old frame to the new one, counted from the top left
                 // corner in whole points (G3 during, with a cropped and moved picture).
                 let (high, wide) = ((scaled[2] - scaled[0]).max(1), (scaled[3] - scaled[1]).max(1));
