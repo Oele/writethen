@@ -8174,6 +8174,15 @@ mod tests {
         assert_eq!((p.text(), bold), ("A B C", vec![(2, false), (1, true), (2, false)]));
     }
 
+    /// Every program has its own line ends in a text; none of them joins two words.
+    #[test]
+    fn line_ends_of_a_text() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.set_clipboard_text("1\n2\r3\r\n4\u{b}5\u{85}6\u{2028}7\u{2029}8\u{7}");
+        s.key("alt+v").unwrap();
+        assert_eq!(s.document().body.text(), "1\r2\r3\r4\r5\r6\r7\r8");
+    }
+
     /// Copy, Clear and the alignment's keys are steps; Undo gives the clipboard back as well; a dialog
     /// ends a Typing step (US1, US4).
     #[test]

@@ -210,3 +210,73 @@ pageTest("a line that only the upper of two cells has is there on paper", async 
   });
   assert.deepEqual(dark, [255, 0, 255]);
 });
+
+pageTest("Print chosen twice prints once, and what is printed stays for the printer", async (tab) => {
+  await asProgram(tab);
+  await tab.fill("Line\n".repeat(200));
+  const asked = [];
+  let end;
+  held.set("print", (question) => (asked.push(question), new Promise((resolve) => (end = resolve))));
+  // As with a key that is held a little too long, before the pages are there.
+  await tab.page.evaluate(() => {
+    const [ctrlKey, metaKey] = /Mac/.test(navigator.platform) ? [false, true] : [true, false];
+    const press = () => new KeyboardEvent("keydown", { key: "p", code: "KeyP", ctrlKey, metaKey, bubbles: true, cancelable: true });
+    for (let time = 0; time < 3; time++) document.getElementById("keys").dispatchEvent(press());
+  });
+  await becomes("that the page prints", () => asked.length, 1);
+  await tab.page.waitForTimeout(500);
+  assert.deepEqual([asked.length, (await pages(tab)).length], [1, 6]);
+  end();
+  await tab.page.waitForFunction(() => !document.getElementById("print").firstChild);
+  await tab.press("⌘p");
+  await becomes("that it prints again", () => asked.length, 2);
+  end();
+}, PROGRAM);
+
+pageTest("a document that gives way to a new one is printed with all of its pictures", async (tab) => {
+  const { page } = tab;
+  for (let n = 1; n <= 6; n++) {
+    await tab.choose("#insert-file", `${n}.png`, png(20, 10 * n));
+    await becomes("the picture", () => tab.undoes(), "Undo Insert");
+    await tab.press("ArrowRight", "⇧⌘b");
+    await becomes("the page", () => tab.undoes(), "Undo Page Break");
+  }
+  // Opened, so that nobody has seen the last pages.
+  await tab.choose("#file", "photos.wn", Buffer.from(await page.evaluate(() => [...writethen.session.save()])));
+  await tab.answer("Don’t Save");
+  await becomes("the title", () => tab.title(), "photos.wn – WriteThen");
+  // A computer that takes its time for pictures.
+  await page.evaluate(() => {
+    window.print = () => (window.printed = true);
+    const { decode } = SVGImageElement.prototype;
+    const go = new Promise((resolve) => (window.go = resolve));
+    SVGImageElement.prototype.decode = function () {
+      return go.then(() => decode.call(this));
+    };
+  });
+  await tab.press("⌘p");
+  await tab.menu("File", "New");
+  await tab.shows("");
+  await tab.fill("Something else.\n".repeat(100));
+  await page.evaluate(() => window.go());
+  await page.waitForFunction(() => window.printed);
+  assert.deepEqual((await pages(tab)).map(({ pictures }) => pictures), [1, 1, 1, 1, 1, 1, 0]);
+  await tab.press("⌘a");
+  await tab.type("next");
+  await tab.shows("next");
+}, { skip: WEBKIT });
+
+// The browser prints what is there when it says so: only Chromium does that here.
+pageTest("Print in the browser's own menu prints the document too", async (tab) => {
+  const { page } = tab;
+  await tab.type("One");
+  await tab.press("⇧⌘b");
+  await tab.type("Two");
+  const print = (pageRanges) => page.pdf({ preferCSSPageSize: true, pageRanges });
+  for (const number of ["1", "2"]) {
+    const [{ x, y }, ...others] = texts(await print(number));
+    assert.ok(Math.abs(x - 72) < 0.5 && y > 80 && y < 100 && !others.length, `${number}: ${x}, ${y}`);
+  }
+  await assert.rejects(print("3"), "no page too many");
+  assert.equal(await page.locator("#print > *").count(), 0);
+}, { skip: WEBKIT });

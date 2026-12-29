@@ -99,12 +99,12 @@ impl<M: Metrics> Session<M> {
 
     /// The clipboard as RTF, with the PNG files that `png` has of its pictures.
     pub fn clipboard_rtf(&self, png: rtf::Pngs) -> Option<String> {
-        self.clipboard.as_ref().map(|clip| rtf::to_rtf_with(&self.clip_document(clip), &self.metrics, png))
+        self.clipboard.as_ref().map(|clip| rtf::clip_to_rtf(&self.clip_document(clip), &self.metrics, png))
     }
 
     /// The clipboard as the text of an RTFD package, with the names that `file` has for its pictures' files.
     pub fn clipboard_rtfd(&self, file: &dyn Fn(&Graphic) -> Option<String>) -> Option<String> {
-        self.clipboard.as_ref().map(|clip| rtf::to_rtfd(&self.clip_document(clip), &self.metrics, file))
+        self.clipboard.as_ref().map(|clip| rtf::clip_to_rtfd(&self.clip_document(clip), &self.metrics, file))
     }
 
     /// The picture that is all there is on the clipboard.
@@ -151,11 +151,12 @@ impl<M: Metrics> Session<M> {
         self.clipboard = Some(clip_of(doc, 0));
     }
 
-    /// Puts another program's text on the clipboard, with any kind of line ends.
+    /// Puts another program's text on the clipboard, with any kind of line ends: Word has a vertical tab for one
+    /// within a paragraph.
     pub fn set_clipboard_text(&mut self, text: &str) {
         let text = text.replace("\r\n", "\n");
         let paragraphs = text
-            .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+            .split(['\n', '\r', '\u{b}', '\u{85}', '\u{2028}', '\u{2029}'])
             .map(|line| {
                 let line: String =
                     line.chars().filter(|&c| c == '\t' || !(c.is_control() || private(c))).collect();

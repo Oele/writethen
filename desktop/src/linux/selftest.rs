@@ -649,6 +649,17 @@ impl Test {
             pause(300).await;
             self.windows(1).await;
             dialog.response(ResponseType::Ok);
+            self.becomes("the printer alone is known for the next document", true, async || {
+                let known = self.app.system.printing.settings.borrow().clone();
+                known.is_some_and(|known| {
+                    known.printer().is_some_and(|name| name == "Print to File")
+                        && [gtk::PRINT_SETTINGS_OUTPUT_URI, gtk::PRINT_SETTINGS_PAGE_RANGES]
+                            .iter()
+                            .chain(&[gtk::PRINT_SETTINGS_PAGE_SET, gtk::PRINT_SETTINGS_REVERSE])
+                            .all(|key| !known.has_key(key))
+                })
+            })
+            .await;
         }
         self.becomes("a PDF file", true, async || {
             fs::read(&file).is_ok_and(|pdf| pdf.trim_ascii_end().ends_with(b"%%EOF"))
@@ -715,9 +726,17 @@ impl Test {
         Kept::within(home);
         let program = std::env::current_exe().expect("this program");
         let child = launcher.spawn(&[program.as_os_str(), file.as_os_str()]).expect("the program again");
+        let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
         let start = Instant::now();
         // Its window cannot be asked anything: what is typed before it is there is lost.
         while copies(home).is_empty() && start.elapsed() < PATIENCE {
+            // On a busy computer its window can be there before the document, and then an x is typed in none. Under
+            // Wayland nobody can be asked for the names of windows.
+            let its = ["xdotool".as_ref(), "search".as_ref(), "--name".as_ref(), file.file_name().unwrap()];
+            if !is_wayland && command(&its).await.is_err() {
+                pause(200).await;
+                continue;
+            }
             // What it says of a document of Word goes first.
             if file.extension().is_some_and(|end| end == "docx") {
                 self.press(&["Return"]).await;

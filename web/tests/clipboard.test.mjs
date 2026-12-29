@@ -129,3 +129,18 @@ pageTest("Show Clipboard", async (tab, open) => {
   await panel.locator(".close").click();
   assert.equal(await panel.isVisible(), false);
 });
+
+pageTest("Paste in the menu, where the browser keeps the clipboard to itself", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("⌘a", "⌘c", "ArrowRight", "Enter");
+  await tab.page.evaluate(() => (navigator.clipboard.read = () => Promise.reject(new DOMException("no", "NotAllowedError"))));
+  // What was copied here is known.
+  await tab.menu("Edit", "Paste");
+  await tab.shows("Alpha\nAlpha");
+  // Something may have been copied in another program since.
+  await tab.page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await tab.menu("Edit", "Paste");
+  await becomes("what it says", async () => /does not let WriteThen see the clipboard/.test(await tab.asks()), true);
+  await tab.answer("OK");
+  await tab.shows("Alpha\nAlpha");
+});

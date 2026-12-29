@@ -386,7 +386,7 @@ impl PageView {
                     }
                     let tables = printed.tables.len();
                     for n in part.lines.clone() {
-                        story.place(&mut printed, Part::Footnote(part.note), n, y, 0.0);
+                        story.place(&mut printed, (Part::Footnote(part.note), number), n, y, 0.0);
                         y += story.height(n);
                     }
                     shifts.resize(printed.lines.len(), shift);

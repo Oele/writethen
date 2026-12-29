@@ -83,7 +83,7 @@ Its RTF (`core/src/rtf.rs`) is written for the programs of today, and so that Wr
 
 ## The clipboard
 
-Copy and Cut give other programs text and RTF. A picture that is copied alone is on the clipboard as a PNG file as well, as large as it shows, as much of it as shows, and in the file how many pixels an inch has. No text goes with it then, not even an empty one, for a program that finds text may look no further.
+Copy and Cut give other programs text and RTF. The last paragraph of that RTF has no `\par`, unless its end was copied too: another program puts that in as well, and parts the line in which a word is pasted (tried in LibreOffice 26.2). A picture that is copied alone is on the clipboard as a PNG file as well, as large as it shows, as much of it as shows, and in the file how many pixels an inch has. No text goes with it then, not even an empty one, for a program that finds text may look no further.
 
 - **Mac:** TextEdit, and what else uses the system's text fields, takes formatted text before a picture, and leaves out every picture in RTF, as PNG or as QuickDraw's (tried on macOS with the system's own reader). So what has pictures in it is there as RTFD too: the same text, in which `{{\NeXTGraphic Picture 1.png \width… \height…}\'c2}` stands for each picture, and the pictures beside it as PNG files, as large as they show and as much of them as shows. The system's reader has the words in their fonts and every picture in its place then (tried on macOS, with a picture alone and with two among words). Text without pictures is there as RTF alone.
 - **Linux:** as `image/png`.

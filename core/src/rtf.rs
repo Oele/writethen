@@ -48,20 +48,35 @@ pub fn to_rtf(doc: &Document, metrics: &dyn Metrics) -> String {
 
 /// The same with the PNG files that `png` has beside the QuickDraw pictures.
 pub fn to_rtf_with(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> String {
-    write(doc, metrics, &|out, graphic| picture(out, graphic, png(graphic).as_deref()))
+    write(doc, metrics, false, &|out, graphic| picture(out, graphic, png(graphic).as_deref()))
 }
 
-/// The same as the text of an RTFD package, in which macOS keeps pictures as files of their own: `file` gives
+/// The same of what was copied. Its last paragraph has no end: another program would put that in too, and part
+/// the line in which a word is pasted.
+pub fn clip_to_rtf(doc: &Document, metrics: &dyn Metrics, png: Pngs) -> String {
+    write(doc, metrics, true, &|out, graphic| picture(out, graphic, png(graphic).as_deref()))
+}
+
+/// What was copied as the text of an RTFD package, in which macOS keeps pictures as files of their own: `file` gives
 /// the name of a picture's file, or None for one that is to come as the QuickDraw picture it is.
-pub fn to_rtfd(doc: &Document, metrics: &dyn Metrics, file: &dyn Fn(&Graphic) -> Option<String>) -> String {
-    write(doc, metrics, &|out, graphic| match file(graphic) {
+pub fn clip_to_rtfd(
+    doc: &Document,
+    metrics: &dyn Metrics,
+    file: &dyn Fn(&Graphic) -> Option<String>,
+) -> String {
+    write(doc, metrics, true, &|out, graphic| match file(graphic) {
         Some(name) => attachment(out, graphic, &name),
         None => picture(out, graphic, None),
     })
 }
 
 /// `picture` writes a picture.
-fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &Graphic)) -> String {
+fn write(
+    doc: &Document,
+    metrics: &dyn Metrics,
+    goes_on: bool,
+    picture: &dyn Fn(&mut String, &Graphic),
+) -> String {
     let columns = doc.paper.columns > 1;
     let mut w = Writer {
         doc,
@@ -73,6 +88,7 @@ fn write(doc: &Document, metrics: &dyn Metrics, picture: &dyn Fn(&mut String, &G
         rooms: doc.has_rooms(),
         sections: sections(doc, metrics),
         facing: doc.paper.alternate || has_facing_pages(doc),
+        goes_on,
     };
     // The first is what other programs take where nothing is said.
     if let Some(body) = doc.styles.get(style::BODY) {
@@ -129,6 +145,8 @@ struct Writer<'a> {
     sections: Vec<Section>,
     /// Whether left and right pages differ, in their margins or in what they have at the top and the bottom.
     facing: bool,
+    /// Whether the text where it goes in goes on after the last paragraph.
+    goes_on: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -296,7 +314,12 @@ impl<'a> Writer<'a> {
                 }
             }
             self.paragraph(out, p, room_beside_tables(story, i), own, None, notes);
-            out.push_str(if section_at((i + 1, false)).is_some() { END_OF_SECTION } else { "\\par\n" });
+            let is_open = self.goes_on && own == style::BODY && i + 1 == story.paragraphs.len();
+            out.push_str(match section_at((i + 1, false)) {
+                Some(_) => END_OF_SECTION,
+                None if is_open => "",
+                None => "\\par\n",
+            });
         }
     }
 

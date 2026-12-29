@@ -464,6 +464,30 @@ fn numbers_of_two_digits() {
     let ends: Vec<f64> = printed.iter().map(|p| p.lines[0].edges.last().unwrap().1).collect();
     assert_eq!(ends, [92.0, 102.0]);
 
+    // In a note there, and in a cell of the note.
+    let mut noted = Session::new(Tens);
+    noted.rest.numbering.first_page = 9;
+    noted.insert_break(Break::Page);
+    noted.insert_footnote();
+    noted.insert_special(special::PAGE_NUMBER);
+    noted.type_text("b");
+    noted.insert_table_with(1, 2, 1);
+    noted.insert_special(special::PAGE_NUMBER);
+    noted.type_text("c");
+    let doc = noted.document();
+    let page = &crate::print::print(&doc, &Tens)[1];
+    let mut ends = Vec::new();
+    for line in page.lines.iter().filter(|l| matches!(l.part.home(), crate::print::Home::Footnote(_))) {
+        let text = crate::print::line_text(&doc, page, line, &Tens);
+        let [from, to] = [line.edges.first(), line.edges.last()].map(|edge| edge.unwrap().1);
+        assert_eq!(to - from, 10.0 * text.chars().count() as f64, "{text}");
+        ends.push(text);
+    }
+    assert!(
+        ends.iter().any(|text| text.ends_with("10b")) && ends.iter().any(|text| text == "10c"),
+        "{ends:?}"
+    );
+
     // In a cell there, a document's eleventh note.
     s.rest.numbering.first_note = 11;
     s.insert_table_with(1, 2, 1);

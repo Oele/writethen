@@ -155,3 +155,19 @@ pageTest("another program's text is pasted with its formats", async (tab) => {
   await paste(tab, [["text/plain", "words"], ["text/rtf", "no RTF"]]);
   await tab.shows("words");
 });
+
+pageTest("what is pasted is what is on the clipboard now, also if that has no text", async (tab) => {
+  await tab.choose("#insert-file", "red.png", png(30, 20));
+  await becomes("the picture", () => pictures(tab), [[30, 20]]);
+  await tab.press("⌘a", "⌘c", "Backspace");
+  // Another program's picture comes without a text, as the one that was copied here.
+  await paste(tab, [["text/rtf", `{\\rtf1 ${image}}`]]);
+  await becomes("the other program's picture", () => pictures(tab), [[120, 80]]);
+  // A file, or nothing after a password was taken away again.
+  await tab.press("⌘a", "Backspace");
+  await paste(tab, []);
+  await paste(tab, [["text/uri-list", "file:///photo.jpg"]]);
+  await tab.type("next");
+  await tab.shows("next");
+  assert.deepEqual(await pictures(tab), []);
+});

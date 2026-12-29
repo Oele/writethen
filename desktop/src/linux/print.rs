@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use futures_channel::oneshot;
+use gtk::glib::GStr;
 use gtk::{PageOrientation, PageSetup, PaperSize, PrintSettings, Unit, glib};
 use webkit2gtk::{PrintOperation, PrintOperationExt, PrintOperationResponse};
 
@@ -18,11 +19,24 @@ pub async fn print(window: &Rc<Window>, size: (f64, f64), _: u32) -> Result<(), 
 
 #[derive(Default)]
 pub struct Printing {
-    /// What was chosen in the dialog the last time: the printer above all.
+    /// What was chosen in the dialog the last time, but for what is a document's own: the printer above all.
     pub settings: RefCell<Option<PrintSettings>>,
     /// The self-test prints without the dialog where that is not the program's own.
     pub unasked: Cell<bool>,
 }
+
+/// What is chosen for one document only: nobody is to miss pages of the next one for it.
+const OF_ONE: [&GStr; 9] = [
+    gtk::PRINT_SETTINGS_PRINT_PAGES,
+    gtk::PRINT_SETTINGS_PAGE_RANGES,
+    gtk::PRINT_SETTINGS_PAGE_SET,
+    gtk::PRINT_SETTINGS_REVERSE,
+    gtk::PRINT_SETTINGS_N_COPIES,
+    gtk::PRINT_SETTINGS_COLLATE,
+    gtk::PRINT_SETTINGS_NUMBER_UP,
+    gtk::PRINT_SETTINGS_SCALE,
+    gtk::PRINT_SETTINGS_OUTPUT_URI,
+];
 
 /// The sizes of Page Setup… that printers know by a name, in points.
 const PAPERS: [(&str, f64, f64); 4] =
@@ -86,7 +100,12 @@ impl Printing {
         } else if !dialog(&operation, window).await {
             return Ok(());
         } else {
-            *self.settings.borrow_mut() = operation.print_settings();
+            // A copy, as WebKitGTK is still printing with its own.
+            let kept = operation.print_settings().and_then(|settings| settings.copy());
+            if let Some(kept) = &kept {
+                OF_ONE.iter().for_each(|key| kept.unset(key));
+            }
+            *self.settings.borrow_mut() = kept;
         }
         receiver.await.unwrap_or(Ok(()))
     }

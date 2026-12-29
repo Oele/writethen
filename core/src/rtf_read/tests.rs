@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::*;
 use crate::document::{CellRect, Position, Table};
 use crate::graphic::Graphic;
-use crate::rtf::{to_rtf, to_rtf_with, to_rtfd};
+use crate::rtf::{clip_to_rtf, clip_to_rtfd, to_rtf, to_rtf_with};
 use crate::sections::tests::{bands_differ, with_header, without_bands};
 use crate::session::{Habits, Session};
 use crate::style::{StyleKind, StyleSheet};
@@ -705,10 +705,41 @@ fn its_own_pictures_come_back_as_they_were() {
     let theirs = rtf.replace("WriteThen", "Another");
     assert_eq!(images(theirs.as_bytes()), [png.to_vec()]);
     // Beside the text it is there by name, as large as it shows.
-    let rtfd = to_rtfd(&doc, &Even, &|_| Some("Picture 1.png".into()));
+    let rtfd = clip_to_rtfd(&doc, &Even, &|_| Some("Picture 1.png".into()));
     assert!(rtfd.contains("{{\\NeXTGraphic Picture 1.png \\width500 \\height400\n}\\'c2}"), "{rtfd}");
     assert!(!rtfd.contains("\\pict"));
-    assert_eq!(to_rtfd(&doc, &Even, &|_| None), to_rtf(&doc, &Even));
+    assert_eq!(clip_to_rtfd(&doc, &Even, &|_| None), clip_to_rtf(&doc, &Even, &|_| None));
+}
+
+/// What is copied ends as it does in the text: another program that pastes a word leaves its line whole, and one
+/// that pastes a paragraph with its end has that once.
+#[test]
+fn what_is_copied_ends_as_it_does_in_the_text() {
+    let mut s = Session::new(Even);
+    s.type_text("Alpha bravo\rcharlie");
+    for (from, to, pars, text) in
+        [((0, 0), (0, 5), 0, "Alpha"), ((0, 6), (1, 2), 1, "bravo\nch"), ((0, 0), (1, 0), 1, "Alpha bravo\n")]
+    {
+        let [anchor, active] = [from, to].map(|(paragraph, offset)| Position::new(paragraph, offset));
+        s.select(crate::navigate::Selection { anchor, active, goal_x: None });
+        s.key("alt+c").unwrap();
+        let rtf = s.clipboard_rtf(&|_| None).unwrap();
+        let body = &rtf[rtf.find("\\sectd").expect("a section")..];
+        assert_eq!(
+            (body.matches("\\par\n").count(), body.contains("\\par\n}")),
+            (pars, false),
+            "{text}: {rtf}"
+        );
+        let mut other = Session::new(Even);
+        other.type_text("[]");
+        other.key("Left").unwrap();
+        let clipping = read_clipping(rtf.as_bytes(), &[], &Even).unwrap();
+        other.set_clipboard_document(clipping, text.ends_with('\n'));
+        other.key("alt+v").unwrap();
+        assert_eq!(other.document().body.text(), format!("[{text}]").replace('\n', "\r"));
+    }
+    // A file has the end of each of its paragraphs.
+    assert!(to_rtf(&s.document(), &Even).ends_with("charlie\\par\n}"));
 }
 
 #[test]

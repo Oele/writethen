@@ -16,18 +16,22 @@ function pageCanvas(session, { paper: [width, height] }, page, scale, whole = Ma
   return canvas;
 }
 
-/** One as SVG, with real text; or null if it has something that is for a canvas only, or that this browser cannot do. */
-async function pageSheet(session, { paper }, page) {
+/** One as SVG, with real text, and what waits for its pictures; or null if it has something that is for a canvas only. */
+function drawSheet(session, { paper }, page) {
   const drawn = new Paper(...paper);
   try {
     drawPrinted(drawn, page, (id) => session.picture(id));
-    await Promise.all(drawn.pictures);
   } catch {
     // Nobody needs its pictures now, whether they can be shown or not.
     void Promise.allSettled(drawn.pictures);
     return null;
   }
-  return drawn.sheet;
+  return { sheet: drawn.sheet, ready: Promise.all(drawn.pictures) };
+}
+/** The same once its pictures are there; null also if this browser cannot do them. */
+async function pageSheet(session, printed, page) {
+  const drawn = drawSheet(session, printed, page);
+  return drawn && drawn.ready.then(() => drawn.sheet, () => null);
 }
 /** One as a picture of 288 dots to the inch. */
 async function pageImage(session, printed, page) {
@@ -64,18 +68,57 @@ function atWork() {
   };
 }
 
-/** Prints through the browser or the program round the page. Each page is SVG as large as the paper, so that text is
-    text there too, or else a picture. A program that prints a sheet at a time gets a canvas that is drawn while it
-    prints, which leaves text a text too. */
+/** The document that is being printed, and when that is done: `#print` has room for one at a time. */
+let now = null;
+/** Prints a document. Asked again before its pages are with the printer, as with a key that is held a little too long,
+    it is the same print. */
 export async function printDocument(session) {
-  const printed = session.json("print_json");
-  const size = printed.paper.map((n) => (n * printed.scale) / 100);
+  if (now?.session === session) return;
+  while (now) await now.done.catch(() => {});
+  now = { session, done: print(session).finally(() => (now = null)) };
+  await now.done;
+}
+/** Frees a document that gives way to another; one that is being printed is asked for its pictures until that is done. */
+export function closeDocument(session) {
+  const close = () => session.close();
+  if (now?.session === session) now.done.then(close, close);
+  else close();
+}
+/** For Print in the browser's own menu, which says that it begins and waits for nothing: puts the pages there at once,
+    unless they are there. */
+export function showPages(session) {
   const box = document.getElementById("print");
+  if (box.firstChild) return;
+  const printed = session.json("print_json");
+  const pages = printed.pages.map((page) => {
+    const drawn = drawSheet(session, printed, page);
+    drawn?.ready.catch(() => {});
+    return drawn?.sheet ?? pageCanvas(session, printed, page, 4);
+  });
+  box.replaceChildren(onPaper(sizeOf(printed)), ...pages);
+  window.addEventListener("afterprint", () => box.replaceChildren(), { once: true });
+}
+
+/** How large the paper is, in points. */
+const sizeOf = ({ paper, scale }) => paper.map((n) => (n * scale) / 100);
+/** The style that makes the browser take paper of that size. */
+function onPaper([width, height]) {
   const style = document.createElement("style");
   // Each page is a little shorter than the paper, and what is left out of it is white: WebKit counts the pixels of a
   // sheet in whole numbers, and puts what is over on a sheet of its own.
-  style.textContent = `@page { size: ${size[0]}pt ${size[1]}pt; margin: 0 }
-    #print > * { width: ${size[0]}pt; height: calc(${size[1]}pt - 2px); object-fit: cover; object-position: top }`;
+  style.textContent = `@page { size: ${width}pt ${height}pt; margin: 0 }
+    #print > * { width: ${width}pt; height: calc(${height}pt - 2px); object-fit: cover; object-position: top }`;
+  return style;
+}
+
+/** Prints through the browser or the program round the page. Each page is SVG as large as the paper, so that text is
+    text there too, or else a picture. A program that prints a sheet at a time gets a canvas that is drawn while it
+    prints, which leaves text a text too. */
+async function print(session) {
+  const printed = session.json("print_json");
+  const size = sizeOf(printed);
+  const box = document.getElementById("print");
+  const style = onPaper(size);
   const work = atWork();
   if (host?.sheets) {
     // Chromium rounds the size of what a canvas has drawn down to 64ths, and the whole page with it: so it gets just

@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-use crate::document::{Break, Document, Story, Table, special};
+use crate::document::{Break, Document, Paragraph, Story, Table, special};
 use crate::format::Rgb;
 use crate::layout::{
     Edges, Frame, Leader, Line, Metrics, Numbers, OnPaper, Widths, Word, lay_out_in, renumbered,
@@ -378,7 +378,7 @@ pub(crate) fn band_height(doc: &Document, story: &Story, metrics: &dyn Metrics) 
 /// A header's, footer's or note's lines and tables (PA1 table-head, table-note), one below the other.
 pub(crate) struct StoryLines<'a> {
     story: &'a Story,
-    width: f64,
+    width: Twips,
     metrics: &'a dyn Metrics,
     numbers: Numbers,
     /// Each with whether it is its paragraph's last line.
@@ -415,8 +415,7 @@ impl<'a> StoryLines<'a> {
             gaps.extend((0..count).map(|k| if k == 0 { above[1] } else { 0.0 }));
             items.extend(laid.into_iter().enumerate().map(|(k, line)| (Item::Line(i, line), k + 1 == count)));
         }
-        let (width, below) = (width.as_points(), story.gap_below());
-        StoryLines { story, width, metrics, numbers, items, gaps, below }
+        StoryLines { story, width, metrics, numbers, items, gaps, below: story.gap_below() }
     }
 
     /// The rule above the notes, where they go on with this one's `n`-th line at `top`, `shift` points
@@ -429,7 +428,7 @@ impl<'a> StoryLines<'a> {
             Item::Line(_, line) if line.range.start == 0 => ruler.first_line,
             _ => ruler.left_margin,
         };
-        let (left, right) = (left.as_points(), self.width - ruler.right_margin.as_points());
+        let (left, right) = (left.as_points(), (self.width - ruler.right_margin).as_points());
         let width = ((right - left) / 4.0).floor().max(0.0) + 0.5;
         Rect { x: left + shift, y: top - RULE_ABOVE_NOTES, width, height: 0.5 }
     }
@@ -447,11 +446,16 @@ impl<'a> StoryLines<'a> {
         (0..self.items.len()).map(|n| self.height(n)).collect()
     }
 
-    /// Puts one of them, with the room above it, at `top`, `shift` points to the right.
-    pub fn place(&self, out: &mut Placed, part: Part, n: usize, top: f64, shift: f64) {
+    /// Puts one of them, with the room above it, at `top`, `shift` points to the right, on the page with that
+    /// number: a note is laid out before its page is known.
+    pub fn place(&self, out: &mut Placed, (part, page): (Part, usize), n: usize, top: f64, shift: f64) {
         let top = top + self.gaps[n];
+        let numbers = Numbers { page, ..self.numbers };
         match &self.items[n] {
             (Item::Line(p, line), last) => {
+                let on_page =
+                    with_page(&self.story.paragraphs[*p], line, self.width, || numbers, self.metrics);
+                let line = on_page.as_ref().unwrap_or(line);
                 out.lines.push(PrintedLine::new(part, (*p, line, *last), top, shift));
             }
             (Item::Table(p), _) => {
@@ -460,9 +464,9 @@ impl<'a> StoryLines<'a> {
                     out,
                     (part.home(), *p),
                     table,
-                    (table.left(self.width) + shift, top),
+                    (table.left(self.width.as_points()) + shift, top),
                     self.metrics,
-                    self.numbers,
+                    numbers,
                 );
             }
         }
@@ -532,7 +536,7 @@ pub fn print(doc: &Document, metrics: &dyn Metrics) -> Vec<PrintedPage> {
                             if k == 0 && n == part.lines.start {
                                 rules.push(story.rule_above(n, top, shift));
                             }
-                            story.place(&mut placed, Part::Footnote(part.note), n, top, shift);
+                            story.place(&mut placed, (Part::Footnote(part.note), number), n, top, shift);
                             y += story.height(n);
                             line += 1;
                         }
@@ -655,13 +659,25 @@ pub fn on_page(
     page: usize,
     metrics: &dyn Metrics,
 ) -> Option<Line> {
-    let p = &doc.body.paragraphs[paragraph];
+    let numbers = || {
+        let numbers = Numbers::of(&doc.numbering).after(doc.body.notes_before(paragraph, None));
+        Numbers { page, ..numbers }
+    };
+    with_page(&doc.body.paragraphs[paragraph], line, doc.paper.column_width(), numbers, metrics)
+}
+
+/// A line of a paragraph with its page's number among `numbers`, if it shows that.
+fn with_page(
+    p: &Paragraph,
+    line: &Line,
+    width: Twips,
+    numbers: impl FnOnce() -> Numbers,
+    metrics: &dyn Metrics,
+) -> Option<Line> {
     if !p.text()[line.range.clone()].contains(special::PAGE_NUMBER) {
         return None;
     }
-    let numbers = Numbers::of(&doc.numbering).after(doc.body.notes_before(paragraph, None));
-    let frame = Frame::new(&p.format, doc.paper.column_width());
-    let edges = renumbered(p, metrics, &frame, &line.range, &Numbers { page, ..numbers });
+    let edges = renumbered(p, metrics, &Frame::new(&p.format, width), &line.range, &numbers());
     Some(Line { edges: edges.into(), ..line.clone() })
 }
 
@@ -694,7 +710,7 @@ pub(crate) fn band(
     let story = StoryLines::band(story, page, doc, metrics);
     for n in 0..story.items.len() {
         if y + story.gaps[n] < height {
-            story.place(out, part, n, top + y, 0.0);
+            story.place(out, (part, page), n, top + y, 0.0);
         }
         y += story.height(n);
     }

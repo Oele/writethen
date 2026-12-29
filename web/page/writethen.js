@@ -20,7 +20,7 @@ import { TOOLS, buildMenus } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences, usualUnit } from "./preferences.js";
-import { preview, printDocument } from "./print.js";
+import { closeDocument, preview, printDocument, showPages } from "./print.js";
 import { buildReader, buildVoice } from "./reader.js";
 import { OF_WORD, buildRecovery, isKnown } from "./recover.js";
 import { buildRuler } from "./ruler.js";
@@ -357,6 +357,8 @@ function undo() {
   } else write(clip).then(() => share(clip), () => {});
 }
 function paste(all, text) {
+  // An empty clipboard, or one with something that is not for a text: what was there before is not wanted.
+  if (!all && !text) return;
   if (all && all !== copied.all && session.setClipboard(bytesOf(all))) copied = {};
   else if (!all && text && text !== copied.text) {
     session.say("set_clipboard_text", text);
@@ -366,7 +368,8 @@ function paste(all, text) {
 }
 /** Pastes another program's text with its formats, from the bytes of its RTF. */
 async function pasteRtf(rtf, text) {
-  const done = text !== copied.text && (await Session.richText(rtf, pixels, (r) => r.give(session, text)));
+  // A picture has no text to know it by.
+  const done = (!text || text !== copied.text) && (await Session.richText(rtf, pixels, (r) => r.give(session, text)));
   if (done) {
     copied = {};
     act((s) => s.say("key", "alt+v"));
@@ -380,20 +383,21 @@ async function pasteImage(image) {
   if (!done) alertBox("WriteThen cannot read the picture on the clipboard.", ["OK"]);
 }
 /** What is on the system's clipboard, for `paste`, a picture for `pasteImage`, or RTF for `pasteRtf`. A page
-    may read text and pictures only; the formats come from the tab that copied it. */
-async function onClipboard() {
+    may read text and pictures only; the formats come from the tab that copied it. Where the browser refuses, `guess`
+    takes what that copied last. */
+async function onClipboard(guess = true) {
   if (host) {
     const { all, text, image, rtf } = host.clipboard();
     return [all, text ?? "", image && new Blob([bytesOf(image)], { type: "image/png" }), rtf && bytesOf(rtf)];
   }
   const items = await navigator.clipboard?.read?.().catch(() => null);
-  if (!items && !latest.all) return [];
+  if (!items && !(guess && latest.all)) return [];
   const [item] = items ?? [];
   const read = async (type) => (item?.types.includes(type) ? item.getType(type) : null);
   const text = await (await read("text/plain"))?.text();
   const image = text ? null : await read("image/png");
   if (image && (await isOurs(image))) return [latest.all, ""];
-  return [!image && (!text || text === latest.text) ? latest.all : null, text, image];
+  return [!image && (!text || text === latest.text) ? latest.all ?? null : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
   const [all, text, image, rtf] = known ? [known.all] : await onClipboard();
@@ -645,7 +649,7 @@ async function use(next, title, own, isWord, given = false) {
   return true;
 }
 function put(next, title, own, isWord = false) {
-  session.close();
+  closeDocument(session);
   [session, name, named, word, unsaved, fresh, copied] = [next, title, !!own, isWord, false, false, {}];
   onDisk = own?.handle ? own : null;
   host?.adopt(own);
@@ -1215,8 +1219,11 @@ async function readToMerge(file) {
 const merging = buildMerging($("merge"), { Session, session: () => session, act, read: readToMerge, focusText });
 
 const print = () => printDocument(session).then(focusTextAgain);
-// A browser puts the title on the paper and in the name of a PDF file, where it is only the name.
-window.addEventListener("beforeprint", () => (document.title = `${name} – WriteThen`));
+window.addEventListener("beforeprint", () => {
+  // A browser puts the title on the paper and in the name of a PDF file, where it is only the name.
+  document.title = `${name} – WriteThen`;
+  if (!host && !over) showPages(session);
+});
 window.addEventListener("afterprint", tellChanges);
 /** The language that the guide was opened in from here; none yet. */
 let guideIn = null;
@@ -1332,7 +1339,7 @@ const commands = {
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
-    const [all, text, image, rtf] = await onClipboard();
+    const [all, text, image, rtf] = await onClipboard(!away);
     if (image) pasteImage(image);
     else if (rtf) pasteRtf(rtf, text);
     else if (all === undefined) alertBox(`The browser does not let WriteThen see the clipboard here. ${MAC ? "⌘V" : "Ctrl+V"} pastes what is on it.`, ["OK"]);
