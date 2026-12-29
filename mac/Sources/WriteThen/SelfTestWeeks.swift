@@ -6,6 +6,8 @@ import Core
 extension SelfTest {
     func firstWeeks() throws {
         try cameWithALetter()
+        try namesWithASlash()
+        try oldNames()
     }
 
     private func fresh(_ text: String) throws -> (Document, DocumentWindowController) {
@@ -74,6 +76,61 @@ extension SelfTest {
             document.save(nil)
             wait { !document.isDocumentEdited }
             expect(!document.isDocumentEdited && document.fileURL == kept, "saved elsewhere it stays there")
+        }
+    }
+
+    /// The Finder shows a slash in a name, and the disk has a colon for it.
+    private func namesWithASlash() throws {
+        let place = try place("slashes")
+        // GitHub stores no pictures of a run beside such a name.
+        defer { try? FileManager.default.removeItem(at: place) }
+        let (written, _) = try fresh("With a date in its name")
+        defer { written.close() }
+        for (format, end) in [(Document.Format.rtf, "rtf"), (.text, "txt"), (.older, "wn")] {
+            let file = place.appendingPathComponent("brief 26:12.\(end)")
+            try written.data(ofType: format.rawValue).write(to: file)
+            let question = TextFile.askLineBreaks
+            var asked: String?
+            TextFile.askLineBreaks = { name, _ in
+                asked = name
+                return false
+            }
+            defer { TextFile.askLineBreaks = question }
+            guard let (document, _) = open(file) else { continue }
+            defer { document.close() }
+            expect(document.displayName == "brief 26/12", "a name with a slash: \(document.displayName ?? "") of \(end)")
+            expect(asked.map { $0 == "brief 26/12.txt" } ?? (format != .text), "also in a question: \(asked ?? "")")
+        }
+        // The save panel begins with that name, and the disk gets a colon again.
+        guard let (document, controller) = open(place.appendingPathComponent("brief 26:12.rtf")) else { return }
+        defer { document.close() }
+        document.save(nil)
+        wait { controller.window?.attachedSheet is NSSavePanel }
+        for _ in 0..<2 { wait() }
+        let panel = controller.window?.attachedSheet as? NSSavePanel
+        let name = panel?.url?.lastPathComponent ?? "no panel"
+        expect(name.hasPrefix("brief 26:12"), "Save gives it that name: \(name), \(panel?.nameFieldStringValue ?? "")")
+        panel?.cancel(nil)
+        wait { controller.window?.attachedSheet == nil }
+    }
+
+    /// A document of an old Macintosh has no extension, or what looks like one: it is saved in its place all the same.
+    private func oldNames() throws {
+        let place = try place("old names")
+        let (written, _) = try fresh("From an old Macintosh")
+        defer { written.close() }
+        for name in ["Letter", "Report 3.5"] {
+            let file = place.appendingPathComponent(name)
+            try written.data(ofType: Document.writeNow).write(to: file)
+            let before = try Data(contentsOf: file)
+            guard let (document, controller) = open(file) else { continue }
+            defer { document.close() }
+            type("Now. ", in: controller)
+            document.save(nil)
+            wait { controller.window?.attachedSheet != nil || !document.isDocumentEdited }
+            expect(try Data(contentsOf: file) != before && !document.isDocumentEdited, "“\(name)” is saved in its place")
+            let there = try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasPrefix(name) }
+            expect(there == [name] && document.fileURL?.lastPathComponent == name, "with the name it has: \(there)")
         }
     }
 }

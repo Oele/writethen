@@ -75,7 +75,7 @@ enum WordLists {
         let text = Session.text(in: data) ?? ""
         let count = Words.count(text)
         guard count > 0 else {
-            let told = "“\(url.lastPathComponent)” is not a list of words, with one word on each line.".said
+            let told = "“\(url.shownName)” is not a list of words, with one word on each line.".said
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: told])
         }
         try FileManager.default.createDirectory(at: own.deletingLastPathComponent(), withIntermediateDirectories: true)

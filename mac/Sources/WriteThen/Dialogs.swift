@@ -651,8 +651,8 @@ enum Dialogs {
                 var done = false
                 controller.act { done = $0.importStyles(from: data) }
                 if done { return }
-                _ = try TextFile.text(data, of: url.lastPathComponent, for: .other)
-                tell("“\(url.lastPathComponent)” has text alone, and no styles.", controller)
+                _ = try TextFile.text(data, of: url.shownName, for: .other)
+                tell("“\(url.shownName)” has text alone, and no styles.", controller)
             } catch {
                 // After the panel: the alert is a sheet too.
                 RunLoop.main.perform { controller.presentError(error) }

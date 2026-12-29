@@ -388,7 +388,7 @@ final class SpellingPanel: ToolPanel {
     func loadWords(_ url: URL) {
         changeWords {
             let count = try WordLists.load(url)
-            return "\(url.lastPathComponent): \(count.formatted(.number.locale(Language.locale))) words, for every language.".said
+            return "\(url.shownName): \(count.formatted(.number.locale(Language.locale))) words, for every language.".said
         }
     }
 

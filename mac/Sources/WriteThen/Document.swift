@@ -60,7 +60,7 @@ final class Document: NSDocument {
     /// What the document is called that is made of an older one or of another program's, without the file's
     /// extension. WriteNow puts its version behind it (spec/file-format-2.md).
     private func nameMade(without ends: String...) -> String {
-        let name = fileURL?.lastPathComponent ?? displayName ?? "Document"
+        let name = fileURL?.shownName ?? displayName ?? "Document"
         let end = ends.first { name.lowercased().hasSuffix($0) } ?? ""
         return name.dropLast(end.count) + (Look.isClassic ? " (WN4)" : "")
     }
@@ -199,7 +199,7 @@ final class Document: NSDocument {
         copy = UnsavedCopy.take(url)
         // One that belongs to another WriteThen is not to go when this document is saved.
         if copy != nil { UnsavedCopy.trying(url, true) } else { autosavedContentsFileURL = nil }
-        let name = copy?.about.name ?? fileURL?.lastPathComponent ?? displayName ?? "Untitled".said
+        let name = copy?.about.name ?? fileURL?.shownName ?? displayName ?? "Untitled".said
         var file = copy?.about.file?.same
         // A document has one window.
         if let there = file.flatMap(NSDocumentController.shared.document(for:)), there !== self { file = nil }
@@ -377,7 +377,7 @@ final class Document: NSDocument {
         if isLent {
             return runModalSavePanel(for: .saveAsOperation, delegate: delegate, didSave: didSave, contextInfo: contextInfo)
         }
-        guard isOfWord, let name = fileURL?.lastPathComponent, let window = controller?.window, let lost = lost(replaces: true)
+        guard isOfWord, let name = fileURL?.shownName, let window = controller?.window, let lost = lost(replaces: true)
         else { return super.save(withDelegate: delegate, didSave: didSave, contextInfo: contextInfo) }
         let (text, more, buttons) = question(name, lost, replaces: true)
         Question.ask(text, more: more, buttons, on: window) { answer in
@@ -418,7 +418,7 @@ final class Document: NSDocument {
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }
         if goesOn, operation == .saveAsOperation, let lost = lost(replaces: isItsFile) {
-            let (text, more, buttons) = question(url.lastPathComponent, lost, replaces: isItsFile)
+            let (text, more, buttons) = question(url.shownName, lost, replaces: isItsFile)
             savePanel?.orderOut(nil)
             // What was asked just now, when a copy was chosen, is not asked again.
             switch makesCopy && !isItsFile ? 1 : Question.ask(text, more: more, buttons) {
@@ -498,7 +498,7 @@ final class Document: NSDocument {
             }
             leftOut = richText.said
         } else {
-            let name = fileURL?.lastPathComponent ?? displayName ?? "Text"
+            let name = fileURL?.shownName ?? displayName ?? "Text"
             let text = try TextFile.text(data, of: name, for: .open)
             guard let breaks = TextFile.askLineBreaks(name, text) else { throw CocoaError(.userCancelled) }
             session = DefaultDocument.session(text: text, lineBreaks: breaks)
@@ -539,6 +539,11 @@ final class Document: NSDocument {
         operation.jobTitle = displayName
         return operation
     }
+}
+
+extension URL {
+    /// The file's name as the Finder shows it: where that has a slash, the disk has a colon.
+    var shownName: String { lastPathComponent.replacingOccurrences(of: ":", with: "/") }
 }
 
 /// The pages for the printer, one below the other.
