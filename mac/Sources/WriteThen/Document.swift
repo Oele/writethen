@@ -413,7 +413,10 @@ final class Document: NSDocument {
         let goesOn = made == .word && (operation == .saveOperation || makesCopy || !Look.isClassic)
         var copy = made.map { $0 != .writeNow && !goesOn } ?? false
         let isItsFile = url.standardizedFileURL == fileURL?.standardizedFileURL
-        if isItsFile, copy || isOfWord && made != .word {
+        // Two windows with one file would each save over what the other has.
+        let there = operation == .saveOperation ? nil : NSDocumentController.shared.document(for: url)
+        let isAnothers = there != nil && there !== self
+        if isAnothers || isItsFile && (copy || isOfWord && made != .word) {
             let message = "That document is currently in use. Save with a different name.".said
             return completionHandler(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: message]))
         }

@@ -8,6 +8,7 @@ extension SelfTest {
         try cameWithALetter()
         try namesWithASlash()
         try oldNames()
+        try overAnother()
     }
 
     private func fresh(_ text: String) throws -> (Document, DocumentWindowController) {
@@ -132,5 +133,27 @@ extension SelfTest {
             let there = try FileManager.default.contentsOfDirectory(atPath: place.path).filter { $0.hasPrefix(name) }
             expect(there == [name] && document.fileURL?.lastPathComponent == name, "with the name it has: \(there)")
         }
+    }
+
+    /// Two windows have never one file: each would save over what the other has.
+    private func overAnother() throws {
+        let place = try place("two")
+        let files = ["one.wn", "two.wn"].map { place.appendingPathComponent($0) }
+        let (written, _) = try fresh("The first")
+        defer { written.close() }
+        for file in files { try written.data(ofType: Document.writeNow).write(to: file) }
+        let before = try Data(contentsOf: files[0])
+        guard let (one, _) = open(files[0]), let (two, controller) = open(files[1]) else { return }
+        defer { [one, two].forEach { $0.close() } }
+        type("The second. ", in: controller)
+        var saved: Error??
+        two.save(to: files[0], ofType: Document.writeNow, for: .saveAsOperation) { saved = .some($0) }
+        wait { saved != nil }
+        let told = (saved ?? nil)?.localizedDescription ?? "nothing"
+        expect(told == "That document is currently in use. Save with a different name.", "over an open document: \(told)")
+        expect(try Data(contentsOf: files[0]) == before && two.fileURL == files[1] && two.isDocumentEdited, "both stay as they are")
+        two.save(nil)
+        wait { !two.isDocumentEdited }
+        expect(!two.isDocumentEdited, "and in its own file it is saved")
     }
 }
