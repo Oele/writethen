@@ -548,7 +548,8 @@ impl Test {
         self.page(&window, "Tab goes on", place, json!("Table, row 1, column 2")).await;
         self.press(&["shift+Tab"]).await;
         self.page(&window, "Shift+Tab goes back", place, json!("Table, row 1, column 1")).await;
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        // What sets the keyboard is not in a Flatpak.
+        if std::env::var_os("WAYLAND_DISPLAY").is_none() && !Path::new("/.flatpak-info").exists() {
             let keyboard = async |words: &[&str]| {
                 let told = command(&words.iter().map(OsStr::new).collect::<Vec<_>>()).await;
                 self.expect(told.is_ok(), &format!("another keyboard: {told:?}"));

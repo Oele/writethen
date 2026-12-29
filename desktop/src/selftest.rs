@@ -793,8 +793,10 @@ impl Test {
         .await;
         let marked = "shown && [shown.width, shown.y === writethen.view.lines[line].top, writethen.landing]";
         self.page(second, "its place showed before", marked, json!([1, true, null])).await;
-        // The same picture as a copied file, with one that is none.
-        let letters = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => !p.graphic).map((p) => p.text).join('').length";
+        // The same picture as a copied file, with one that is none. It is a line more, and another may go out of sight.
+        let letters =
+            "writethen.session.json('print_json').pages.flatMap((p) => p.lines).flatMap((l) => l.pieces)
+            .filter((p) => !p.graphic).map((p) => p.text).join('').length";
         let letters = format!("window.letters ??= {letters}, {letters} - window.letters");
         self.page(second, "the text", &letters, json!(0)).await;
         self.files_elsewhere(&[&picture, file]);
