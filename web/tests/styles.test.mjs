@@ -34,6 +34,12 @@ pageTest("a paragraph style, defined with the menus, the keys and the ruler", as
   await becomes("based on another", () => definition(tab), [...based, "—", "Alignment = Center"]);
   await affects(tab, "Alignment").click();
   await becomes("without the alignment", () => definition(tab), based);
+  // What is set while the panel is open is the style's own, whatever its box said.
+  await affects(tab, "Size").click();
+  await becomes("without the size", () => definition(tab), based.filter((line) => !line.startsWith("Size")));
+  await tab.menu("Size", "24 Point");
+  await becomes("with it again", () => definition(tab), based);
+  assert.equal(await affects(tab, "Size").isChecked(), true);
   await affects(tab, "Alignment").click();
   await tab.page.getByTitle("Centre", { exact: true }).click();
   await ok(tab);

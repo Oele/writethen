@@ -555,6 +555,19 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(session.setPageSetup(setup))
     }
 
+    func testAPageNumberedZero() {
+        let session = Session(measurer: Even())
+        session.setWindow(height: 500, above: 0)
+        session.type(String(repeating: "a\r", count: 200))
+        var setup = session.pageSetup
+        setup.firstPage = 0
+        XCTAssertTrue(session.setPageSetup(setup))
+        session.goToPage(1)
+        XCTAssertGreaterThan(session.view.scroll, 700)
+        session.goToPage(0)
+        XCTAssertEqual(session.view.scroll, 0)
+    }
+
     func testFractionalWidths() throws {
         let session = Session(measurer: Even())
         XCTAssertFalse(session.pageSetup.fractional)

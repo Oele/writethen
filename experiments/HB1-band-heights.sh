@@ -17,6 +17,10 @@
 #   shorttall   the same with headshort first and three Returns in the second
 #   bothshort   tallshort, then "y" alone in the first header
 #   markgone    headshort, then the marker deleted from the text (and the alert's OK)
+#   setupsame   headshort, back to the text, and File ▸ Page Setup's OK with nothing changed
+#   setupwide   the same with landscape paper
+#   setupon     the same with Set Header/Footer Height on
+#   setupoff    the same with that on, OK, and off again, OK
 # Then back to the text (⌘D). Each once after a fresh boot, photographed (HB1-<v>) and saved
 # (docs/HB1/<v>.wn), the actions logged (<v>.log).
 # Give variant names to run only those.
@@ -64,4 +68,11 @@ variant shorttall "$HEAD" "$ALL" 'm type x' "$NEXT" 'm key Return Return Return'
 variant bothshort "$HEAD" 'm key Return Return Return' "$NEXT" "$ONE" "$UP"
 variant markgone "$HEAD" "$ALL" 'm type x' "$BACK" 'm key BackSpace; sleep 1; m key Return; sleep 1'
 variant headbig "$HEAD" "$ALL" 'm type x' "$ALL" 'm key alt+k alt+k alt+k'
+# The LaserWriter 8 Page Setup dialog (P17); an alert after it, that the column is narrower, has OK as its default.
+PAGE='m key alt+shift+u; sleep 3'
+DONE='m move 790 590; sleep 0.3; m shot "HB1-$name-setup" > /dev/null; m click 603 44; sleep 3'
+variant setupsame "$HEAD" "$ALL" 'm type x' "$BACK" "$PAGE" "$DONE"
+variant setupwide "$HEAD" "$ALL" 'm type x' "$BACK" "$PAGE" 'm click 427 159' "$DONE"
+variant setupon "$HEAD" "$ALL" 'm type x' "$BACK" "$PAGE" 'm click 165 264' "$DONE"
+variant setupoff "$HEAD" "$ALL" 'm type x' "$BACK" "$PAGE" 'm click 165 264' "$DONE" "$PAGE" 'm click 165 264' "$DONE"
 "$H/wn" stop > /dev/null

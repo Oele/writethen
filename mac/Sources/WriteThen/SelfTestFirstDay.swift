@@ -15,6 +15,7 @@ extension SelfTest {
         try whatWordHasNoPlaceFor()
         try wayBack()
         try outOfThePreview()
+        try pageZero()
     }
 
     /// The Finder and the title bars have the icon from here, and not from the file itself.
@@ -367,5 +368,25 @@ extension SelfTest {
         other.close()
         wait()
         expect(Preview.content == nil && window?.isVisible == false, "it goes with its document")
+    }
+
+    /// Go to Page… goes to a title page with the number 0 too.
+    private func pageZero() throws {
+        let (document, controller) = try new((1...90).map { "Line \($0)" }.joined(separator: "\r"))
+        defer { document.close() }
+        var setup = controller.session.pageSetup
+        setup.firstPage = 0
+        controller.act { self.expect($0.setPageSetup(setup), "a document that begins with page 0") }
+        wait()
+        let below = controller.top
+        choose("View", "Go to Page…", in: controller)
+        guard let sheet = sheet(on: controller.window) else { return expect(false, "Go to Page… opens a sheet") }
+        func fields(_ view: NSView) -> [NSTextField] {
+            ((view as? NSTextField).map { [$0] } ?? []).filter(\.isEditable) + view.subviews.flatMap(fields)
+        }
+        let field = sheet.contentView.flatMap { fields($0).first }
+        field?.integerValue = 0
+        end(sheet, NSApplication.ModalResponse(1))
+        expect(field != nil && below > 700 && controller.top < 50, "to page 0: from \(below) to \(controller.top)")
     }
 }

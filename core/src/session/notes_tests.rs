@@ -66,6 +66,107 @@ fn a_new_note_looks_as_the_others() {
     }
 }
 
+/// The first note goes by the notes' styles as they are now in today's habits, and so does its reference.
+#[test]
+fn a_new_note_goes_by_its_styles() {
+    let mut s = Session::new(Tens);
+    s.set_habits(Habits::Today);
+    for (style, size) in [(style::BODY, 12), (style::FOOTNOTE, 11), (style::FOOTNOTE_NUMBER, 7)] {
+        s.open_style(style);
+        s.font("Times");
+        s.size(size);
+        s.key("Return").unwrap();
+    }
+    s.open_style(style::FOOTNOTE_REFERENCE);
+    s.size(8);
+    s.key("Return").unwrap();
+    s.type_text("Alpha");
+    s.insert_footnote();
+    s.type_text("Note");
+    let looks = |story: &Story| -> Vec<(String, u16, i16)> {
+        let runs = story.paragraphs[0].runs().iter().map(|r| &r.format);
+        runs.map(|f| (f.font.to_string(), f.size, f.vertical.shift())).collect()
+    };
+    let times = |size, up| ("Times".to_owned(), size, up);
+    assert_eq!(looks(&s.story), [times(7, 4), times(11, 0)]);
+    s.show(ViewKind::Document);
+    s.type_text(" bravo");
+    assert_eq!(looks(&s.story), [times(12, 0), times(8, 4), times(12, 0)]);
+}
+
+/// A header's marker counts also in the cell with the insertion point.
+#[test]
+fn a_header_from_the_cell_that_is_edited() {
+    let mut s = Session::new(Tens);
+    s.type_text("Alpha");
+    s.insert_table_with(1, 2, 1);
+    s.type_text("one");
+    s.insert_header_footer(false);
+    s.type_text("Head");
+    s.show(ViewKind::Document);
+    assert!(matches!(s.target, Part::Cell(..)));
+    assert!(!s.dimmed().contains(&"Header/Footer View"));
+    s.show(ViewKind::HeaderFooter);
+    assert_eq!((s.view_kind, s.target), (ViewKind::HeaderFooter, Part::Header(1)));
+}
+
+/// Out of a header View ▸ Document View goes behind its marker (TH2). In today's habits typing goes on where it was:
+/// the marker may be pages away.
+#[test]
+fn back_from_a_header() {
+    for (habits, text) in [(Habits::WriteNow, "#Alpha bravo"), (Habits::Today, "Alpha #bravo")] {
+        let mut s = Session::new(Tens);
+        s.set_habits(habits);
+        s.insert_header_footer(false);
+        s.type_text("Head");
+        s.show(ViewKind::Document);
+        s.type_text("Alpha bravo");
+        s.caret(Position::new(0, special::HEADER.len_utf8() + "Alpha ".len()));
+        s.show(ViewKind::HeaderFooter);
+        s.type_text("!");
+        s.show(ViewKind::Document);
+        s.type_text("#");
+        assert_eq!(s.document().body.text().replace(special::HEADER, ""), text, "{habits:?}");
+        // A note is where it is read.
+        s.insert_footnote();
+        s.show(ViewKind::Document);
+        s.key("alt+Down").unwrap();
+        s.show(ViewKind::Footnotes);
+        s.show(ViewKind::Document);
+        s.type_text("+");
+        assert!(s.document().body.text().contains("\u{e000}+"), "{habits:?}");
+    }
+}
+
+/// Page Setup leaves the band of a short header as high as it was, and on wider paper it is as high as the
+/// lines are then.
+#[test]
+fn page_setup_fits_the_headers_band() {
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let mut s = Session::new(Tens);
+        s.set_habits(habits);
+        s.type_text("Alpha");
+        s.insert_header_footer(false);
+        s.key("alt+a").unwrap();
+        s.type_text("one");
+        s.show(ViewKind::Document);
+        let short = s.paper.header;
+        assert!(short < Paper::LETTER.header);
+        assert!(s.set_page_setup(s.page_setup()));
+        assert_eq!(s.paper.header, short, "{habits:?}");
+        s.show(ViewKind::HeaderFooter);
+        s.type_text(&" word".repeat(200));
+        s.show(ViewKind::Document);
+        let upright = s.paper.header;
+        let mut wide = s.page_setup();
+        std::mem::swap(&mut wide.paper.width, &mut wide.paper.height);
+        assert!(s.set_page_setup(wide));
+        assert!(short < s.paper.header && s.paper.header < upright, "{habits:?}");
+        s.undo();
+        assert_eq!(s.paper.header, upright);
+    }
+}
+
 fn all_bold(story: &Story) -> bool {
     story.paragraphs.iter().flat_map(|p| p.runs()).all(|r| r.format.bold)
 }

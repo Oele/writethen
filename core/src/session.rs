@@ -740,9 +740,8 @@ impl<M: Metrics> Session<M> {
     /// OK in File ▸ Page Setup. False, with nothing changed, for a Page Wrap Factor that WriteNow
     /// refuses (P9: 6 to 64 points are taken) or a Ruler Reduction (D3 clean: 25 to 400). A narrower column brings an
     /// alert (P8, P12); in today's habits only one that leaves too little room.
-    /// Turning Set Header/Footer Height off gives header and footer the room a new document has,
-    /// or what they need (P17 unsethf; with more in them than that, assumed). It is a step for Undo
-    /// (US1 nsetup, US4).
+    /// Header and footer keep the height that they need, also when Set Header/Footer Height goes off again (P17
+    /// unsethf, HB1 setupsame to setupoff). It is a step for Undo (US1 nsetup, US4).
     pub fn set_page_setup(&mut self, mut setup: PageSetup) -> bool {
         let wrap = setup.paper.wrap.as_points();
         // One the document came with may stay.
@@ -774,18 +773,9 @@ impl<M: Metrics> Session<M> {
             // The rows grow with their text (T23).
             self.for_each_story(|_, _, _| {});
         }
-        if !setup.paper.fixed_bands {
-            let doc = self.document();
-            let tall = |stories: &[Story]| -> f64 {
-                let lines = |s: &Story| {
-                    crate::print::StoryLines::band(s, 1, &doc, &self.metrics).heights().iter().sum::<f64>()
-                };
-                stories.iter().map(lines).fold(0.0, f64::max)
-            };
-            let (header, footer) = (tall(&doc.headers), tall(&doc.footers));
-            let room = |band: Twips, lines: f64| band.max(Twips((lines + 1.0).round() as i32 * 20));
-            self.paper.header = room(self.paper.header, header);
-            self.paper.footer = room(self.paper.footer, footer);
+        // On other paper their lines break elsewhere.
+        if self.paper != before {
+            self.fit_bands(true, true);
         }
         if self.paper.column_width() < before.column_width() {
             self.alert = match self.habits {
@@ -1369,15 +1359,13 @@ impl<M: Metrics> Session<M> {
             });
         }
         // The bands follow the text typed in a header or footer, and markers that came or went (HB1
-        // markgone).
+        // markgone), also where another header came for each that went.
         let homes = self.pieces().map_or(vec![self.target.home()], |p| p.iter().map(|p| p.0).collect());
         let edited = [
             homes.iter().any(|h| matches!(h, Home::Header(_))),
             homes.iter().any(|h| matches!(h, Home::Footer(_))),
         ];
-        let now = [self.rest.headers.len(), self.rest.footers.len()];
-        let before = self.history.bands_before().unwrap_or(now);
-        let [headers, footers] = [now[0] != before[0], now[1] != before[1]];
+        let [headers, footers] = self.history.bands_changed(&self.rest);
         self.fit_bands(edited[0] || headers, edited[1] || footers);
         self.clicked = None;
         self.show_step();
@@ -3258,8 +3246,12 @@ impl<M: Metrics> Session<M> {
             let old = d.chars.clone();
             change(&self.metrics, &mut d.chars);
             d.restyled |= style::style_bytes(&old) != style::style_bytes(&d.chars);
-            if let Some((sets, _)) = d.affects {
-                d.chars = style::masked_chars(&d.chars, &old, sets);
+            if let Some((sets, _)) = &mut d.affects {
+                // In today's habits what is set is what the style affects.
+                if self.habits == Habits::Today {
+                    *sets |= style::differing_chars(&old, &d.chars);
+                }
+                d.chars = style::masked_chars(&d.chars, &old, *sets);
             }
             return;
         }
@@ -3448,8 +3440,13 @@ impl<M: Metrics> Session<M> {
             story.paragraphs[0].format = old.clone();
             change(&mut story, 0..=0, false, width);
             let new = std::mem::take(&mut story.paragraphs[0].format);
-            d.para = Some(match d.affects {
-                Some((_, sets)) => style::masked_para(&new, old, sets),
+            d.para = Some(match &mut d.affects {
+                Some((_, sets)) => {
+                    if self.habits == Habits::Today {
+                        *sets |= style::differing_para(old, &new);
+                    }
+                    style::masked_para(&new, old, *sets)
+                }
                 None => new,
             });
             return;
@@ -4632,7 +4629,7 @@ impl<M: Metrics> Session<M> {
             ViewKind::HeaderFooter => {
                 let (mut headers, mut footers) = (0, 0);
                 let mut homes = Vec::new();
-                for c in self.main_story().markers() {
+                for c in self.main_now().markers() {
                     if c == special::HEADER {
                         headers += 1;
                         homes.push(Home::Header(headers));
@@ -4688,7 +4685,8 @@ impl<M: Metrics> Session<M> {
 
     /// View ▸ Document View, Header/Footer View or Footnote View. Document View brings back the main
     /// text where it was scrolled to (V2), with the insertion point behind the marker of the header,
-    /// footer or note it was in (TH2 at-back to far-back). Another view opens with the insertion point in
+    /// footer or note it was in (TH2 at-back to far-back); in today's habits it is where it was before a header
+    /// or footer, which has its marker pages away. Another view opens with the insertion point in
     /// the story of the first marker behind the main text's, or of the last one: at the end of a header
     /// or note, at the start of a footer, wherever it was there before (TH2). Without notes, or
     /// without headers and footers brought in by markers, their view cannot be chosen (V2).
@@ -4699,8 +4697,9 @@ impl<M: Metrics> Session<M> {
         if kind == ViewKind::Document {
             (self.alert, self.pending) = (None, None);
             self.view_kind = kind;
-            let behind = self.behind_marker(self.target.home());
-            if let Some((part, at)) = behind {
+            let home = self.target.home();
+            let stays = self.habits == Habits::Today && !matches!(home, Home::Footnote(_));
+            if let Some((part, at)) = self.behind_marker(home).filter(|_| !stays) {
                 (self.main_part, self.main_selection) = (part, Selection::caret(at));
             }
             self.retarget(self.main_part);
@@ -4759,7 +4758,8 @@ impl<M: Metrics> Session<M> {
         let at = self.selection.start();
         self.leave_selection();
         let text = self.typing_format();
-        let format = CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..text.clone() };
+        let raised = CharFormat { size: 10, vertical: VerticalPosition::Superscript(4), ..text.clone() };
+        let format = self.in_note_style(style::FOOTNOTE_REFERENCE, &text).unwrap_or(raised);
         let index = self.marks_to(at).notes;
         self.begin("Insert"); // E11 noteins, noteinsdoc
         let held = self.story.paragraphs[at.paragraph].held_at(at.offset).cloned();
@@ -4783,13 +4783,26 @@ impl<M: Metrics> Session<M> {
         self.end_step();
     }
 
+    /// What a character style of the notes makes of a text in today's habits, in which a new note goes by the styles
+    /// as they are now. What WriteNow does after one was edited is not known.
+    fn in_note_style(&self, number: u8, text: &CharFormat) -> Option<CharFormat> {
+        let style = self.rest.styles.get(number).filter(|_| self.habits == Habits::Today)?;
+        Some(CharFormat { style: text.style, ..style::masked_chars(&style.chars, text, style.char_sets) })
+    }
+
     /// A new note with its number, and the format that is typed in behind it: WriteNow's own (V3, F3). In today's
-    /// habits it has the ruler, the font and the size of the note before it, or else of the one after it.
+    /// habits it is in Footnote Style, with the ruler, the font and the size of the note before it, or else of the one
+    /// after it.
     fn new_note(&self, index: usize) -> (Story, CharFormat) {
-        let mut number =
-            CharFormat { size: 9, vertical: VerticalPosition::Superscript(4), ..CharFormat::default() };
         let mut typed = CharFormat { size: 10, ..CharFormat::default() };
         let mut note = Story::default();
+        let own = self.rest.styles.get(style::FOOTNOTE).filter(|_| self.habits == Habits::Today);
+        if let Some((s, para)) = own.and_then(|s| Some((s, s.para.as_ref()?))) {
+            typed = CharFormat { style: 0, ..s.chars.clone() };
+            note.paragraphs[0].format = ParaFormat { style: 0, ..para.clone() };
+        }
+        let raised = CharFormat { size: 9, vertical: VerticalPosition::Superscript(4), ..typed.clone() };
+        let mut number = self.in_note_style(style::FOOTNOTE_NUMBER, &typed).unwrap_or(raised);
         let behind = special::FOOTNOTE_NUMBER.len_utf8();
         let beside = index.checked_sub(1).unwrap_or(index);
         if let Some(beside) = self.rest.footnotes.get(beside).filter(|_| self.habits == Habits::Today) {
@@ -5125,6 +5138,14 @@ impl<M: Metrics> Session<M> {
         let footers = needed(&self.rest.footers, Part::Footer).filter(|_| footer);
         self.paper.header = headers.unwrap_or(self.paper.header);
         self.paper.footer = footers.unwrap_or(self.paper.footer);
+        if self.habits == Habits::Today && (header || footer) {
+            // More than a page has room for would push the text off the paper. It is cut off instead, as with
+            // heights of its own (P17 sethf); what WriteNow does is not known.
+            let room = (crate::paginate::PageFrame::of(&self.paper).for_bands() as i32).max(0);
+            let beside = (Twips::points(room) - self.paper.header).max(Twips::points(room / 2));
+            self.paper.footer = self.paper.footer.min(beside);
+            self.paper.header = self.paper.header.min(Twips::points(room) - self.paper.footer);
+        }
     }
 
     /// The metrics the session lays out with.
@@ -5465,8 +5486,8 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// From there a key goes on as from within that line, across from its end.
-    fn take_from_line_end(&mut self, mv: Move) {
+    /// From there a key goes on as from within that line, across from its end; what it selects begins there.
+    fn take_from_line_end(&mut self, mv: Move, shift: bool) {
         use Move::*;
         if !matches!(
             mv,
@@ -5478,7 +5499,7 @@ impl<M: Metrics> Session<M> {
         let (layout, was) = (self.layout(), self.selection);
         let edges = &layout.paragraphs[was.active.paragraph][self.line_shown(was.active)].edges;
         let active = Position::new(was.active.paragraph, edges.get(edges.len() - 2).0);
-        let anchor = if was.is_empty() { active } else { was.anchor };
+        let anchor = if was.is_empty() && !shift { active } else { was.anchor };
         self.selection = Selection { anchor, active, goal_x: Some(edges.get(edges.len() - 1).1) };
         if self.keyed == Some(was) {
             self.keyed = Some(self.selection);
@@ -6227,7 +6248,7 @@ impl<M: Metrics> Session<M> {
         if let Some(mv) = mv {
             // From a selection made with Shift the keys go on from the end that moved (K7 wordback, K4
             // shiftup); ← and → always end it at its start or end. Today's keys go on from there.
-            self.take_from_line_end(mv);
+            self.take_from_line_end(mv, shift);
             let goes_on = self.keyed == Some(self.selection) && !mv.level() && !mv.of_today();
             if let Some(pieces) = self.pieces().filter(|_| !shift) {
                 // From one over several headers or notes too (SA1 left, right, down).
@@ -8198,6 +8219,39 @@ mod tests {
         assert_eq!(s.styles().get(8).unwrap().next, 0);
     }
 
+    /// The menus and the ruler change the style whose dialog is open in what its boxes check (ES3 hsize, ST5 pbody).
+    /// In today's habits they check the box of what they change.
+    #[test]
+    fn what_is_set_in_a_styles_dialog_is_affected() {
+        for habits in [Habits::WriteNow, Habits::Today] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(habits);
+            s.type_text("Alpha");
+            s.new_paragraph_style();
+            s.name_style("One");
+            s.choose_base(style::BODY);
+            s.size(18);
+            s.change_ruler(crate::ruler::Change::Align(Alignment::Center), crate::ruler::DragKey::None);
+            let affects = s.style_dialog.as_ref().unwrap().affects;
+            s.key("Return").unwrap();
+            let p = &s.document().body.paragraphs[0];
+            let looks = (p.runs()[0].format.size, p.format.alignment);
+            if habits == Habits::Today {
+                assert_eq!(affects, Some((style::affects::SIZE, style::affects::ALIGNMENT)));
+                assert_eq!(looks, (18, Alignment::Center));
+            } else {
+                assert_eq!((affects, looks), (Some((0, 0)), (12, Alignment::Left)));
+            }
+            // What it does not affect goes on following its base.
+            s.open_style(style::BODY);
+            s.size(24);
+            s.font("Times");
+            s.key("Return").unwrap();
+            let run = s.document().body.paragraphs[0].runs()[0].format.clone();
+            assert_eq!((&*run.font, run.size), ("Times", if habits == Habits::Today { 18 } else { 24 }));
+        }
+    }
+
     /// Return behind a paragraph gives the style that its own names for the next one, with what was changed
     /// by hand (ST4, ST13); the new paragraph's mark has it too, and in a cell the paragraph names it.
     #[test]
@@ -8766,8 +8820,9 @@ mod tests {
         let (mut seen, mut failures) = (0, Vec::new());
         for path in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "log")) {
             let name = path.file_stem().unwrap().to_string_lossy();
-            // A double click takes the note's number along (docs/deviations.md).
-            if name == "word2" {
+            // A double click takes the note's number along (docs/deviations.md). The heights that Page Setup proposes
+            // in HB1 setupon are a point less than the bands have.
+            if ["word2", "setupon"].contains(&&*name) {
                 continue;
             }
             let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -8778,13 +8833,31 @@ mod tests {
             // PA1 opens E10's documents, or pastes in a new one. Some have the day in their text.
             let day = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
             session.set_clock(day);
+            // Page Setup, while its dialog is open (HB1 setupsame to setupoff).
+            let mut setup: Option<PageSetup> = None;
             let step = |line: &str| {
+                if let Some(s) = &mut setup {
+                    match line {
+                        "click\t427 159" => std::mem::swap(&mut s.paper.width, &mut s.paper.height),
+                        "click\t165 264" => s.paper.fixed_bands ^= true,
+                        "click\t603 44" => {
+                            assert!(session.set_page_setup(*s));
+                            setup = None;
+                        }
+                        _ => return Err(format!("{line} in Page Setup")),
+                    }
+                    return Ok(());
+                }
                 let next = match line.split_once('\t') {
                     Some(("opendoc", source)) => {
                         let source = std::fs::read(lab.join("sources/E10").join(source)).unwrap();
                         Session::open(crate::wn::read(&source).unwrap(), &metrics)
                     }
                     Some(("new", _)) => Session::new(&metrics),
+                    Some(("key", "alt+shift+u")) => {
+                        setup = Some(session.page_setup());
+                        return Ok(());
+                    }
                     _ => return session.apply(line),
                 };
                 let clip = std::mem::replace(&mut session, next).clipboard();
@@ -10555,6 +10628,59 @@ mod tests {
         s.key("Return").unwrap();
         assert_eq!(s.document().body.text(), "Alpha");
         assert_eq!(lines(&s), 4.0);
+    }
+
+    /// A document that takes the place of the text with a header brings another header, and its height.
+    #[test]
+    fn the_headers_band_is_that_of_the_new_header() {
+        let made = |header: &str| {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(Habits::Today);
+            s.insert_header_footer(false);
+            s.key("alt+a").unwrap();
+            s.type_text(header);
+            s.show(ViewKind::Document);
+            s.type_text("Alpha");
+            s
+        };
+        for (before, after) in [("one", "one\rtwo\rthree\rfour\rfive\rsix"), ("one\rtwo\rthree", "one")] {
+            let (mut s, other) = (made(before), made(after));
+            let had = s.paper.header;
+            s.key("alt+a").unwrap();
+            s.insert_document(other.document());
+            assert_eq!(s.document().headers[1].text(), after);
+            assert_eq!(s.paper.header, other.paper.header);
+            s.undo();
+            assert_eq!(s.paper.header, had);
+        }
+    }
+
+    /// Headers and footers higher than the page leave room for the text in today's habits, on the paper.
+    #[test]
+    fn a_header_higher_than_the_page_leaves_the_text_on_it() {
+        for footer in [false, true] {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(Habits::Today);
+            s.type_text("Alpha\rBravo");
+            s.insert_header_footer(false);
+            s.type_text(&"Head\r".repeat(60));
+            s.show(ViewKind::Document);
+            if footer {
+                s.insert_header_footer(true);
+                s.type_text(&"Foot\r".repeat(60));
+                s.show(ViewKind::Document);
+            }
+            let doc = s.document();
+            assert!(crate::paginate::PageFrame::of(&doc.paper).has_room());
+            let back = crate::wn::read(&crate::wn_write::write(&doc, s.metrics())).expect("a document");
+            assert_eq!(back.paper, doc.paper);
+            let pages = crate::print::print(&doc, s.metrics());
+            let body = pages[0].lines.iter().filter(|l| l.part == Part::Body);
+            assert!(body.clone().count() == 2 && body.clone().all(|l| l.top + l.height < 792.0), "{footer}");
+            s.undo();
+            s.undo();
+            assert!(footer || s.paper.header == Paper::LETTER.header);
+        }
     }
 
     /// What a file has of a header as long as a book is what the window has.

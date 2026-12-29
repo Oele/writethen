@@ -411,6 +411,22 @@ fn the_end_of_a_line_without_a_space() {
         [(0, 0), (0, 46), (0, 46)]
     );
     assert!(s.selection.is_empty() && shown(&s) == end);
+    // What is selected from there has the line's last character too.
+    for (keys, wanted) in [
+        (["alt+Right", "shift+alt+Left"], 0),
+        (["alt+Right", "shift+Up"], 0),
+        (["alt+Right", "shift+Down"], 91),
+    ] {
+        s.caret(Position::new(0, 3));
+        after(&mut s, &keys);
+        assert_eq!(
+            (s.selection.anchor, s.selection.active),
+            (Position::new(0, 46), Position::new(0, wanted))
+        );
+    }
+    s.caret(Position::new(0, 3));
+    assert_eq!(after(&mut s, &["alt+Right", "shift+alt+Right"]), [(0, 46); 2]);
+    assert!(s.selection.is_empty() && shown(&s) == end);
     // A click behind the line, one at the start of the next, and what is let go there.
     for (x, y, wanted) in
         [(end.0 + 20.0, end.1, end), (start.0, start.1 + height, (start.0, start.1 + height))]

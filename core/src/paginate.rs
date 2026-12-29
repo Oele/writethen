@@ -17,6 +17,8 @@ use crate::document::{Break, Paper};
 /// footer (P4: the same with headers and footers of 30, 65 and 108 points; P8: on other paper,
 /// reduced and in landscape; P9: with factors from 6 to 64).
 pub const BEYOND_WRAP: f64 = 7.0;
+/// What a page has for the text at least (see [`PageFrame::window`]).
+const LEAST_WINDOW: f64 = 36.0;
 
 /// The page around the main text: the paper's height, the header's and footer's heights and
 /// the Page Wrap Factor, in points.
@@ -46,12 +48,17 @@ impl PageFrame {
     /// lines, a damaged file) half an inch, so that every page takes at least a line; what
     /// WriteNow does then is unknown.
     pub fn window(&self) -> f64 {
-        (self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP).max(36.0)
+        (self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP).max(LEAST_WINDOW)
     }
 
     /// Whether header and footer leave room for the text (see `window`).
     pub fn has_room(&self) -> bool {
-        self.paper_height - self.header - self.footer - self.wrap - BEYOND_WRAP >= 36.0
+        self.header + self.footer <= self.for_bands()
+    }
+
+    /// How high header and footer may be together to leave room for the text.
+    pub fn for_bands(&self) -> f64 {
+        self.paper_height - self.wrap - BEYOND_WRAP - LEAST_WINDOW
     }
 
     /// How high a page's stretch may be, in the middle of the room between header and footer, to stay as far

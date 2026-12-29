@@ -294,8 +294,8 @@ impl<M: Metrics> Session<M> {
                 let number = numbers.reference + before + story.paragraphs[at.paragraph].notes_to(at.offset);
                 self.language().say(&format!("[footnote {number}]"), "")
             }
-            special::FOOTNOTE => self.language().say("[footnote]", ""),
             special::FOOTNOTE_NUMBER if numbers.auto => numbers.note.to_string(),
+            special::FOOTNOTE | special::FOOTNOTE_NUMBER => self.language().say("[footnote]", ""),
             special::PAGE_NUMBER => match page() {
                 0 => self.language().say("[page number]", ""),
                 page => page.to_string(),
@@ -659,6 +659,14 @@ mod tests {
         s.type_text("Top");
         assert_eq!(s.reading().place, "Header 1");
         assert!(read(&s).ends_with("Top|"));
+        // Without numbers of their own a note begins with the same words as its reference.
+        s.show(ViewKind::Document);
+        let mut setup = s.page_setup();
+        setup.numbering.auto_notes = false;
+        assert!(s.set_page_setup(setup));
+        assert_eq!(read(&s).replace('|', ""), "Alpha[footnote][header]1");
+        s.show(ViewKind::Footnotes);
+        assert_eq!(read(&s), "[footnote]One|");
     }
 
     #[test]

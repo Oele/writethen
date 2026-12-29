@@ -1350,7 +1350,9 @@ const commands = {
   },
   zoomIn: () => zoomBy(true),
   zoomOut: () => zoomBy(false),
-  goToPage: () => pageDialog(session.call("go_to_page", 0)).then((n) => n && act((s) => s.call("go_to_page", n))),
+  // The pages can begin with 0, which for go_to_page is the question before it.
+  goToPage: () => pageDialog(session.call("go_to_page", 0))
+    .then((n) => n !== null && act((s) => (n ? s.call("go_to_page", n) : s.call("show_page", 0)))),
   "alt+shift+g": () => commands.goToPage(),
   new: () => (host ? host.show() : use(newDocument(Session), untitled, null)),
   saveAsDefault: () => saveAsDefault(session, name, preferences().classic),

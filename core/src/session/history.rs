@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::window::Seen;
 use super::{Across, Clip, Part, Session, Stories, ViewKind};
-use crate::document::{Numbering, Paper, Paragraph, Story, shared};
+use crate::document::{Document, Numbering, Paper, Paragraph, Story, shared};
 use crate::layout::Metrics;
 use crate::navigate::Selection;
 use crate::of_word::WordFile;
@@ -283,10 +283,10 @@ impl History {
         self.past.0.back_mut().map(|step| &mut step.other)
     }
 
-    /// How many headers and footers there were before it.
-    pub(super) fn bands_before(&self) -> Option<[usize; 2]> {
-        let stories = &self.past.0.back()?.other.stories;
-        Some([stories.headers.len(), stories.footers.len()])
+    /// Whether the headers and the footers are others than before it.
+    pub(super) fn bands_changed(&self, now: &Document) -> [bool; 2] {
+        let before = self.past.0.back().map(|step| &step.other.stories);
+        before.map_or([false; 2], |b| [b.headers != now.headers, b.footers != now.footers])
     }
 }
 

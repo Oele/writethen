@@ -82,6 +82,14 @@ pageTest("Go to Page…", async (tab) => {
   await tab.answer("OK");
   await becomes("the second page's top", () => tab.scrolled(), PAGE);
   assert.equal(await tab.asks(), null);
+  // A title page can be page 0.
+  await tab.press("⇧⌘u");
+  await tab.field("Starting page number").fill("0");
+  await tab.answer("OK");
+  await tab.press("⇧⌘g");
+  await tab.dialog.getByRole("spinbutton").fill("0");
+  await tab.answer("OK");
+  await becomes("the first page's top", () => tab.scrolled(), 0);
 });
 
 pageTest("a drag held still below the window, and above it", async (tab) => {
