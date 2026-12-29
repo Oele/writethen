@@ -287,6 +287,23 @@ pub(crate) struct Page {
     pub(crate) margins: Option<[[i32; 2]; 2]>,
     /// Which tray of the printer the paper of the first page comes from, and that of the others.
     pub(crate) trays: [Option<u16>; 2],
+    pub(crate) grid: Option<Grid>,
+}
+
+/// The grid that the lines of Chinese, Japanese and Korean pages stand on, and their letters too: its kind, how far its
+/// lines are apart in twips, and what is added to the width of letters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Grid {
+    pub(crate) kind: &'static str,
+    pub(crate) says: [Option<i32>; 2],
+}
+
+impl Grid {
+    /// None for the one without a kind, which every new document has and which does nothing.
+    pub(crate) fn of(kind: Option<&str>, says: [Option<&str>; 2]) -> Option<Grid> {
+        let kind = ["lines", "linesAndChars", "snapToChars"].into_iter().find(|known| kind == Some(known))?;
+        Some(Grid { kind, says: says.map(|n| n?.parse().ok()) })
+    }
 }
 
 /// What of the settings goes back as it is, by its place among the others: at their start, and before and behind the

@@ -1826,21 +1826,24 @@ pub(crate) const LARGEST_MADE: u16 = 127;
 impl Document {
     /// Takes a size that no page can hold for [`LARGEST_MADE`]: only a damaged file has one, and a letter would
     /// be as high as many pages. Others stay as they are, also those between that WriteNow shows though it
-    /// makes none of them (BS1).
-    pub(crate) fn fit_sizes(&mut self) {
+    /// makes none of them (BS1). Whether there were any.
+    pub(crate) fn fit_sizes(&mut self) -> bool {
         // A line of the old fonts is up to a third higher than its size, a letter no wider than that.
         let high = PageFrame::of(&self.paper).window() * 0.75;
         let most = (high.min(self.paper.column_width().as_points()) as u16).max(LARGEST_MADE);
+        let mut any = false;
         let mut fit = |format: &mut CharFormat| {
             let fits = format.size <= most;
             if !fits {
                 format.size = LARGEST_MADE;
+                any = true;
             }
             !fits
         };
         let bands = self.headers.iter_mut().chain(&mut self.footers).chain(&mut self.footnotes);
         std::iter::once(&mut self.body).chain(bands).for_each(|story| story.each_format(&mut fit));
         self.styles.0.iter_mut().flatten().for_each(|style| _ = fit(&mut style.chars));
+        any
     }
 
     /// Gives the text's markers and references their headers, footers and notes, empty ones, where there are

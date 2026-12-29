@@ -224,6 +224,7 @@ impl Losses {
         lost.add(Loss::TallRows, left_out.tall_rows);
         lost.add(Loss::Documents, left_out.documents);
         lost.add(Loss::Formulas, left_out.formulas);
+        lost.add(Loss::Effects, usize::from(left_out.too_large));
         lost.add(Loss::Damaged, usize::from(left_out.damaged));
         lost
     }
@@ -237,6 +238,7 @@ struct Drawn {
     pictures: usize,
     shapes: usize,
     boxes: usize,
+    objects: usize,
     /// It stands beside the text, or looks as no picture does here.
     is_special: bool,
 }
@@ -429,6 +431,10 @@ impl Scan {
                 }
             }
             "endnoteReference" => self.lose(Loss::Endnotes),
+            "footnoteReference" => {
+                let own = e.get("customMarkFollows").is_some_and(|v| !matches!(v, "0" | "false" | "off"));
+                self.lose_if(Loss::NoteNumbers, own);
+            }
             "control" => self.lose(Loss::Forms),
             // The mark of a text that was put in, or that came from elsewhere.
             "ins" | "moveTo" | "numberingChange" => self.lose(Loss::Changes),
@@ -466,7 +472,6 @@ impl Scan {
             | "continuationSeparator"
             | "footnoteRef"
             | "endnoteRef"
-            | "footnoteReference"
             | "noBreakHyphen"
             | "softHyphen"
             | "sym"
@@ -573,6 +578,7 @@ impl Scan {
             (Ns::Wps, "wsp") => drawn.shapes += 1,
             // What a shape is filled with is read as a picture.
             (Ns::A, "blip") => drawn.pictures += 1,
+            (_, "OLEObject") => drawn.objects += 1,
             (Ns::V, "imagedata") => drawn.pictures += 1,
             (
                 Ns::V,
@@ -580,7 +586,9 @@ impl Scan {
             ) => {
                 drawn.shapes += 1;
                 let style = e.get("style").unwrap_or_default().replace(' ', "");
-                drawn.is_special |= style.contains("position:absolute");
+                drawn.is_special |=
+                    ["position:absolute", "rotation:", "flip:"].iter().any(|s| style.contains(s));
+                drawn.is_special |= e.get("stroked").is_some_and(|v| matches!(v, "t" | "true" | "1"));
             }
             _ => {}
         }
@@ -588,7 +596,8 @@ impl Scan {
 
     fn end_drawing(&mut self) {
         let Some(drawn) = self.drawings.pop() else { return };
-        let Drawn { depth, pictures, shapes, boxes, is_special } = drawn;
+        let Drawn { depth, pictures, shapes, boxes, objects, is_special } = drawn;
+        (0..objects).for_each(|_| self.lose(Loss::Documents));
         // One without a picture or a text in it is counted where it is read.
         let is_older_picture = boxes == 0 && shapes == pictures;
         self.lose_if(Loss::Boxes, boxes > 0 || (pictures > 0 && shapes > 0 && !is_older_picture));
@@ -671,6 +680,10 @@ impl Scan {
                 (Ns::W, "pBdr") if n.children.iter().any(|n| is_line(n)) => Loss::Borders,
                 (Ns::W, "shd") if has_color(n) => Loss::Borders,
                 (Ns::W, "bidi") if super::on(n) => Loss::Direction,
+                // A line down the page at a tab stop.
+                (Ns::W, "tabs") if n.children.iter().any(|tab| tab.val() == Some("bar")) => Loss::Borders,
+                // Letters that are spread over the line.
+                (Ns::W, "jc") if n.val().is_some_and(|v| v.ends_with("istribute")) => Loss::Effects,
                 (
                     Ns::W,
                     "pStyle"
@@ -716,8 +729,14 @@ impl Scan {
 
     /// A table, a row or a cell.
     fn of_table(&mut self, node: &Node) {
+        // Stripes and the like: what is so many hundredths dark is a shade.
+        let is_plain = |v: &str| matches!(v, "clear" | "nil" | "solid") || v.starts_with("pct");
         for n in &node.children {
             let lost = match (n.ns, n.name) {
+                // Of a row alone.
+                (Ns::W, "shd") if node.name == "tblPrEx" && has_color(n) => Loss::Tables,
+                (Ns::W, "shd") if n.val().is_some_and(|v| !is_plain(v)) => Loss::Tables,
+                (Ns::W, "hidden") if super::on(n) => Loss::Hidden,
                 (Ns::W, name) if name.ends_with("Change") || matches!(name, "ins" | "del" | "cellMerge") => {
                     Loss::Changes
                 }
@@ -809,6 +828,13 @@ impl Scan {
     fn sections(&mut self, text: &str) {
         let mut xml = Xml::new(text);
         let mut first: Option<Vec<String>> = None;
+        // How far headers and footers are from the edge of the paper, which one hardly sees a point of.
+        let edges = |node: &Node| {
+            let margins = node.child("pgMar");
+            ["header", "footer"].map(|band| margins.and_then(|n| super::twips(n.get(band)?)).unwrap_or(720))
+        };
+        let mut before: Option<[i32; 2]> = None;
+        let mut has_bands = false;
         while let Some(event) = xml.next() {
             let Event::Start(e) = event else { continue };
             if e.is(Ns::W, "sectPrChange") {
@@ -823,6 +849,11 @@ impl Scan {
             let is_first = first.is_none();
             let page = page(&node);
             let is_other = first.get_or_insert_with(|| page.clone()) != &page;
+            has_bands |=
+                node.children.iter().any(|n| matches!(n.name, "headerReference" | "footerReference"));
+            let (edges, first_edges) = (edges(&node), *before.get_or_insert_with(|| edges(&node)));
+            let is_far = edges.iter().zip(first_edges).any(|(here, there)| (here - there).abs() > 40);
+            self.lose_if(Loss::Pages, has_bands && is_far);
             let of_page = |n: &Node| match n.name {
                 "vAlign" => n.val() != Some("top"),
                 "lnNumType" | "pgBorders" => true,
@@ -1019,5 +1050,11 @@ fn is_special(node: &Node) -> bool {
             .filter(|n| n.name != "extLst")
             .any(|n| n.name != "alphaModFix" || n.get_in(Ns::None, "amt").is_some_and(|amt| amt != "100000"))
     });
-    line || form || effect || blip || of(&["nvPicPr", "cNvPr", "hlinkClick"]).is_some()
+    let turned = of(&["spPr", "xfrm"]).and_then(|n| n.get_in(Ns::None, "rot")?.parse().ok());
+    turned.is_some_and(|rot: i32| rot % 5_400_000 != 0)
+        || line
+        || form
+        || effect
+        || blip
+        || of(&["nvPicPr", "cNvPr", "hlinkClick"]).is_some()
 }

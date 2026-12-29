@@ -25,6 +25,8 @@ pub struct LeftOut {
     pub diagrams: usize,
     /// Rows of tables that are longer than a page, whose text came as paragraphs.
     pub tall_rows: usize,
+    /// Letters larger than a page, which are as large as WriteNow makes them.
+    pub too_large: bool,
     /// Some of the file could not be read.
     pub damaged: bool,
 }

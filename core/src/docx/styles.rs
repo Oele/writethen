@@ -111,6 +111,9 @@ const LISTED: &str = "<w:qFormat/>";
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Says {
     font: Option<FontName>,
+    /// The font of Chinese, Japanese and Korean letters, and whether signs are of it.
+    east_asian: Option<FontName>,
+    east_asian_signs: Option<bool>,
     /// In half points.
     size: Option<u16>,
     bold: Option<bool>,
@@ -121,7 +124,8 @@ struct Says {
     color: Option<Rgb>,
     /// Room between the letters, in twentieths of a point: a point less if condensed, or more if extended.
     spacing: Option<i16>,
-    underline: Option<Underline>,
+    /// With its place among those of Word that a document has not ([`Underline::in_word`]).
+    underline: Option<(Underline, u8)>,
     vertical: Option<VerticalPosition>,
     /// From which size on its letters stand closer, and which are one sign ([`Kerning`]).
     kerning: Option<u16>,
@@ -133,6 +137,8 @@ impl Says {
     fn all(f: &CharFormat) -> Says {
         Says {
             font: Some(f.font.clone()),
+            east_asian: f.exact.east_asian.clone(),
+            east_asian_signs: Some(f.exact.east_asian_signs),
             size: Some(f.half_points()),
             bold: Some(f.bold),
             italic: Some(f.italic),
@@ -141,7 +147,7 @@ impl Says {
             shadow: Some(f.shadow),
             color: Some(f.color),
             spacing: Some(f.spacing()),
-            underline: Some(f.underline),
+            underline: Some((f.underline, f.underline.in_word(f.exact.line).map_or(0, |_| f.exact.line))),
             vertical: Some(f.vertical),
             kerning: Some(f.exact.kerning.from),
             ligatures: Some(f.exact.kerning.ligatures),
@@ -155,6 +161,8 @@ impl Says {
         }
         Says {
             font: new(self.font, &known.font),
+            east_asian: new(self.east_asian, &known.east_asian),
+            east_asian_signs: new(self.east_asian_signs, &known.east_asian_signs),
             size: new(self.size, &known.size),
             bold: new(self.bold, &known.bold),
             italic: new(self.italic, &known.italic),
@@ -174,6 +182,8 @@ impl Says {
     fn on(self, base: &Says) -> Says {
         Says {
             font: self.font.or_else(|| base.font.clone()),
+            east_asian: self.east_asian.or_else(|| base.east_asian.clone()),
+            east_asian_signs: self.east_asian_signs.or(base.east_asian_signs),
             size: self.size.or(base.size),
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
@@ -196,6 +206,10 @@ impl Says {
         let all = Says::all(f);
         let others = Says {
             font: all.font.filter(|_| defines(affects::FONT)),
+            east_asian: all.east_asian.filter(|own| base.east_asian.as_ref() != Some(own)),
+            east_asian_signs: all
+                .east_asian_signs
+                .filter(|&own| own != base.east_asian_signs.unwrap_or(false)),
             size: all.size.filter(|_| defines(affects::SIZE)),
             color: all.color.filter(|_| defines(affects::COLOR)),
             vertical: all.vertical.filter(|_| defines(affects::SUPER_SUB)),
@@ -228,7 +242,7 @@ impl Says {
             outline: switch(looks.outline, base.outline),
             shadow: switch(looks.shadow, base.shadow),
             spacing: looks.spacing.filter(|&n| n != base.spacing.unwrap_or(0)),
-            underline: looks.underline.filter(|&kind| kind != base.underline.unwrap_or(Underline::None)),
+            underline: looks.underline.filter(|&kind| kind != base.underline.unwrap_or((Underline::None, 0))),
             ..looks
         };
         if !says.has_looks() && !base.has_looks() {
@@ -250,6 +264,8 @@ impl Says {
         let switch = |under: bool, own: Option<bool>| under != own.unwrap_or(false);
         let apart = self.spacing.unwrap_or(under.spacing());
         let size = self.size.unwrap_or(under.half_points());
+        let (underline, line) = self.underline.unwrap_or((under.underline, under.exact.line));
+        let east_asian = self.east_asian.as_ref().or(under.exact.east_asian.as_ref());
         CharFormat {
             font: self.font.as_ref().unwrap_or(&under.font).clone(),
             size: size / 2,
@@ -261,7 +277,7 @@ impl Says {
             color: self.color.unwrap_or(under.color),
             condense: apart <= -5,
             extend: apart >= 5,
-            underline: self.underline.unwrap_or(under.underline),
+            underline,
             vertical: self.vertical.unwrap_or(under.vertical),
             style: 0,
             exact: Exact {
@@ -269,6 +285,9 @@ impl Says {
                     from: self.kerning.unwrap_or(under.exact.kerning.from),
                     ligatures: self.ligatures.unwrap_or(under.exact.kerning.ligatures),
                 },
+                line,
+                east_asian: east_asian.cloned(),
+                east_asian_signs: self.east_asian_signs.unwrap_or(under.exact.east_asian_signs),
                 ..Exact::of(size, apart)
             },
         }
@@ -277,7 +296,7 @@ impl Says {
     /// Writes it as the children of a `w:rPr`. Text is raised or lowered `by_name` if it is as Word's own
     /// superscript, or is not for all that its style says.
     fn write(&self, out: &mut String, by_name: Option<&str>) {
-        fonts_and_sizes(out, self.font.as_deref(), None);
+        fonts(out, self);
         let switches = [
             (["b", "bCs"].as_slice(), self.bold),
             (&["i", "iCs"], self.italic),
@@ -308,9 +327,12 @@ impl Says {
         if let Some(vertical) = self.vertical {
             write!(out, "<w:position w:val=\"{}\"/>", 2 * vertical.shift()).unwrap();
         }
-        fonts_and_sizes(out, None, self.size);
-        if let Some(kind) = self.underline {
-            let (kind, color) = underline(kind);
+        if let Some(size) = self.size {
+            write!(out, "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>").unwrap();
+        }
+        if let Some((here, line)) = self.underline {
+            let (kind, color) = underline(here);
+            let kind = here.in_word(line).unwrap_or(kind);
             write!(out, "<w:u w:val=\"{kind}\"{color}/>").unwrap();
         }
         if let Some(word) = by_name {
@@ -456,7 +478,11 @@ impl<'a> Styles<'a> {
         let default = sheet.get(style::BODY).map(|s| CharFormat {
             font: s.chars.font.clone(),
             size: s.chars.size,
-            exact: Exact { kerning: s.chars.exact.kerning, ..Exact::of(s.chars.half_points(), 0) },
+            exact: Exact {
+                kerning: s.chars.exact.kerning,
+                east_asian: s.chars.exact.east_asian.clone(),
+                ..Exact::of(s.chars.half_points(), 0)
+            },
             ..CharFormat::default()
         });
         let default = default.unwrap_or_default();
@@ -733,6 +759,7 @@ impl<'a> Styles<'a> {
         let Kerning { from, ligatures: kinds } = self.default.exact.kerning;
         let own = Says {
             font: Some(self.default.font.clone()),
+            east_asian: self.default.exact.east_asian.clone(),
             size: Some(self.default.half_points()),
             kerning: Some(from).filter(|&from| from != 0),
             ligatures: Some(kinds).filter(|&kinds| kinds != 0),
@@ -892,14 +919,20 @@ fn free(name: String, between: &str, taken: &HashSet<String>) -> String {
     more.find(|name| !taken.contains(&name.to_lowercase())).expect("a free name")
 }
 
-/// Writes them, the size being in half points.
-fn fonts_and_sizes(out: &mut String, font: Option<&str>, size: Option<u16>) {
-    if let Some(font) = font {
-        let mut name = String::new();
-        escape(font, &mut name);
-        write!(out, "<w:rFonts w:ascii=\"{name}\" w:hAnsi=\"{name}\" w:cs=\"{name}\"/>").unwrap();
+/// Writes the fonts, if any are said.
+fn fonts(out: &mut String, says: &Says) {
+    let mut words = String::new();
+    // `default` is what is without a word.
+    if let Some(signs) = says.east_asian_signs {
+        write!(words, " w:hint=\"{}\"", if signs { "eastAsia" } else { "default" }).unwrap();
     }
-    if let Some(size) = size {
-        write!(out, "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>").unwrap();
+    let latin = says.font.iter().flat_map(|font| ["ascii", "hAnsi", "cs"].map(|kind| (kind, font)));
+    for (kind, font) in latin.chain(says.east_asian.iter().map(|font| ("eastAsia", font))) {
+        write!(words, " w:{kind}=\"").unwrap();
+        escape(font, &mut words);
+        words.push('"');
+    }
+    if !words.is_empty() {
+        write!(out, "<w:rFonts{words}/>").unwrap();
     }
 }

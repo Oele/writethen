@@ -2,6 +2,7 @@ mod again;
 mod damage;
 mod monkey;
 mod pictures;
+mod review;
 mod tables;
 
 use std::sync::Arc;

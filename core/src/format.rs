@@ -146,7 +146,30 @@ pub struct Exact {
     /// The language, as "de-DE", if it is another than the document's.
     pub language: Option<FontName>,
     pub kerning: Kerning,
+    /// Word's line below the text, by its place among [`LINES`] from 1 on, or 0. It counts as long as the text has the
+    /// line that stands for it here.
+    pub line: u8,
+    /// The font of Chinese, Japanese and Korean letters, and whether signs that other writings have too, such as quotes,
+    /// are of it.
+    pub east_asian: Option<FontName>,
+    pub east_asian_signs: bool,
 }
+
+/// The lines below text that Word has and a document has not, and what stands for each.
+const LINES: [(&str, Underline); 12] = [
+    ("words", Underline::Single),
+    ("wave", Underline::Single),
+    ("wavyDouble", Underline::Double),
+    ("wavyHeavy", Underline::Thick),
+    ("dottedHeavy", Underline::Dotted),
+    ("dashedHeavy", Underline::Dashed),
+    ("dashLong", Underline::Dashed),
+    ("dashLongHeavy", Underline::Dashed),
+    ("dotDash", Underline::Dashed),
+    ("dashDotHeavy", Underline::Dashed),
+    ("dotDotDash", Underline::Dashed),
+    ("dashDotDotHeavy", Underline::Dashed),
+];
 
 /// How Word moves letters closer to each other that fit together.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -162,8 +185,22 @@ impl Exact {
     /// What is more exact of a size in half points and of the space between letters than a format is.
     pub(crate) fn of(half_points: u16, spacing: i16) -> Exact {
         let half_points = if half_points % 2 == 1 { half_points } else { 0 };
-        let spacing = if matches!(spacing, -20 | -4..=4 | 20) { 0 } else { spacing };
+        let spacing = if matches!(spacing, -20 | 20) { 0 } else { spacing };
         Exact { half_points, spacing, ..Exact::default() }
+    }
+}
+
+impl Underline {
+    /// What stands for a line of Word that a document has not, and its number for [`Exact::line`].
+    pub(crate) fn of_word(name: &str) -> Option<(Underline, u8)> {
+        let at = LINES.iter().position(|(line, _)| *line == name)?;
+        Some((LINES[at].1, at as u8 + 1))
+    }
+
+    /// Its name in Word if it stands for such a line.
+    pub(crate) fn in_word(self, line: u8) -> Option<&'static str> {
+        let (name, here) = LINES.get(usize::from(line).checked_sub(1)?)?;
+        (*here == self).then_some(*name)
     }
 }
 
@@ -217,7 +254,7 @@ impl CharFormat {
             vertical: self.vertical,
             // The text stays in its character style (US3 plain).
             style: self.style,
-            exact: Exact { spacing: 0, ..self.exact.clone() },
+            exact: Exact { spacing: 0, line: 0, ..self.exact.clone() },
             ..CharFormat::default()
         }
     }

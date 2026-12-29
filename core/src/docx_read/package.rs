@@ -198,6 +198,58 @@ impl<'d> Package<'d> {
         fonts
     }
 
+    /// The same for Chinese, Japanese and Korean letters: one for all of them, or the one for the writing that the
+    /// settings name.
+    pub(super) fn east_asian_theme(&self) -> [Option<String>; 2] {
+        let mut writing = None;
+        let mut xml = Xml::new(&self.settings);
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            if e.is(Ns::W, "themeFontLang") {
+                writing = match e.get("eastAsia").unwrap_or_default().to_ascii_lowercase().as_str() {
+                    "zh-tw" | "zh-hk" | "zh-mo" => Some("Hant"),
+                    of if of.starts_with("zh") => Some("Hans"),
+                    of if of.starts_with("ja") => Some("Jpan"),
+                    of if of.starts_with("ko") => Some("Hang"),
+                    _ => None,
+                };
+                break;
+            }
+        }
+        let mut fonts = [None, None];
+        let mut xml = Xml::new(&self.theme);
+        let mut which = None;
+        while let Some(event) = xml.next() {
+            let Event::Start(e) = event else { continue };
+            let of = |name: &'static str| e.get(name).or(e.get_in(Ns::None, name));
+            match e.name {
+                "majorFont" => which = Some(0),
+                "minorFont" => which = Some(1),
+                "ea" | "font" => {
+                    let is_it = e.name == "ea" || writing.is_some() && of("script") == writing;
+                    if let (Some(at), Some(name), true) =
+                        (which, of("typeface").filter(|n| !n.is_empty()), is_it)
+                    {
+                        fonts[at].get_or_insert_with(|| name.to_owned());
+                    }
+                }
+                _ => {}
+            }
+        }
+        fonts
+    }
+
+    /// Whether any text in it has Chinese, Japanese or Korean letters.
+    pub(super) fn has_east_asian(&self) -> bool {
+        let is_one = |c: char| {
+            matches!(c, '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{a4cf}' | '\u{a960}'..='\u{a97f}'
+                | '\u{ac00}'..='\u{d7ff}' | '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe4f}'
+                | '\u{ff00}'..='\u{ffef}' | '\u{1b000}'..='\u{1b16f}' | '\u{20000}'..='\u{3ffff}')
+        };
+        let parts = [&self.document, &self.footnotes, &self.endnotes].into_iter().chain(self.bands.values());
+        parts.into_iter().any(|part| part.text.chars().any(is_one))
+    }
+
     /// The fonts that have signs in the place of letters.
     pub(super) fn sign_fonts(&self) -> HashSet<String> {
         let mut fonts = HashSet::new();

@@ -27,7 +27,7 @@ use crate::graphic::Graphic;
 use crate::layout::{self, Metrics, Widths};
 use crate::mac_roman;
 use crate::of_word::table::OfPlace;
-use crate::of_word::{Lines, OfWord, Unseen};
+use crate::of_word::{Grid, Lines, OfWord, Unseen};
 use crate::style;
 use crate::table::line;
 use crate::units::Twips;
@@ -152,6 +152,10 @@ pub(crate) struct Chars {
     /// The place of its language in [`Reader::languages`], counted from 1; 0 for the document's.
     pub(crate) language: i32,
     pub(crate) kerning: Kerning,
+    /// As [`Exact`] has them, but for the font, which is a number and one more; 0 for none.
+    pub(crate) line: u8,
+    pub(crate) east_asian: i32,
+    pub(crate) east_asian_signs: bool,
 }
 
 /// A paragraph's ruler, in RTF's terms.
@@ -406,6 +410,7 @@ pub(crate) struct Section {
     pub(crate) first_page: i32,
     /// Which of the printer's trays has the paper of the first page, and that of the others.
     pub(crate) trays: [Option<u16>; 2],
+    pub(crate) grid: Option<Grid>,
 }
 
 impl Default for Section {
@@ -429,6 +434,7 @@ impl Default for Section {
             starts: Break::Page,
             first_page: 1,
             trays: [None; 2],
+            grid: None,
         }
     }
 }
@@ -522,6 +528,8 @@ pub(crate) struct Reader<'a> {
     pub(crate) lost_bands: usize,
     /// Rows of tables that are longer than a page, and so are text here.
     pub(crate) tall_rows: usize,
+    /// Whether there were letters that no page can hold.
+    pub(crate) too_large: bool,
     /// The format of a `\chftn` in the text that a note may follow.
     reference: Option<Chars>,
     pub(crate) fields: Vec<Option<char>>,
@@ -620,6 +628,7 @@ impl<'a> Reader<'a> {
             later: Vec::new(),
             lost_bands: 0,
             tall_rows: 0,
+            too_large: false,
             reference: None,
             fields: Vec::new(),
             instruction: String::new(),
@@ -1636,8 +1645,9 @@ impl<'a> Reader<'a> {
 
     fn make_format(&self, c: &Chars) -> CharFormat {
         let (font, bold, italic) = self.font_named(c.font);
-        // RT2 sizes: half points are dropped, and sizes go from 4 to 127. WriteThen's own come back as they were.
-        let (least, most) = if self.ours { (1, 5000) } else { (4, LARGEST_MADE) };
+        // RT2 sizes: half points are dropped, and sizes go from 4 to 127. WriteThen's own come back as they were, and
+        // those of Word come as they are: a poster has larger ones, which a document can have too (BS1).
+        let (least, most) = if self.ours || self.literal { (1, 5000) } else { (4, LARGEST_MADE) };
         let size = (c.size / 2).clamp(least, most.into()) as u16;
         let mut format = CharFormat {
             font: font.into(),
@@ -1679,7 +1689,15 @@ impl<'a> Reader<'a> {
         let half = u16::try_from(c.size).ok().filter(|half| half / 2 == size);
         let exact = Exact::of(half.unwrap_or(0), i16::try_from(c.expand).unwrap_or(0));
         let language = usize::try_from(c.language - 1).ok().and_then(|at| self.languages.get(at));
-        Exact { language: language.cloned(), kerning: c.kerning, ..exact }
+        let east_asian = c.east_asian.checked_sub(1).and_then(|font| self.fonts.get(&font));
+        Exact {
+            language: language.cloned(),
+            kerning: c.kerning,
+            line: c.line,
+            east_asian: east_asian.map(|font| font.name.as_str().into()),
+            east_asian_signs: c.east_asian_signs,
+            ..exact
+        }
     }
 
     /// What is behind the paragraph: the colour of its cell. In a .docx docx_read.rs knows it.
@@ -2506,7 +2524,7 @@ impl<'a> Reader<'a> {
             stories.push(story);
             list.push(pages);
         }
-        document.fit_sizes();
+        self.too_large = document.fit_sizes();
         // All that there are count for the height, and so for what the pages have.
         let later = std::mem::take(&mut self.later);
         let own = [document.headers.len(), document.footers.len()];
@@ -2691,6 +2709,9 @@ pub(crate) fn plain(font: i32) -> Chars {
         style: None,
         language: 0,
         kerning: Kerning::default(),
+        line: 0,
+        east_asian: 0,
+        east_asian_signs: false,
     }
 }
 
@@ -2798,6 +2819,9 @@ pub(crate) fn apply(word: &str, n: Option<i32>, c: &mut Chars, p: &mut Para) -> 
         "kerning" => c.kerning.from = value.clamp(0, 10_000) as u16,
         // Not RTF's.
         "ligatures" => c.kerning.ligatures = value.clamp(0, 15) as u8,
+        "ulkind" => c.line = value.clamp(0, 255) as u8,
+        "eastasian" => c.east_asian = value.max(0),
+        "eastasiansigns" => c.east_asian_signs = on,
         "cf" => c.color = value,
         // A word of docx_read.rs too.
         "langname" => c.language = value,

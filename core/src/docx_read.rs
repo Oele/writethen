@@ -46,7 +46,7 @@ use pictures::{Drawing, Pictures, Place};
 use styles::Styles;
 use tables::Table;
 
-use crate::of_word::{self as field, Label as OfLabel, Link, OfTab, OfWord, Unseen, WordFile};
+use crate::of_word::{self as field, Grid, Label as OfLabel, Link, OfTab, OfWord, Unseen, WordFile};
 
 /// A text box in a table in a text box…: beyond this many, what is in them goes on with the last.
 const DEEPEST: usize = 24;
@@ -100,6 +100,7 @@ pub fn read(data: &[u8], pictures: &[Option<Graphic>], metrics: &dyn Metrics) ->
     let mut left_out = walker.left_out;
     left_out.damaged |= package.damaged.get();
     let mut document = walker.names.r.document();
+    left_out.too_large = walker.names.r.too_large;
     left_out.bands += walker.names.r.lost_bands;
     left_out.tall_rows = walker.names.r.tall_rows;
     document.word = Some(Arc::new(WordFile::of(&walker, lists, &document)));
@@ -273,6 +274,8 @@ struct Names<'r> {
     fonts: HashMap<String, i32>,
     /// The fonts of headings and of text in the file's theme.
     theme: [Option<String>; 2],
+    /// Those of Chinese, Japanese and Korean letters. None of these say anything if the file has no such letters.
+    east_asian_theme: Option<[Option<String>; 2]>,
     /// Those that the file says to have signs.
     signs: HashSet<String>,
     /// The text's language, two letters or three; none if the file does not say.
@@ -349,6 +352,18 @@ impl Names<'_> {
         Some(self.font(name.trim()))
     }
 
+    /// The one that it names for Chinese, Japanese and Korean letters, and whether it says that signs are of it.
+    fn east_asian_of(&mut self, node: &Node) -> Words {
+        let Some(theme) = &self.east_asian_theme else { return Words::new() };
+        let themed =
+            node.get("eastAsiaTheme").and_then(|name| theme[usize::from(!name.starts_with("major"))].clone());
+        let name = themed.or_else(|| node.get("eastAsia").map(str::to_owned));
+        let name = name.filter(|name| !name.trim().is_empty());
+        let font = name.map(|name| ("eastasian", Some(self.font(name.trim()) + 1)));
+        let signs = node.get("hint").map(|hint| ("eastasiansigns", Some(i32::from(hint == "eastAsia"))));
+        font.into_iter().chain(signs).collect()
+    }
+
     /// What a `w:rPr` says, but for its style.
     fn run_words(&mut self, node: &Node) -> Words {
         let mut words = Words::new();
@@ -358,6 +373,9 @@ impl Names<'_> {
         for n in node.children.iter().filter(|n| n.ns == Ns::W) {
             let is = Some(i32::from(on(n)));
             let value = |of: fn(&str) -> Option<i32>| n.val().and_then(of);
+            if n.name == "rFonts" {
+                words.extend(self.east_asian_of(n));
+            }
             let said = match n.name {
                 "rFonts" => self.font_of(n, script).map(|f| ("f", Some(f))),
                 "b" if !script => Some(("b", is)),
@@ -376,7 +394,11 @@ impl Names<'_> {
                 "spacing" => value(twips).map(|v| ("expndtw", Some(v))),
                 "kern" => value(half_points).map(|v| ("kerning", Some(v))),
                 "position" => value(half_points).map(|v| ("up", Some(v))),
-                "u" => n.val().map(|kind| (underline(kind, n.get("color")), None)),
+                "u" => n.val().map(|kind| {
+                    let other = Underline::of_word(kind);
+                    words.push(("ulkind", Some(other.map_or(0, |(_, line)| i32::from(line)))));
+                    (other.map_or_else(|| underline(kind, n.get("color")), |(here, _)| word_of(here)), None)
+                }),
                 "vertAlign" => match n.val() {
                     Some("superscript") => Some(("super", None)),
                     Some("subscript") => Some(("sub", None)),
@@ -427,11 +449,21 @@ fn underline(kind: &str, color: Option<&str>) -> &'static str {
         "none" => "ulnone",
         "single" if gray => "ulgray",
         "thick" if gray => "ulcharcoal",
-        "double" | "wavyDouble" => "uldb",
-        "thick" | "wavyHeavy" => "ulth",
-        "dotted" | "dottedHeavy" => "uld",
-        "dash" | "dashedHeavy" | "dashLong" | "dashLongHeavy" | "dotDash" | "dashDotHeavy" | "dotDotDash"
-        | "dashDotDotHeavy" => "uldash",
+        "double" => word_of(Underline::Double),
+        "thick" => word_of(Underline::Thick),
+        "dotted" => word_of(Underline::Dotted),
+        "dash" => word_of(Underline::Dashed),
+        _ => word_of(Underline::Single),
+    }
+}
+
+/// The word of RTF for a line that Word has too.
+fn word_of(line: Underline) -> &'static str {
+    match line {
+        Underline::Double => "uldb",
+        Underline::Thick => "ulth",
+        Underline::Dotted => "uld",
+        Underline::Dashed => "uldash",
         _ => "ul",
     }
 }
@@ -534,6 +566,8 @@ struct Field {
     dest: Dest,
     /// Whether the box of a form is checked.
     checked: Option<bool>,
+    /// Where its result begins, to tell whether there is any.
+    from: [usize; 3],
 }
 
 /// A section: its page, the first note's number, and the headers and footers it names, each with its kind.
@@ -604,6 +638,7 @@ impl<'p> Walker<'p> {
             r,
             fonts: HashMap::new(),
             theme: package.theme(),
+            east_asian_theme: package.has_east_asian().then(|| package.east_asian_theme()),
             signs: package.sign_fonts(),
             language: primary(&package.language()),
             full_language: package.language(),
@@ -723,9 +758,14 @@ impl<'p> Walker<'p> {
         // Those of the section before go on.
         let new: Vec<_> = sect.bands.iter().filter(|band| !before.contains(band)).cloned().collect();
         if titled && at > 0 {
-            let firsts = sect.bands.iter().filter(|(_, kind, _)| kind == "first");
-            let parts = firsts.filter_map(|(_, _, part)| self.package.bands.get(part));
-            self.left_out.bands += parts.filter(|part| shows_something(&part.text)).count();
+            // One with nothing in it, or none, keeps that of the other pages away.
+            let shows = |footer: bool| {
+                let mut parts = sect.bands.iter().filter(|band| band.0 == footer);
+                parts.any(|(_, _, part)| {
+                    self.package.bands.get(part).is_some_and(|part| shows_something(&part.text))
+                })
+            };
+            self.left_out.bands += [false, true].into_iter().filter(|&footer| shows(footer)).count();
         }
         let is_new = |footer: bool, kind: &str, part: &str| {
             new.iter().any(|(f, k, p)| (*f, k.as_str(), p.as_str()) == (footer, kind, part))
@@ -1487,7 +1527,15 @@ impl<'p> Walker<'p> {
             around.has_field = true;
         }
         let among = String::new();
-        self.flow.fields.push(Field { instruction, among, has_field: false, shows: false, dest, checked });
+        self.flow.fields.push(Field {
+            instruction,
+            among,
+            has_field: false,
+            shows: false,
+            dest,
+            checked,
+            from: [0; 3],
+        });
     }
 
     /// What follows is the field's result.
@@ -1495,6 +1543,7 @@ impl<'p> Walker<'p> {
         let Some(field) = self.flow.fields.last_mut().filter(|f| !f.shows) else { return };
         field.shows = true;
         self.names.r.state.dest = field.dest;
+        field.from = place(&mut self.names.r);
         let (instruction, dest) = (field.instruction.trim().to_owned(), field.dest);
         let whole = !field.has_field;
         if let Some(to) = address(&instruction) {
@@ -1529,7 +1578,7 @@ impl<'p> Walker<'p> {
             self.put(c);
         }
         self.end_kept();
-        if field.shows || kind.is_some() {
+        if field.shows && field.from != place(&mut self.names.r) || kind.is_some() {
             return;
         }
         let instruction = field.instruction.trim();
@@ -1548,13 +1597,16 @@ impl<'p> Walker<'p> {
             }
             "SYMBOL" => {
                 let mut words = rest.split_whitespace();
-                let code = words.next().and_then(|n| n.parse::<u8>().ok());
+                let code = words.next().and_then(|n| n.parse::<u32>().ok());
                 let font = rest.split_once("\\f").and_then(|(_, f)| f.split('"').nth(1));
                 if let Some(code) = code {
                     let around = self.names.r.state.chars;
-                    let font = self.names.font(font.unwrap_or("Symbol"));
-                    self.names.r.state.chars.font = font;
-                    self.put(char::from_u32(0xf000 + u32::from(code)).unwrap_or(' '));
+                    // A larger one is that of a letter in any font.
+                    if let Some(font) = font.or((code < 256).then_some("Symbol")) {
+                        self.names.r.state.chars.font = self.names.font(font);
+                    }
+                    let code = if code < 256 { 0xf000 + code } else { code };
+                    self.put(char::from_u32(code).unwrap_or(' '));
                     self.names.r.state.chars = around;
                 }
             }
@@ -1570,6 +1622,8 @@ impl<'p> Walker<'p> {
         let is_of = |of: &OfWord| of.field.as_ref().is_some_and(|f| f.number == kept.number);
         if self.names.r.paragraphs == paragraph {
             let pieces = &self.names.r.builder().pieces;
+            let other = pieces.iter().rposition(|p| p.of_word.as_deref().is_some_and(|of| !is_of(of)));
+            let pieces = &pieces[other.map_or(0, |i| i + 1)..];
             let of_it = pieces.iter().filter(|p| p.of_word.as_deref().is_some_and(is_of));
             let shown: String = of_it.map(|p| p.text.as_str()).collect();
             self.mark_again(|of| match &mut of.field {
@@ -1620,11 +1674,19 @@ impl<'p> Walker<'p> {
         for piece in self.names.r.builder().pieces.iter_mut().rev() {
             let Some(of_word) = &piece.of_word else { continue };
             let mut new = (**of_word).clone();
-            if change(&mut new) {
-                piece.of_word = Some(Arc::new(new));
+            if !change(&mut new) {
+                break;
             }
+            piece.of_word = Some(Arc::new(new));
         }
     }
+}
+
+/// How far the text has come.
+fn place(r: &mut Reader) -> [usize; 3] {
+    let paragraphs = r.paragraphs;
+    let pieces = &r.builder().pieces;
+    [paragraphs, pieces.len(), pieces.last().map_or(0, |piece| piece.text.len())]
 }
 
 /// Looks through a part for the styles that its text has and for its sections, whose settings stand at their
@@ -1679,6 +1741,7 @@ fn sect(node: &Node, before: Option<&Sect>) -> Sect {
                 page.tabs_of_word = page.like_word || n.get_in(Ns::Own, "tabs").is_some();
             }
             "paperSrc" => page.trays = ["first", "other"].map(|pages| n.get(pages)?.parse().ok()),
+            "docGrid" => page.grid = Grid::of(n.get("type"), ["linePitch", "charSpace"].map(|of| n.get(of))),
             "cols" => {
                 let each = n.children.iter().filter(|c| c.is(Ns::W, "col")).count() as i32;
                 let count = n.get("num").and_then(|n| n.parse().ok()).unwrap_or(1);

@@ -240,6 +240,9 @@ fn fit(mark: Option<&CharFormat>, now: &CharFormat, look: &CharFormat, words: &W
             spacing: of!(&["expndtw"], exact.spacing),
             language: None,
             kerning: of!(&["kerning", "ligatures"], exact.kerning),
+            line: if now.underline == look.underline { mark.exact.line } else { now.exact.line },
+            east_asian: of!(&["eastasian"], exact.east_asian),
+            east_asian_signs: of!(&["eastasiansigns"], exact.east_asian_signs),
         },
     })
 }

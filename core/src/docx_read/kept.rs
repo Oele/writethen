@@ -61,6 +61,7 @@ impl WordFile {
                     [page.header, page.footer],
                 ]),
                 trays: page.trays,
+                grid: page.grid,
             },
             default_tab: Some(r.default_tab).filter(|&tab| (100..NO_TABS).contains(&tab)),
             widow_control: styles.widow_control,

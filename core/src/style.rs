@@ -61,6 +61,9 @@ pub fn masked_chars(new: &CharFormat, old: &CharFormat, sets: u32) -> CharFormat
             spacing: styled.exact.spacing,
             language: old.exact.language.clone(),
             kerning: styled.exact.kerning,
+            line: styled.exact.line,
+            east_asian: pick(affects::FONT).exact.east_asian.clone(),
+            east_asian_signs: pick(affects::FONT).exact.east_asian_signs,
         },
     }
 }

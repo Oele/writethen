@@ -3114,7 +3114,11 @@ impl<M: Metrics> Session<M> {
     /// A Font menu item: "Font Change" (E3).
     pub fn font(&mut self, name: &str) {
         let name = FontName::from(name);
-        self.change_chars("Font Change", move |_, f| f.font = name.clone());
+        self.change_chars("Font Change", move |_, f| {
+            f.font = name.clone();
+            // It is the font of all letters now.
+            f.exact.east_asian = f.exact.east_asian.is_some().then(|| name.clone());
+        });
     }
 
     /// A Size menu item or Size ▸ Other…: "Size Change" (E3).
@@ -3127,7 +3131,12 @@ impl<M: Metrics> Session<M> {
     /// gets smaller than 4 (E3 smallest) or larger than 127
     /// (BS1 largest).
     pub fn grow(&mut self, by: i16) {
-        self.change_chars("Size Change", move |_, f| f.size = (f.size as i16 + by).clamp(4, 127) as u16);
+        // A file can have others, which stay as they are where they would go the other way.
+        let to = move |size: u16| match size.saturating_add_signed(by) {
+            larger if by > 0 => larger.min(127).max(size),
+            smaller => smaller.max(4).min(size),
+        };
+        self.change_chars("Size Change", move |_, f| f.size = to(f.size));
     }
 
     /// Changes the selected characters' formats as one undoable step, or, at an insertion
@@ -7288,7 +7297,16 @@ fn marker_style(c: char) -> Option<u8> {
 fn follow_chars(f: &CharFormat, was: &CharFormat, now: &CharFormat) -> CharFormat {
     let of = |f: &CharFormat| (f.half_points(), f.spacing());
     let exact = if of(f) == of(was) { &now.exact } else { &f.exact };
-    let exact = Exact { language: f.exact.language.clone(), ..exact.clone() };
+    let line = |f: &CharFormat| (f.underline, f.exact.line);
+    let font = |f: &CharFormat| (f.exact.east_asian.clone(), f.exact.east_asian_signs);
+    let (east_asian, east_asian_signs) = font(if font(f) == font(was) { now } else { f });
+    let exact = Exact {
+        language: f.exact.language.clone(),
+        line: if line(f) == line(was) { now.exact.line } else { f.exact.line },
+        east_asian,
+        east_asian_signs,
+        ..exact.clone()
+    };
     macro_rules! follow {
         ($($field:ident),*) => {
             CharFormat {

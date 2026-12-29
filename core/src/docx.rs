@@ -597,6 +597,13 @@ impl Writer<'_> {
         if section.from_second.is_some() {
             out.push_str("<w:titlePg/>");
         }
+        if let Some(grid) = self.doc.word.as_ref().and_then(|word| word.page.grid) {
+            write!(out, "<w:docGrid w:type=\"{}\"", grid.kind).unwrap();
+            for (name, says) in ["linePitch", "charSpace"].iter().zip(grid.says) {
+                says.iter().for_each(|n| write!(out, " w:{name}=\"{n}\"").unwrap());
+            }
+            out.push_str("/>");
+        }
         out.push_str("</w:sectPr>");
         self.section = out;
     }
