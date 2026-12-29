@@ -10,6 +10,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gtk::glib::subclass::SignalId;
+use gtk::glib::translate::ToGlibPtr;
 use gtk::prelude::*;
 use gtk::{ResponseType, gdk, gdk_pixbuf, gio, glib};
 use serde_json::json;
@@ -405,6 +406,7 @@ impl Test {
         self.permissions(&window).await;
         self.windows_and_clipboard(&window).await;
         self.keys(&window).await;
+        self.touchpad(&window).await;
         self.read_aloud(&window).await;
         self.rich_text(&window).await;
         self.mac_write(&window).await;
@@ -566,6 +568,39 @@ impl Test {
         self.answer(&window, "Do you want to save the changes to “Untitled”?", "Don’t Save").await;
         self.windows(1).await;
         self.front(first).await;
+    }
+
+    /// Two fingers on a touchpad, which go `apart` as many times as far from each other. No tool plays them.
+    fn pinch(&self, window: &Window, apart: f64) {
+        let inside = window.web.window().expect("a window on the screen");
+        let pointer = inside.display().default_seat().and_then(|seat| seat.pointer()).expect("a pointer");
+        let begins = (gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_BEGIN, 1.);
+        let goes = (gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, apart.sqrt());
+        let gone = (gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_UPDATE, apart);
+        // As a Wayland desktop ends it.
+        let ends = (gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_END, 1.);
+        for (phase, scale) in [begins, goes, gone, ends] {
+            // SAFETY: an event of this kind has these fields, and the window that goes with it.
+            unsafe {
+                let event = gdk::ffi::gdk_event_new(gdk::ffi::GDK_TOUCHPAD_PINCH);
+                let pinch = &mut *event.cast::<gdk::ffi::GdkEventTouchpadPinch>();
+                pinch.window = inside.to_glib_full();
+                (pinch.phase, pinch.n_fingers, pinch.scale) = (phase as i8, 2, scale);
+                (pinch.x, pinch.y) = (400., 400.);
+                gdk::ffi::gdk_event_set_device(event, pointer.to_glib_none().0);
+                gtk::ffi::gtk_main_do_event(event);
+                gdk::ffi::gdk_event_free(event);
+            }
+        }
+    }
+
+    /// They zoom the pages, and the menus stay as they are.
+    async fn touchpad(&self, window: &Window) {
+        let sizes = "[Math.round(writethen.pages.zoom * 100), visualViewport.scale]";
+        self.pinch(window, 2.);
+        self.page(window, "two fingers show the pages larger", sizes, json!([200, 1])).await;
+        self.pinch(window, 0.5);
+        self.page(window, "and smaller", sizes, json!([100, 1])).await;
     }
 
     /// What a screen reader is told beside what WebKitGTK tells it.

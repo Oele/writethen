@@ -625,6 +625,31 @@ fn connect(window: &Rc<Window>) {
         });
         glib::Propagation::Stop
     });
+    // WebKitGTK shows all of the page larger by two fingers on a touchpad, and the menus are out of the window then. They
+    // are for the document's pages: the page is told of them as Safari does it.
+    let this = Rc::downgrade(window);
+    window.web.connect_event(move |_, event| {
+        let pinch = event.downcast_ref::<gdk::EventTouchpadPinch>();
+        let Some((window, pinch)) = this.upgrade().filter(|window| !window.guide).zip(pinch) else {
+            return glib::Propagation::Proceed;
+        };
+        let kind = match i32::from(pinch.as_ref().phase) {
+            gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_BEGIN => "gesturestart",
+            gdk::ffi::GDK_TOUCHPAD_GESTURE_PHASE_UPDATE => "gesturechange",
+            // How large it is has no meaning at the end.
+            _ => return glib::Propagation::Stop,
+        };
+        // Where text is to be larger on the desktop, all of the page is.
+        let ((x, y), width) = (pinch.position(), window.web.allocated_width());
+        let script = format!(
+            "(([x, y]) => document.elementFromPoint(x, y)?.dispatchEvent(Object.assign(new MouseEvent('{kind}', \
+                {{ clientX: x, clientY: y, bubbles: true, cancelable: true }}), {{ scale: {} }})))\
+                ([{x}, {y}].map((n) => n * innerWidth / {width}))",
+            pinch.scale()
+        );
+        spawn(async move { drop(window.run(&script).await) });
+        glib::Propagation::Stop
+    });
     let this = Rc::downgrade(window);
     window.gtk.connect_configure_event(move |_, _| {
         this.upgrade().inspect(Window::moved);
