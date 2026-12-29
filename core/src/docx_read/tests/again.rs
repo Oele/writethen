@@ -1703,21 +1703,27 @@ fn a_table_on_another_page() {
 /// An empty line with the smallest letters between two tables, where a section ends, is not the one that WriteThen puts there.
 #[test]
 fn a_small_line_between_two_sections() {
-    let page = |foot: i32, starts: &str| {
-        format!(
-            "<w:sectPr>{starts}<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" \
-             w:left=\"1440\" w:footer=\"{foot}\"/></w:sectPr>"
-        )
-    };
-    let line = "<w:p><w:pPr><w:jc w:val=\"center\"/><w:spacing w:line=\"20\" w:lineRule=\"atLeast\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr>\
-                </w:pPr></w:p>";
-    let line = line.replace("</w:rPr>", &format!("</w:rPr>{}", page(520, "")));
-    let continuous = "<w:type w:val=\"continuous\"/>";
-    let body = table("", 0..1) + &line + &table("", 0..1) + &p("end") + &page(60, continuous);
-    let mut doc = opened(&body, &[]).document;
+    let page =
+        |of: &str| format!("<w:sectPr><w:headerReference w:type=\"default\" r:id=\"{of}\"/></w:sectPr>");
+    let line = format!(
+        "<w:p><w:pPr><w:jc w:val=\"center\"/><w:spacing w:line=\"20\" w:lineRule=\"atLeast\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr>\
+         {}</w:pPr></w:p>",
+        page("one")
+    );
+    // The second one is not on the second page, or its header would be that of all pages but the first.
+    let new_page = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
+    let body = p("start") + new_page + &table("", 0..1) + &line + &table("", 0..1) + &p("end") + &page("two");
+    let relation = |id: &str| format!("<Relationship Id=\"{id}\" Type=\"x/header\" Target=\"{id}.xml\"/>");
+    let relations = format!("<Relationships>{}{}</Relationships>", relation("one"), relation("two"));
+    let head = |text: &str| format!("<w:hdr {SPACES}>{}</w:hdr>", p(text));
+    let (one, two) = (head("one"), head("two"));
+    let parts =
+        [("word/_rels/document.xml.rels", &*relations), ("word/one.xml", &one), ("word/two.xml", &two)];
+    let mut doc = opened(&body, &parts).document;
     let formats = |doc: &Document| doc.body.paragraphs.iter().map(|p| p.format.clone()).collect::<Vec<_>>();
     let before = formats(&doc);
     for _ in 0..3 {
+        assert_eq!(saved(&doc).part("word/document.xml").matches("<w:sectPr>").count(), 2);
         doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
         assert_eq!(formats(&doc), before);
     }
