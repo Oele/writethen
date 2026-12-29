@@ -572,7 +572,7 @@ fn char_fields(f: &CharFormat, tables: &mut Tables) -> Vec<u8> {
 
 /// Makes the rows of tables as high as their text needs in a file. There rulers are in whole points, and the text of a
 /// cell that is a little narrower for that can take a line more. A document with only such rulers stays as it is.
-pub(crate) fn fit_rows(doc: &mut Document, metrics: &dyn Metrics) {
+pub fn fit_rows(doc: &mut Document, metrics: &dyn Metrics) {
     let metrics = &Widths::new(metrics, doc.paper.fractional);
     let whole = |t: Twips| Twips::points(points(t).into());
     let in_points = |f: &ParaFormat| ParaFormat {

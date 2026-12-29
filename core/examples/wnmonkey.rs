@@ -139,9 +139,12 @@ fn round_trip(doc: &Document, metrics: &ScreenMetrics) -> Result<(), String> {
     // None if a paragraph, with the pictures in it, is too large.
     let Some(first) = older(doc)? else { return Ok(()) };
     let texts = |doc: &Document| -> Vec<String> {
-        let mut body = doc.body.clone();
-        body.flatten_tables(false);
-        std::iter::once(&body).chain(&doc.footnotes).map(|s| s.text()).collect()
+        let of = |story: &Story| {
+            let mut story = story.clone();
+            story.flatten_tables(false);
+            story.text()
+        };
+        std::iter::once(&doc.body).chain(&doc.footnotes).map(of).collect()
     };
     if texts(&first) != texts(doc) {
         return Err(format!("as WriteNow 2.2: {:?} for {:?}", texts(&first), texts(doc)));
@@ -181,23 +184,33 @@ fn unkeep_with_table(doc: &mut Document, back: &Document) {
 
 /// Whether the window's place is found again in the file the document is saved in, and is the same when
 /// that is opened (WP1).
-fn place_comes_back(s: &Session<&ScreenMetrics>, metrics: &ScreenMetrics) -> Result<(), String> {
+fn place_comes_back(s: &Session<&ScreenMetrics>) -> Result<(), String> {
     let (doc, mut at) = (s.document(), s.place());
     (at.selection, at.scroll, at.main_scroll) = (
         Selection { anchor: at.selection.start(), active: at.selection.end(), goal_x: None },
         at.scroll.round(),
         at.main_scroll.round(),
     );
-    let bytes = writethen_core::wn_write::write_at(&doc, metrics, &at);
+    // With dates and times as wide as they are in the session.
+    let mut fitted = doc.clone();
+    writethen_core::wn_write::fit_rows(&mut fitted, s.metrics());
+    let bytes = writethen_core::wn_write::write_at(&fitted, s.metrics(), &at);
     if s.saved(&at) != bytes {
-        return Err("a session saves it otherwise".to_owned());
+        let ours = s.saved(&at);
+        let first = ours.iter().zip(&bytes).position(|(a, b)| a != b);
+        let count = ours.iter().zip(&bytes).filter(|(a, b)| a != b).count();
+        return Err(format!(
+            "a session saves it otherwise: {} and {} bytes, {count} differ from {first:?}",
+            ours.len(),
+            bytes.len()
+        ));
     }
     let read = writethen_core::wn::place(&bytes).ok_or("no place in the file")?;
     if read != at {
         return Err(format!("the place read is {read:?} for {at:?}"));
     }
     let back = writethen_core::wn::read(&bytes).map_err(|e| format!("not read back: {e:?}"))?;
-    let opened = Session::open_at(back, metrics, &at).place();
+    let opened = Session::open_at(back, s.metrics().metrics, &at).place();
     if (opened.view, opened.part, opened.selection) != (at.view, at.part, at.selection) {
         return Err(format!("opened at {opened:?} for {at:?}"));
     }
@@ -380,7 +393,7 @@ fn main() {
                         return Err(format!("not all of it is printed: {first}"));
                     }
                     round_trip(&doc, &metrics)?;
-                    place_comes_back(&session, &metrics)?;
+                    place_comes_back(&session)?;
                     if today {
                         continue;
                     }

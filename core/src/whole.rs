@@ -38,6 +38,7 @@ pub fn missing(doc: &Document, metrics: &dyn Metrics) -> Vec<String> {
                 // Or it stands where it was on wider paper.
                 let column = doc.paper.column_width().as_points();
                 f64::from(table.rect.right) > column_text
+                    || table.left(column) < 0.0
                     || table.left(column) + f64::from(table.rect.right) > column
             }
             _ => false,

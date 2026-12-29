@@ -1,14 +1,14 @@
 //! Random things done in a session, as a shell would do them: for the tests, and for the example `wnmonkey`,
 //! which has this file too.
 
-use super::document::{Break, Document, Paper, Position};
+use super::document::{Break, Document, Paper, Position, special};
 use super::find::FindOptions;
-use super::format::{Alignment, Rgb, SomeRoom};
+use super::format::{Alignment, Rgb, SomeRoom, TabKind, Underline};
 use super::graphic::{Graphic, HorizontalLine};
 use super::layout::ScreenMetrics;
 use super::navigate::Selection;
-use super::ruler::{Change, DragKey};
-use super::session::{Case, Habits, Reads, Session, StyleCommand, TableItem, ViewKind};
+use super::ruler::{Change, DragKey, Marker};
+use super::session::{Case, DateTimeChoice, Habits, Reads, Session, StyleCommand, TableItem, ViewKind};
 use super::table::line;
 use super::units::Twips;
 use super::{docx, docx_read};
@@ -132,7 +132,7 @@ const WORDS: [&str; 20] = [
 /// Does one of them, and says which.
 pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
     let (x, y) = (n.next(620) as f64, n.next(900) as f64);
-    match n.next(70) {
+    match n.next(84) {
         0..=9 => {
             let word = n.of(&WORDS);
             // Now and then as a leader: before Tab is let go.
@@ -302,8 +302,9 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
                 match_case: n.next(3) == 0,
             };
             s.find.options = o;
-            s.find.find_text = n.of(&["a", "alpha", "the", "E", "x-y", " ", ""]).to_owned();
-            s.find.replace_text = n.of(&["", "b", "alpha beta", "caf\u{e9}"]).to_owned();
+            s.find.find_text =
+                n.of(&["a", "alpha", "the", "E", "x-y", " ", "", "^R", "a^R", "^T"]).to_owned();
+            s.find.replace_text = n.of(&["", "b", "alpha beta", "caf\u{e9}", "^R", "x^Ry", "^T"]).to_owned();
             let action = n.next(4);
             match action {
                 0 | 1 => s.find_next(),
@@ -468,6 +469,98 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
             read.body.paragraphs.truncate(12);
             n.kept = read;
             "keep what a .docx keeps".to_owned()
+        }
+        70 | 71 => {
+            let command = n.of(&[
+                StyleCommand::Italic,
+                StyleCommand::UnderlineAs(Underline::Double),
+                StyleCommand::UnderlineAs(Underline::Dotted),
+                StyleCommand::Outline,
+                StyleCommand::Shadow,
+                StyleCommand::Condense,
+                StyleCommand::Extend,
+                StyleCommand::Strike,
+                StyleCommand::Shift(3),
+                StyleCommand::Shift(-2),
+            ]);
+            s.style(command);
+            format!("style {command:?}")
+        }
+        72 => {
+            let (font, by) = (n.of(&["Times", "Geneva", "Symbol", "Helvetica"]), n.of(&[0, 1, -1, 10, -10]));
+            if by == 0 {
+                s.font(font);
+                return format!("font {font}");
+            }
+            s.grow(by);
+            format!("grow by {by}")
+        }
+        73 => {
+            let which = n.next(4);
+            match which {
+                0 => s.copy_chars(),
+                1 => s.paste_chars(),
+                2 => s.copy_ruler(),
+                _ => s.paste_ruler(),
+            }
+            format!("copy or paste a look {which}")
+        }
+        74 | 75 => {
+            let sign = n.of(&[special::PAGE_NUMBER, special::PAGE_NUMBER, special::SOFT_HYPHEN]);
+            s.insert_special(sign);
+            format!("insert {sign:?}")
+        }
+        76 => {
+            if n.next(3) == 0 {
+                s.insert_dated("1 May 2027");
+                return "insert a date in another form".to_owned();
+            }
+            s.date_time = DateTimeChoice { time: n.next(2) == 0, marker: n.next(4) > 0 };
+            s.insert_date_time();
+            format!("insert {:?}", s.date_time)
+        }
+        77 => {
+            s.drop_at(x, y);
+            format!("drop what is selected at {x} {y}")
+        }
+        78 => {
+            s.put_guess("guess");
+            "put a guess".to_owned()
+        }
+        79..=81 => {
+            let to = Twips::points(n.of(&[0, 18, 36, 72, 100, 144, 200, 300, 460]));
+            let kind = n.of(&[TabKind::Left, TabKind::Center, TabKind::Right, TabKind::Decimal]);
+            let first = s.shown_ruler().tabs.first().map(|tab| tab.position);
+            let change = match n.next(9) {
+                0 => Change::Margin(Marker::LeftMargin, to),
+                1 => Change::Margin(Marker::FirstLine, to),
+                2 => Change::Margin(Marker::RightMargin, to),
+                3 => Change::Tab { from: None, to: Some(to), kind },
+                4 => Change::Tab { from: first, to: Some(to), kind },
+                5 => Change::Tab { from: first, to: None, kind },
+                6 => Change::Align(n.of(&[Alignment::Left, Alignment::Center, Alignment::Justify])),
+                7 => Change::Space(Twips::points(n.of(&[10, 24, 40]))),
+                _ => Change::Fixed(n.next(2) == 0),
+            };
+            s.change_ruler(change, n.of(&[DragKey::None, DragKey::Command, DragKey::Shift]));
+            format!("{change:?}")
+        }
+        82 => {
+            let case = n.of(&[Case::Capitalize, Case::Lower]);
+            s.change_case(case);
+            format!("case {}", matches!(case, Case::Lower))
+        }
+        83 => {
+            let mut setup = s.page_setup();
+            match n.next(4) {
+                0 => setup.paper.ruler = n.of(&[100, 50, 80, 200]),
+                1 => setup.numbering.first_note = n.of(&[1, 5, 98]),
+                2 => setup.numbering.auto_notes = n.next(2) == 0,
+                _ => setup.paper.fractional = !setup.paper.fractional,
+            }
+            let said = format!("page setup {} {:?}", setup.paper.ruler, setup.numbering);
+            s.set_page_setup(setup);
+            said
         }
         _ if s.habits() == Habits::Today && n.next(2) == 0 => {
             s.redo();
