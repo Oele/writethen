@@ -108,6 +108,9 @@ export function buildReader(keys, said, session, act, mute) {
   keys.addEventListener("focus", () => composing || select());
   // How to go somewhere else is said once, and not each time that one comes back.
   keys.addEventListener("blur", () => keys.removeAttribute("aria-describedby"), { once: true });
+  // From an empty field elsewhere the browser's own Undo comes here, and takes letters out of the document that were
+  // typed long ago. The core has the steps.
+  keys.addEventListener("beforeinput", (e) => /^history/.test(e.inputType) && e.preventDefault());
 
   // The keys that move are the core's; this is somebody else, such as the reader or a braille display.
   document.addEventListener("selectionchange", () => {

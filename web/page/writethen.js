@@ -1446,11 +1446,14 @@ document.addEventListener("keydown", (e) => {
 
 // The commands for the whole document and its window have their keys in the ruler and the panels too, and nowhere the
 // browser's own, which would save or print the page itself. Under a dialog, a menu and the preview they do nothing.
-const EVERYWHERE = [..."sopfg", ...(host ? "nwq" : "")];
+// Undo and Redo are those of a field with text in it as long as that has the keyboard.
+const EVERYWHERE = [..."sopfgz", ...(MAC ? "" : "y"), ...(host ? "nwq" : "")];
+const isTyped = "input:not([type=checkbox], [type=radio], [type=range]), textarea";
 window.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   if (e.defaultPrevented || e.target === keys || e.altKey || !(MAC ? e.metaKey : e.ctrlKey)) return;
-  if (!EVERYWHERE.includes(key) || (e.shiftKey && key !== "s")) return;
+  if (!EVERYWHERE.includes(key) || (e.shiftKey && !"sz".includes(key))) return;
+  if ("zy".includes(key) && e.target.matches?.(isTyped)) return;
   e.preventDefault();
   if ($("dialog").open || !$("preview").hidden || !$("context").hidden || document.querySelector(".menu.open")) return;
   keys.dispatchEvent(new KeyboardEvent(e.type, e));

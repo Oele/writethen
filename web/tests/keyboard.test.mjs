@@ -155,3 +155,23 @@ pageTest("what is typed in a dialog that opens takes the place of what its first
   await tab.type("Report");
   assert.equal((await tab.saved(() => tab.press("Enter"))).name, "Report.wn");
 });
+
+pageTest("Undo and Redo are the document's with the keyboard on the ruler, and a field's own in a field", async (tab) => {
+  const command = process.platform === "darwin" ? "Meta" : "Control";
+  const redo = process.platform === "darwin" ? "Meta+Shift+z" : "Control+y";
+  const at = () => tab.page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.title);
+  const isCentered = () => tab.page.getByRole("button", { name: "Centre", exact: true }).getAttribute("aria-pressed");
+  await tab.type("Some words");
+  await tab.press("F6", "Tab", "Tab", "Enter");
+  const there = await at();
+  assert.equal(await isCentered(), "true");
+  await tab.page.keyboard.press(`${command}+z`);
+  assert.deepEqual([await isCentered(), await at(), await tab.text()], ["false", there, "Some words"], "the last step");
+  await tab.page.keyboard.press(redo);
+  assert.deepEqual([await isCentered(), await at()], ["true", there]);
+  await tab.press("Escape", "⌘f");
+  await tab.type("word");
+  for (let k = 0; k < 6; k++) await tab.page.keyboard.press(`${command}+z`);
+  assert.equal(await tab.page.evaluate(() => document.activeElement.value), "", "what was typed in the field");
+  assert.deepEqual([await isCentered(), await tab.text()], ["true", "Some words"], "and nothing of the document");
+});
