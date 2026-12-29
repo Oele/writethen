@@ -171,7 +171,8 @@ impl Chosen {
             .then(|| unsafe { self.mode.as_ptr().cast::<DEVMODEW>().read_unaligned() })
     }
 
-    /// Chooses paper of this size in points, and how it lies.
+    /// Chooses paper of this size in points, and how it lies, and one copy of it: how many the document before had is
+    /// not for this one.
     fn on(&mut self, (width, height): (f64, f64)) -> Option<()> {
         let [printer, port] = self.printer()?;
         let mut mode = self.mode()?;
@@ -185,6 +186,7 @@ impl Chosen {
         mode.dmFields |= DM_ORIENTATION | DM_PAPERSIZE;
         // SAFETY: a printer has this half of the union.
         let paper = unsafe { &mut mode.Anonymous1.Anonymous1 };
+        paper.dmCopies = 1;
         paper.dmOrientation = if width > height { DMORIENT_LANDSCAPE } else { DMORIENT_PORTRAIT } as i16;
         match known {
             Some((number, _)) => paper.dmPaperSize = number as i16,
