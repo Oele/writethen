@@ -434,7 +434,10 @@ impl Merge {
                     let at = tag.text.find(&field).unwrap_or(0) + field.len();
                     return Some(self.wrong(tag, at, Problem::NoField));
                 };
-                let (holds, problem) = compare(&value, test);
+                let decimal =
+                    (self.habits == Habits::Today).then(|| self.language.say(".", "decimals") == ",");
+                let (holds, problem) =
+                    compare(&value, test, decimal.map(|comma| if comma { ',' } else { '.' }));
                 self.copy.branch(tag, holds);
                 return problem.map(Step::Problem);
             }
@@ -828,9 +831,9 @@ fn after(start: Position, text: &str, skip: usize) -> Position {
 
 /// Whether an IF holds: with numbers on both sides they are compared as such, else as texts,
 /// which can only be equal or not; without a test, whether the field has a value.
-fn compare(value: &str, test: Option<(Operator, String)>) -> (bool, Option<Problem>) {
+fn compare(value: &str, test: Option<(Operator, String)>, decimal: Option<char>) -> (bool, Option<Problem>) {
     let Some((operator, other)) = test else { return (!value.is_empty(), None) };
-    if let (Some(a), Some(b)) = (number(value), number(&other)) {
+    if let (Some(a), Some(b)) = (number(value, decimal), number(&other, decimal)) {
         return (a.partial_cmp(&b).is_some_and(|order| operator.holds(order)), None);
     }
     match operator {
@@ -917,10 +920,38 @@ fn unquoted(value: &str) -> String {
     inner.unwrap_or(value).to_owned()
 }
 
-fn number(text: &str) -> Option<f64> {
+/// The number that `text` is, as WriteNow reads one. With today's habits, which give the decimal sign of the program's
+/// language, also as people there write it: 12,50 and 1.250,00 in Dutch, and 1,250.00 in English.
+fn number(text: &str, decimal: Option<char>) -> Option<f64> {
     let text = text.trim_matches(' ');
+    if let Some(written) = decimal.and_then(|decimal| written_number(text, decimal)) {
+        return Some(written);
+    }
     let plain = text.chars().all(|c| c.is_ascii_digit() || matches!(c, '+' | '-' | '.' | 'e' | 'E'));
     text.parse().ok().filter(|_| plain)
+}
+
+/// A number with this decimal sign, or with the other one between its thousands.
+fn written_number(text: &str, decimal: char) -> Option<f64> {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, text),
+    };
+    let (whole, fraction) = text.split_once(decimal).unwrap_or((text, ""));
+    let mut parts = whole.split(if decimal == ',' { '.' } else { ',' });
+    let first = parts.next().filter(|first| digits(first))?;
+    let mut joined = first.to_owned();
+    for part in parts {
+        if !(1..=3).contains(&first.len()) || part.len() != 3 || !digits(part) {
+            return None;
+        }
+        joined.push_str(part);
+    }
+    if !digits(fraction) {
+        return None;
+    }
+    format!("{joined}.{fraction}").parse().ok().map(|number: f64| sign * number)
 }
 
 #[cfg(test)]
@@ -997,6 +1028,58 @@ mod tests {
         // A note and a picture do not come along, and neither do their places in the text.
         let (names, records) = read("Name\u{e000}\rAnn\u{e000}\r\u{e003}Bob").unwrap();
         assert_eq!((names, records), (strings(&["name"]), vec![strings(&["Ann"]), strings(&["Bob"])]));
+    }
+
+    #[test]
+    fn numbers_as_people_write_them() {
+        let (dutch, english) = (Some(','), Some('.'));
+        for (text, decimal, want) in [
+            ("12,50", dutch, Some(12.5)),
+            (" 1.250,00 ", dutch, Some(1250.0)),
+            ("1.250", dutch, Some(1250.0)),
+            ("-1.250.000,5", dutch, Some(-1_250_000.5)),
+            ("12.50", dutch, Some(12.5)),
+            (",5", dutch, Some(0.5)),
+            ("1,250.00", english, Some(1250.0)),
+            ("1,000", english, Some(1000.0)),
+            ("4e2", english, Some(400.0)),
+            ("+41", dutch, Some(41.0)),
+            ("12,50", english, None),
+            ("1.25,00", dutch, None),
+            ("1250.000,5", dutch, None),
+            ("1,2,3", dutch, None),
+            ("€ 12,50", dutch, None),
+            (",", dutch, None),
+            ("-", dutch, None),
+            ("", dutch, None),
+            // WriteNow (MG2 odds).
+            ("1,000", None, None),
+            ("12,50", None, None),
+            ("1.250", None, Some(1.25)),
+        ] {
+            assert_eq!(number(text, decimal), want, "{text} {decimal:?}");
+        }
+        let gifts = |habits| {
+            let letter = text("«DATA people»«IF Amount > 50»much«ELSE»little«ENDIF»");
+            let mut merge = Merge::new(letter, None, None).unwrap();
+            (merge.habits, merge.language) = (habits, Language::find("nl", false));
+            let (mut problems, metrics) = (0, ScreenMetrics::default());
+            loop {
+                match merge.step(&metrics) {
+                    Step::Done => break,
+                    Step::Document { name, .. } => {
+                        merge.provide(&name, Some(text("Name;Amount\rAnn;12,50\rBob;1.250,00")))
+                    }
+                    Step::Problem(_) => problems += 1,
+                    step => panic!("{step:?}"),
+                }
+            }
+            let document = merge.finish();
+            let letters: Vec<_> = document.body.paragraphs.iter().map(|p| p.text().to_owned()).collect();
+            (problems, letters.concat())
+        };
+        assert_eq!(gifts(Habits::Today), (0, "littlemuch".to_owned()));
+        assert_eq!(gifts(Habits::WriteNow).0, 2);
     }
 
     #[test]
