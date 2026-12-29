@@ -270,7 +270,9 @@ pageTest("a document of Word in a program", async (tab) => {
   const last = (ask) => asked.findLast((what) => what.ask === ask);
   let place = { file: 1, name: "letter.docx", own: false };
   let changed = false;
+  let lent = false;
   const answers = {
+    lent: () => lent,
     "save-as": ({ types }) => ({ ...place, type: types.findIndex(({ label }) => label === "Word (.docx)") }),
     open: () => ({ file: 2, name: "other.docx" }),
     read: () => letter,
@@ -287,6 +289,17 @@ pageTest("a document of Word in a program", async (tab) => {
   assert.deepEqual([last("save-as").chosen, last("save-as").types.map(({ own }) => own)], [0, [true, false, false, false, false, false, false]]);
   assert.deepEqual([last("write").file, last("write").own], [1, true]);
   assert.ok(last("write").body.subarray(0, 2).equals(Buffer.from("PK")));
+  // A file that a program for mail opened is where nobody finds it again: Save asks for a place, as Save As… does.
+  lent = true;
+  place = { file: 5, name: "mine.docx", own: false };
+  await tab.type("X");
+  await tab.press("⌘s");
+  await becomes("the title", () => page.title(), "mine.docx – WriteThen");
+  assert.deepEqual([last("save"), last("write").file, last("write").own], [undefined, 5, true]);
+  lent = false;
+  place = { file: 1, name: "letter.docx", own: false };
+  await tab.menu("File", "Save As…");
+  await becomes("the title", () => page.title(), "letter.docx – WriteThen");
   // Another program may have changed it.
   changed = true;
   await tab.type("X");

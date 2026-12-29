@@ -676,7 +676,7 @@ impl Test {
     pub async fn out_of_a_letter(&self, window: &Window) {
         let place = std::env::temp_dir().join(format!("writethen-letter-{}", std::process::id()));
         fs::create_dir_all(&place).unwrap();
-        for (from, name) in [("letter.wn", "invited.wn"), ("to Word.docx", "invited.docx")] {
+        for (from, name, kind) in [("letter.wn", "invited.wn", 0), ("to Word.docx", "invited.docx", 2)] {
             let (file, kept) = (place.join(name), self.folder.join(name));
             fs::copy(self.folder.join(from), &file).unwrap();
             let before = fs::read(&file).unwrap();
@@ -686,7 +686,8 @@ impl Test {
             self.page(&second, "it opens", "document.title", title.clone()).await;
             self.write("Mine. ").await;
             self.press(&["ctrl+s"]).await;
-            self.save_as(Some(name), 0, None).await;
+            // The type that it proposes: another one would change the name.
+            self.save_as(Some(name), kind, None).await;
             let changed = "writethen.session.call('changed')";
             self.page(&second, "Save asks where to put it", changed, json!(0)).await;
             self.expect(fs::read(&file).unwrap() == before, "the letter's own is as it was");

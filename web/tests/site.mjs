@@ -18,7 +18,7 @@ const TYPES = {
     answers in the program's stead, as one that has no fonts of its own, and one window. */
 export const asked = [];
 export const answers = {
-  fonts: [], windows: { windows: [{ window: 0, name: "Untitled", front: true }], cleanUp: true, sendBehind: false },
+  fonts: [], lent: false, windows: { windows: [{ window: 0, name: "Untitled", front: true }], cleanUp: true, sendBehind: false },
 };
 
 /** Files that the server does not give for a while, as if the network were gone. Playwright's setOffline does not hold
