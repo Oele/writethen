@@ -1,6 +1,9 @@
 //! The computer's clipboard: text, RTF and a picture for other programs, and everything for WriteThen's own
 //! windows.
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -16,8 +19,8 @@ use windows::Win32::System::DataExchange::{
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::{CF_BITMAP, CF_UNICODETEXT};
-use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::System::Ole::{CF_BITMAP, CF_HDROP, CF_UNICODETEXT};
+use windows::Win32::UI::Shell::{DragQueryFileW, HDROP, SHCreateMemStream};
 use windows::core::{PCWSTR, Result, w};
 
 use super::{turns, web};
@@ -113,6 +116,23 @@ impl Clipboard {
     }
 }
 
+impl Clipboard {
+    /// The files that were copied in the Explorer.
+    fn files(&self) -> Vec<PathBuf> {
+        // SAFETY: as above; it is a list of files by its format, and says how long each name is.
+        unsafe {
+            let Ok(list) = GetClipboardData(CF_HDROP.0.into()) else { return Vec::new() };
+            let list = HDROP(list.0);
+            let name = |n| {
+                let mut name = vec![0; DragQueryFileW(list, n, None) as usize + 1];
+                let length = DragQueryFileW(list, n, Some(&mut name)) as usize;
+                OsString::from_wide(&name[..length]).into()
+            };
+            (0..DragQueryFileW(list, u32::MAX, None)).map(name).collect()
+        }
+    }
+}
+
 impl Drop for Clipboard {
     fn drop(&mut self) {
         // SAFETY: it is open.
@@ -157,6 +177,8 @@ pub async fn get() -> Found {
         found.all = clipboard.get(named(OWN)).and_then(|all| String::from_utf8(trimmed(all)).ok());
     } else if has(RTF) {
         found.rtf = clipboard.get(named(RTF)).map(|rtf| base64(&trimmed(rtf)));
+    } else {
+        found.files = clipboard.files();
     }
     found.text = clipboard.text();
     if found.all.is_none() && found.text.is_none() && found.rtf.is_none() {
@@ -189,6 +211,9 @@ pub fn png(bitmap: HBITMAP) -> Result<Vec<u8>> {
 
 /// What the self-test does as another program.
 pub mod elsewhere {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+
     use super::*;
 
     pub fn put(rtf: Option<&[u8]>, text: &str) -> Result<()> {
@@ -199,6 +224,16 @@ pub mod elsewhere {
             clipboard.put(named(RTF), &[rtf, b"\0"].concat())?;
         }
         clipboard.put_text(text)
+    }
+
+    pub fn put_files(files: &[&Path]) -> Result<()> {
+        let clipboard = Clipboard::open()?;
+        // SAFETY: as above.
+        unsafe { EmptyClipboard()? };
+        // A DROPFILES: where the names begin, a point, and that they are in UTF-16; and an empty name ends them.
+        let head = [20_u32, 0, 0, 0, 1].into_iter().flat_map(u32::to_ne_bytes);
+        let names = files.iter().flat_map(|file| file.as_os_str().encode_wide().chain([0])).chain([0]);
+        clipboard.put(CF_HDROP.0.into(), &head.chain(names.flat_map(u16::to_ne_bytes)).collect::<Vec<_>>())
     }
 
     pub fn rtf() -> Option<String> {

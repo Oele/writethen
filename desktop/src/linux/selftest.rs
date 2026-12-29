@@ -364,6 +364,21 @@ impl Test {
         });
     }
 
+    /// Files, as a program that shows the computer's files does it: with a text that says where they are.
+    pub fn files_elsewhere(&self, files: &[&Path]) {
+        let uris: Vec<_> = files.iter().map(|file| glib::filename_to_uri(file, None).unwrap()).collect();
+        let names: Vec<_> = files.iter().map(|file| file.display().to_string()).collect();
+        let targets = [("text/uri-list", 0), ("UTF8_STRING", 1)]
+            .map(|(name, n)| gtk::TargetEntry::new(name, gtk::TargetFlags::empty(), n));
+        gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_with_data(&targets, move |_, data, what| {
+            if what == 0 {
+                data.set_uris(&uris.iter().map(|uri| uri.as_str()).collect::<Vec<_>>());
+            } else {
+                data.set_text(&names.join("\n"));
+            }
+        });
+    }
+
     /// The picture that other programs find there, as a PNG file.
     pub async fn copied_picture(&self) -> Option<Vec<u8>> {
         clipboard::contents("image/png", |data| Some(data.data())).await

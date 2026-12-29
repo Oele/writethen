@@ -557,6 +557,12 @@ impl Window {
         Answer::Json(json!({ "file": self.app.files.borrow_mut().add(path), "name": name }))
     }
 
+    /// The same of one that did not come from a dialog, with its kind, as a browser would tell the page.
+    fn handed(&self, path: PathBuf) -> serde_json::Value {
+        let (name, kind) = (name(&path), system::kind(&path));
+        json!({ "file": self.app.files.borrow_mut().add(path), "name": name, "type": kind })
+    }
+
     async fn choose(&self, title: &str, documents: bool) -> Answer {
         match dialogs::open(self, title, documents, &self.app.folder(self)).await {
             Some(path) => {
@@ -679,11 +685,7 @@ impl Window {
                 if let Some(window) = shown.last().and_then(|path| app.in_use(path)) {
                     window.present();
                 }
-                let given = there.into_iter().map(|path| {
-                    let (name, kind) = (name(&path), system::kind(&path));
-                    json!({ "file": app.files.borrow_mut().add(path), "name": name, "type": kind })
-                });
-                Answer::Json(given.collect())
+                Answer::Json(there.into_iter().map(|path| self.handed(path)).collect())
             }
             Ask::Read { file } => {
                 app.files.borrow_mut().read(file).map_or_else(Answer::failed, Answer::Bytes)
@@ -802,7 +804,17 @@ impl Window {
                 }
                 Err(error) => Answer::failed(error.to_string()),
             },
-            Ask::Clipboard => Answer::Json(json!(clipboard::get().await)),
+            Ask::Clipboard => {
+                let mut found = clipboard::get().await;
+                let is_picture = |path: &PathBuf| {
+                    path.is_file() && system::kind(path).is_some_and(|kind| kind.starts_with("image/"))
+                };
+                let files = std::mem::take(&mut found.files).into_iter().filter(is_picture);
+                let files: Vec<_> = files.map(|path| self.handed(path)).collect();
+                let mut found = json!(found);
+                found["files"] = files.into();
+                Answer::Json(found)
+            }
             Ask::Print { width, height, pages } => {
                 self.printing.set(true);
                 let done = system::print(&self, (width, height), pages).await;

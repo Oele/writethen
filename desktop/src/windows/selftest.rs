@@ -525,6 +525,11 @@ impl Test {
         clipboard::elsewhere::put(Some(rtf), text).expect("the clipboard");
     }
 
+    /// Files, as the Explorer does it.
+    pub fn files_elsewhere(&self, files: &[&Path]) {
+        clipboard::elsewhere::put_files(files).expect("the clipboard");
+    }
+
     /// The picture that other programs find there, as a PNG file.
     pub async fn copied_picture(&self) -> Option<Vec<u8>> {
         clipboard::elsewhere::png()

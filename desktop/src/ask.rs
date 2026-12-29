@@ -173,6 +173,9 @@ pub struct Found {
     pub rtf: Option<String>,
     /// A PNG file, in base 64.
     pub image: Option<String>,
+    /// What was copied where the computer shows its files. The page gets those with pictures, as numbers.
+    #[serde(skip)]
+    pub files: Vec<PathBuf>,
 }
 
 pub const CHANGED: u32 = 409;

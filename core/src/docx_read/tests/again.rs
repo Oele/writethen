@@ -1700,6 +1700,29 @@ fn a_table_on_another_page() {
     }
 }
 
+/// An empty line with the smallest letters between two tables, where a section ends, is not the one that WriteThen puts there.
+#[test]
+fn a_small_line_between_two_sections() {
+    let page = |foot: i32, starts: &str| {
+        format!(
+            "<w:sectPr>{starts}<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" \
+             w:left=\"1440\" w:footer=\"{foot}\"/></w:sectPr>"
+        )
+    };
+    let line = "<w:p><w:pPr><w:jc w:val=\"center\"/><w:spacing w:line=\"20\" w:lineRule=\"atLeast\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr>\
+                </w:pPr></w:p>";
+    let line = line.replace("</w:rPr>", &format!("</w:rPr>{}", page(520, "")));
+    let continuous = "<w:type w:val=\"continuous\"/>";
+    let body = table("", 0..1) + &line + &table("", 0..1) + &p("end") + &page(60, continuous);
+    let mut doc = opened(&body, &[]).document;
+    let formats = |doc: &Document| doc.body.paragraphs.iter().map(|p| p.format.clone()).collect::<Vec<_>>();
+    let before = formats(&doc);
+    for _ in 0..3 {
+        doc = read(&to_docx(&doc, &Even), &[], &Even).unwrap().document;
+        assert_eq!(formats(&doc), before);
+    }
+}
+
 /// An empty line is as high as its end, whatever somebody chose there to type in.
 #[test]
 fn the_height_of_an_empty_line() {

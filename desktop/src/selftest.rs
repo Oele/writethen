@@ -793,6 +793,16 @@ impl Test {
         .await;
         let marked = "shown && [shown.width, shown.y === writethen.view.lines[line].top, writethen.landing]";
         self.page(second, "its place showed before", marked, json!([1, true, null])).await;
+        // The same picture as a copied file, with one that is none.
+        let letters = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => !p.graphic).map((p) => p.text).join('').length";
+        let letters = format!("window.letters ??= {letters}, {letters} - window.letters");
+        self.page(second, "the text", &letters, json!(0)).await;
+        self.files_elsewhere(&[&picture, file]);
+        self.front(second).await;
+        self.press(&["ctrl+v"]).await;
+        let pictures = "writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length";
+        self.page(second, "a copied file with a picture is pasted as the picture", pictures, json!(2)).await;
+        self.page(second, "and not as where it is", &letters, json!(0)).await;
         self.drag(second, &[file, &self.folder.join("copy.wn")]).await;
         self.windows(4).await;
         for name in ["rich", "copy.wn"] {

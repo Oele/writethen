@@ -124,9 +124,13 @@ export const host = start ? {
   isRead: async () => (await told({ ask: "is-read" })) ?? false,
   /** Has a screen reader say something. */
   say: (text) => ask({ ask: "say" }, text),
-  /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image}, the last two in base 64. */
+  /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image, files}, `rtf` and
+      `image` in base 64, and `files` the pictures among those that were copied where the computer shows its files. */
   copy: (clip) => askNow({ ask: "copy" }, JSON.stringify(clip)),
-  clipboard: () => JSON.parse(askNow({ ask: "clipboard" }).text),
+  clipboard: () => {
+    const { files, ...found } = JSON.parse(askNow({ ask: "clipboard" }).text);
+    return { ...found, files: files.map((given) => new HostFile(given)) };
+  },
   /** Prints the page's print view, so many pages on paper of this size in points. */
   print: (width, height, pages) => ask({ ask: "print", width, height, pages }),
   /** Whether it prints one sheet at a time, and the present one: which page it is, from 0, and that it is the nth, from

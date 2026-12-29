@@ -382,13 +382,14 @@ async function pasteImage(image) {
   refresh();
   if (!done) alertBox("WriteThen cannot read the picture on the clipboard.", ["OK"]);
 }
-/** What is on the system's clipboard, for `paste`, a picture for `pasteImage`, or RTF for `pasteRtf`. A page
+/** What is on the system's clipboard, for `paste`, a picture for `pasteImage`, RTF for `pasteRtf`, or files with pictures,
+    beside which there is a text with their names. A page
     may read text and pictures only; the formats come from the tab that copied it. Where the browser refuses, `guess`
     takes what that copied last. */
 async function onClipboard(guess = true) {
   if (host) {
-    const { all, text, image, rtf } = host.clipboard();
-    return [all, text ?? "", image && new Blob([bytesOf(image)], { type: "image/png" }), rtf && bytesOf(rtf)];
+    const { all, text, image, rtf, files } = host.clipboard();
+    return [all, text ?? "", image && new Blob([bytesOf(image)], { type: "image/png" }), rtf && bytesOf(rtf), files];
   }
   const items = await navigator.clipboard?.read?.().catch(() => null);
   if (!items && !(guess && latest.all)) return [];
@@ -400,11 +401,12 @@ async function onClipboard(guess = true) {
   return [!image && (!text || text === latest.text) ? latest.all ?? null : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
-  const [all, text, image, rtf] = known ? [known.all] : await onClipboard();
+  const [all, text, found, rtf, files] = known ? [known.all] : await onClipboard();
+  const image = files?.length ? new Blob([await contents(files[0])]) : found;
   const holder = Session.create();
   if (all) holder.setClipboard(bytesOf(all));
   else if (rtf && (await Session.richText(rtf, pixels, (r) => r.give(holder, text)))) { /* with its formats */ }
-  else if (text) holder.say("set_clipboard_text", text);
+  else if (text && !files?.length) holder.say("set_clipboard_text", text);
   else if (image && (await insertImage(holder, image))) ["alt+a", "alt+c"].forEach((key) => holder.say("key", key));
   const clip = holder.clip();
   holder.close();
@@ -1339,8 +1341,9 @@ const commands = {
   cut: () => clip("cut", "alt+x"),
   copy: () => clip("copy", "alt+c"),
   paste: async () => {
-    const [all, text, image, rtf] = await onClipboard(!away);
-    if (image) pasteImage(image);
+    const [all, text, image, rtf, files] = await onClipboard(!away);
+    if (files?.length) for (const file of files) await insertFile(file);
+    else if (image) pasteImage(image);
     else if (rtf) pasteRtf(rtf, text);
     else if (all === undefined) alertBox(`The browser does not let WriteThen see the clipboard here. ${MAC ? "⌘V" : "Ctrl+V"} pastes what is on it.`, ["OK"]);
     else paste(all, text);

@@ -19,6 +19,8 @@
 #   otherkind   a character style with the name of a paragraph style, One
 #   setsame     One of 18 points, based on none; Two based on it, its Size box checked, also 18
 #               points; One made 14 points: does Two stay 18?
+#   basegone    One, its Size box checked, 18 points; Two based on it, without a box; One deleted; Edit Two
+#               photographed, ⌘.; then Body Style made 14 points: does Two stay 18?
 #   chars       character styles Aye, of a bold 18-point word, and Bee, based on Aye; Edit Aye: Base
 #               held open, ⌘.; Edit Bee: Base held open, None chosen, OK
 #   importring  a source with One, 18 points, based on none, and Two, based on One; a new document
@@ -128,6 +130,10 @@ variant otherkind 'm type Alpha' 'pnew One 272' 'm submenu 200 9 240 139 410 139
 variant setsame 'm type Alpha' 'pnew One 272 91' \
   'm submenu 200 9 240 123 410 123; sleep 1.5; m type Two; m pick 383 272 383 384; sleep 0.8' \
   'm click 238 314' 'shot box' "$OK" 'edit 253' 'size 75' "$OK"
+variant basegone 'm type Alpha' \
+  'm submenu 200 9 240 123 410 123; sleep 1.5; m type One; m pick 383 272 383 304; sleep 0.8; m click 238 314' 'size 91' \
+  'shot one' "$OK" 'pnew Two 368' 'm key shift+alt+e; sleep 2' 'm click 260 237' 'shot listed' 'm click 324 352; sleep 1' \
+  'edit 253' 'shot two' "$CANCEL" 'edit 173' 'size 75' 'shot body' "$OK"
 variant chars "m type 'Alpha bravo charlie.'" 'm dclick 125 70; m key alt+b; sleep 0.5; size 91' \
   'm submenu 200 9 240 139 410 139; sleep 1.5; m type Aye' "$OK" 'm dclick 190 70' \
   'm submenu 200 9 240 139 410 139; sleep 1.5; m type Bee; m pick 347 251 347 283' "$OK" \

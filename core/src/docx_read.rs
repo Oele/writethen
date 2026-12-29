@@ -1330,6 +1330,8 @@ impl<'p> Walker<'p> {
         self.make_readable();
         let is_filler = ends_section && self.flow.mark.size == i32::from(crate::rtf::FILLER);
         let r = &mut self.names.r;
+        // The user's own can be of such small letters too.
+        let is_filler = is_filler && r.state.para.spacing == -20;
         r.state.chars = self.flow.mark;
         if r.ours
             && r.state.chars.script != 0

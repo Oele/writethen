@@ -5,6 +5,7 @@ use futures_channel::oneshot;
 use gtk::glib::translate::ToGlibPtr;
 use gtk::{Clipboard, SelectionData, TargetEntry, TargetFlags, gdk};
 
+use super::{path, portal};
 use crate::ask::{Clip, Found, base64, from_base64};
 
 /// What WriteThen's windows give each other, in the page's own form.
@@ -71,6 +72,13 @@ pub async fn get() -> Found {
             Some(base64(&bytes[..=end]))
         })
         .await;
+    } else {
+        // In a Flatpak the addresses are of files that it cannot see.
+        let forms = [portal::DRAGGED, "text/uri-list"].into_iter().skip(usize::from(!portal::needed()));
+        if let Some(target) = forms.into_iter().find(|target| offered(target)) {
+            let files = contents(target, |data| Some(data.uris())).await.unwrap_or_default();
+            found.files = files.iter().filter_map(|uri| path(uri)).collect();
+        }
     }
     let (sender, receiver) = oneshot::channel();
     clipboard().request_text(move |_, text| {
