@@ -66,32 +66,34 @@ fn a_new_note_looks_as_the_others() {
     }
 }
 
-/// The first note goes by the notes' styles as they are now in today's habits, and so does its reference.
+/// The first note goes by the notes' styles as they are then, and so does its reference (NS1).
 #[test]
 fn a_new_note_goes_by_its_styles() {
-    let mut s = Session::new(Tens);
-    s.set_habits(Habits::Today);
-    for (style, size) in [(style::BODY, 12), (style::FOOTNOTE, 11), (style::FOOTNOTE_NUMBER, 7)] {
-        s.open_style(style);
-        s.font("Times");
-        s.size(size);
+    for habits in [Habits::WriteNow, Habits::Today] {
+        let mut s = Session::new(Tens);
+        s.set_habits(habits);
+        for (style, size) in [(style::BODY, 12), (style::FOOTNOTE, 11), (style::FOOTNOTE_NUMBER, 7)] {
+            s.open_style(style);
+            s.font("Times");
+            s.size(size);
+            s.key("Return").unwrap();
+        }
+        s.open_style(style::FOOTNOTE_REFERENCE);
+        s.size(8);
         s.key("Return").unwrap();
+        s.type_text("Alpha");
+        s.insert_footnote();
+        s.type_text("Note");
+        let looks = |story: &Story| -> Vec<(String, u16, i16)> {
+            let runs = story.paragraphs[0].runs().iter().map(|r| &r.format);
+            runs.map(|f| (f.font.to_string(), f.size, f.vertical.shift())).collect()
+        };
+        let times = |size, up| ("Times".to_owned(), size, up);
+        assert_eq!(looks(&s.story), [times(7, 4), times(11, 0)]);
+        s.show(ViewKind::Document);
+        s.type_text(" bravo");
+        assert_eq!(looks(&s.story), [times(12, 0), times(8, 4), times(12, 0)]);
     }
-    s.open_style(style::FOOTNOTE_REFERENCE);
-    s.size(8);
-    s.key("Return").unwrap();
-    s.type_text("Alpha");
-    s.insert_footnote();
-    s.type_text("Note");
-    let looks = |story: &Story| -> Vec<(String, u16, i16)> {
-        let runs = story.paragraphs[0].runs().iter().map(|r| &r.format);
-        runs.map(|f| (f.font.to_string(), f.size, f.vertical.shift())).collect()
-    };
-    let times = |size, up| ("Times".to_owned(), size, up);
-    assert_eq!(looks(&s.story), [times(7, 4), times(11, 0)]);
-    s.show(ViewKind::Document);
-    s.type_text(" bravo");
-    assert_eq!(looks(&s.story), [times(12, 0), times(8, 4), times(12, 0)]);
 }
 
 /// A header's marker counts also in the cell with the insertion point.

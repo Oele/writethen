@@ -4783,20 +4783,19 @@ impl<M: Metrics> Session<M> {
         self.end_step();
     }
 
-    /// What a character style of the notes makes of a text in today's habits, in which a new note goes by the styles
-    /// as they are now. What WriteNow does after one was edited is not known.
+    /// What a character style of the notes, as it is now, makes of a text (NS1 numsize, refsize).
     fn in_note_style(&self, number: u8, text: &CharFormat) -> Option<CharFormat> {
-        let style = self.rest.styles.get(number).filter(|_| self.habits == Habits::Today)?;
+        let style = self.rest.styles.get(number)?;
         Some(CharFormat { style: text.style, ..style::masked_chars(&style.chars, text, style.char_sets) })
     }
 
-    /// A new note with its number, and the format that is typed in behind it: WriteNow's own (V3, F3). In today's
-    /// habits it is in Footnote Style, with the ruler, the font and the size of the note before it, or else of the one
+    /// A new note with its number, and the format that is typed in behind it: those of its styles as they are now (V3,
+    /// F3, NS1). In today's habits it has the ruler, the font and the size of the note before it, or else of the one
     /// after it.
     fn new_note(&self, index: usize) -> (Story, CharFormat) {
         let mut typed = CharFormat { size: 10, ..CharFormat::default() };
         let mut note = Story::default();
-        let own = self.rest.styles.get(style::FOOTNOTE).filter(|_| self.habits == Habits::Today);
+        let own = self.rest.styles.get(style::FOOTNOTE);
         if let Some((s, para)) = own.and_then(|s| Some((s, s.para.as_ref()?))) {
             typed = CharFormat { style: 0, ..s.chars.clone() };
             note.paragraphs[0].format = ParaFormat { style: 0, ..para.clone() };
@@ -5138,9 +5137,13 @@ impl<M: Metrics> Session<M> {
         let footers = needed(&self.rest.footers, Part::Footer).filter(|_| footer);
         self.paper.header = headers.unwrap_or(self.paper.header);
         self.paper.footer = footers.unwrap_or(self.paper.footer);
-        if self.habits == Habits::Today && (header || footer) {
-            // More than a page has room for would push the text off the paper. It is cut off instead, as with
-            // heights of its own (P17 sethf); what WriteNow does is not known.
+        if self.habits == Habits::WriteNow {
+            // The rest is cut off (NS1 tallhead, tallboth, tallwide, a4tall, thirteen).
+            let quarter = Twips::points((self.paper.height.as_points() / 4.0) as i32);
+            self.paper.header = headers.map_or(self.paper.header, |h| h.min(quarter));
+            self.paper.footer = footers.map_or(self.paper.footer, |f| f.min(quarter));
+        } else if header || footer {
+            // More than a page has room for would push the text off the paper. It is cut off instead.
             let room = (crate::paginate::PageFrame::of(&self.paper).for_bands() as i32).max(0);
             let beside = (Twips::points(room) - self.paper.header).max(Twips::points(room / 2));
             self.paper.footer = self.paper.footer.min(beside);
@@ -8812,7 +8815,9 @@ mod tests {
         let Ok(metrics) = std::fs::read_to_string(lab.join("metrics.txt")) else { return };
         let metrics = ScreenMetrics::parse(&metrics);
         let mut paths: Vec<_> = Vec::new();
-        for experiment in ["E5", "T6", "E11", "US2", "PA1", "HB1", "TH1", "TH2", "SA1", "SA2", "V10", "IS1"] {
+        for experiment in
+            ["E5", "T6", "E11", "US2", "PA1", "HB1", "TH1", "TH2", "SA1", "SA2", "V10", "IS1", "NS1"]
+        {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             paths.extend(entries.flatten().map(|e| e.path()));
         }
@@ -8833,12 +8838,15 @@ mod tests {
             // PA1 opens E10's documents, or pastes in a new one. Some have the day in their text.
             let day = crate::clock::Clock { year: 2026, month: 12, day: 24, hour: 2, minute: 30 };
             session.set_clock(day);
-            // Page Setup, while its dialog is open (HB1 setupsame to setupoff).
+            // Page Setup, while its dialog is open (HB1 setupsame to setupoff, NS1 tallwide to a4tall).
             let mut setup: Option<PageSetup> = None;
             let step = |line: &str| {
                 if let Some(s) = &mut setup {
                     match line {
                         "click\t427 159" => std::mem::swap(&mut s.paper.width, &mut s.paper.height),
+                        "drag\t385 65 385 99" => {
+                            (s.paper.width, s.paper.height) = (Twips(11900), Twips(16840));
+                        }
                         "click\t165 264" => s.paper.fixed_bands ^= true,
                         "click\t603 44" => {
                             assert!(session.set_page_setup(*s));
@@ -9247,7 +9255,7 @@ mod tests {
         let mut seen = 0;
         for experiment in [
             "ST1", "ST2", "CS1", "ES1", "ES2", "ES3", "ES4", "ST4", "ST4b", "ST4c", "ST5", "ST7", "ST8",
-            "ST10", "ST12", "ST13", "M3", "D2", "K6", "PR1", "US3",
+            "ST10", "ST12", "ST13", "M3", "D2", "K6", "PR1", "US3", "NS1",
         ] {
             let Ok(entries) = std::fs::read_dir(lab.join("docs").join(experiment)) else { continue };
             let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).collect();
@@ -9258,7 +9266,9 @@ mod tests {
                 let of_import = ["US3 redo", "US3 order", "US3 kindpara", "US3 kindchar"];
                 // The document of ST13 ringfile is made of another's, and the other two have two.
                 let of_two = ["ST13 ringfile", "ST13 pastekey", "ST13 insertkey"].contains(&&*name);
-                if name.contains("import") || of_import.contains(&&*name) || of_two {
+                // `lab_replay_notes` has Page Setup too.
+                let of_setup = ["NS1 tallwide", "NS1 widetall", "NS1 a4tall"].contains(&&*name);
+                if name.contains("import") || of_import.contains(&&*name) || of_two || of_setup {
                     continue;
                 }
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -10652,6 +10662,23 @@ mod tests {
             assert_eq!(s.paper.header, other.paper.header);
             s.undo();
             assert_eq!(s.paper.header, had);
+        }
+    }
+
+    /// In WriteNow no header or footer is higher than a quarter of the paper (NS1). In today's habits one of thirteen
+    /// lines shows whole.
+    #[test]
+    fn a_header_of_a_quarter_page() {
+        for (habits, lines, points) in
+            [(Habits::WriteNow, 11, 193), (Habits::WriteNow, 12, 198), (Habits::Today, 12, 209)]
+        {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.set_habits(habits);
+            s.type_text("Alpha");
+            s.insert_header_footer(false);
+            s.key("alt+a").unwrap();
+            s.type_text(&"Head\r".repeat(lines));
+            assert_eq!(s.paper.header, Twips::points(points), "{habits:?}, {lines}");
         }
     }
 

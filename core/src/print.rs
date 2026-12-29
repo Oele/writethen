@@ -1167,6 +1167,10 @@ mod tests {
                     ]
                     .map(|n| ("P17", n, "", 0)),
                 )
+                .chain(
+                    ["tallhead", "tallboth", "tallwide", "widetall", "a4tall", "thirteen"]
+                        .map(|n| ("NS1", n, "", 0)),
+                )
                 .chain(["text", "heading", "tabend", "shifttab", "f7big", "f8big"].map(|n| ("T2", n, "", 0)));
         // Each page's lines by where they start, in the driver's coordinates (30 points left
         // of the paper's and 31 above it): x, the baseline's y, the text. The driver prints the
