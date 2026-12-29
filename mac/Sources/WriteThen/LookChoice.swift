@@ -34,6 +34,7 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
             row.addView(popup, in: .leading)
         }
         look.item(at: 0)?.title = LookChoice.looks[Look.isClassic ? 1 : 0].name.said
+        tell(look)
         // AppKit takes the size it has, and puts it at the bottom of the title bar.
         view = NSView()
         view.addSubview(row)
@@ -52,8 +53,14 @@ final class TitlePopUps: NSTitlebarAccessoryViewController, NSMenuDelegate {
         let title = "\(Int((now * 100).rounded()))%"
         guard let shown = zoom.item(at: 0), shown.title != title else { return }
         shown.title = title
+        tell(zoom)
         zoom.invalidateIntrinsicContentSize()
         fit()
+    }
+
+    /// VoiceOver says the title of such a button and nothing else: what it is comes behind what it shows.
+    private func tell(_ popup: NSPopUpButton) {
+        popup.setAccessibilityTitle([popup.item(at: 0)?.title, popup.toolTip].compactMap(\.self).joined(separator: ", "))
     }
 
     /// As wide as they are, and as high as a title bar.
@@ -133,6 +140,9 @@ enum LookChoice {
             Kept.lookIsChosen = true
             if answer == 0 { Kept.classic = cards.chosen == 1 }
         }
+        // VoiceOver begins at the button that is chosen, and does not say what is asked.
+        let asked = ["Modern or Classic?", "Your documents are the same in both."].map(\.said).joined(separator: " ")
+        Voice.sayAtStart(asked, in: sheet.panel)
     }
 
     private static var observers: [NSObjectProtocol] = []

@@ -179,22 +179,34 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// What it finds, worked out when it asks and kept until something is done.
     private var kept: Reading?
     private var reading: Reading {
-        let now = kept ?? controller?.session.reading ?? .nothing
+        if let kept { return kept }
+        controller?.session.setReads(on: Voice.isOn())
+        let now = controller?.session.reading ?? .nothing
         kept = now
         return now
     }
+    /// Whether the reader has moved the insertion point itself, as it does while it reads on.
+    private var isMovedByReader = false
 
     /// The name of the place where the insertion point is; empty while nobody listens, as it has to be worked out.
     var place: String { Voice.isOn() ? reading.place : "" }
 
     /// Something was done. Where the insertion point has come to is said, if that is another page, note or cell.
     func tellReader() {
-        let before = kept?.place
+        let before = kept
         kept = nil
-        NSAccessibility.post(element: self, notification: .valueChanged)
-        NSAccessibility.post(element: self, notification: .selectedTextChanged)
-        let now = place
-        if let before, !now.isEmpty, before != now { Voice.say(now, in: window) }
+        // VoiceOver begins to say what is at the insertion point for each of these, and breaks the first off for the
+        // second: only what has changed is told.
+        let now = Voice.isOn() ? reading : nil
+        if now == nil || now?.text != before?.text { NSAccessibility.post(element: self, notification: .valueChanged) }
+        if now == nil || now != before { NSAccessibility.post(element: self, notification: .selectedTextChanged) }
+        // Of another text VoiceOver says nothing by itself: what is there now is said with the place. While it reads on it
+        // would be broken off, and what is selected it says itself.
+        if let before, let now, before.place != now.place, !isMovedByReader, now.selected.length == 0 || now.text != before.text {
+            let there = now.selected.length > 0 ? now.selected : now.lines[now.line(of: now.selected.location)]
+            let words = now.part(there)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Voice.say(words.isEmpty ? now.place : "\(now.place), \(words)", in: window)
+        }
         layBoxes()
     }
 
@@ -237,7 +249,26 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     override func accessibilityVisibleCharacterRange() -> NSRange { NSRange(location: 0, length: reading.text.utf16.count) }
     override func accessibilitySelectedText() -> String? { reading.part(reading.selected) }
     override func accessibilitySelectedTextRange() -> NSRange { reading.selected }
-    override func setAccessibilitySelectedTextRange(_ range: NSRange) { controller?.act { $0.select(read: range) } }
+    override func setAccessibilitySelectedTextRange(_ range: NSRange) {
+        isMovedByReader = true
+        defer { isMovedByReader = false }
+        controller?.act { $0.select(read: range) }
+    }
+    /// VoiceOver says "edit text" of what can be typed in, and else only "text": it asks whether this can be set.
+    override func setAccessibilityValue(_ value: Any?) {
+        guard let text = value as? String else { return }
+        let (old, new) = (Array(reading.text.utf16), Array(text.utf16))
+        // Only what is another text now, or the lines as they are drawn would become paragraphs.
+        let from = zip(old, new).prefix { $0 == $1 }.count
+        let rest = min(old.count, new.count) - from
+        let after = zip(old.reversed(), new.reversed()).prefix(rest).prefix { $0 == $1 }.count
+        let typed = String(decoding: new[from..<(new.count - after)], as: UTF16.self).replacingOccurrences(of: "\n", with: "\r")
+        controller?.act { $0.type(typed, over: NSRange(location: from, length: old.count - after - from)) }
+    }
+    override func setAccessibilitySelectedText(_ text: String?) {
+        let typed = (text ?? "").replacingOccurrences(of: "\n", with: "\r")
+        controller?.act { $0.type(typed, over: reading.selected) }
+    }
     override func accessibilityInsertionPointLineNumber() -> Int { reading.line(of: reading.selected.location) }
     override func accessibilityLine(for index: Int) -> Int { reading.line(of: index) }
     override func accessibilityRange(forLine line: Int) -> NSRange {

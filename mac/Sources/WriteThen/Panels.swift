@@ -6,6 +6,13 @@ class ToolPanel: NSObject, NSWindowDelegate {
     private final class Window: NSPanel {
         private var owner: ToolPanel? { delegate as? ToolPanel }
 
+        /// VoiceOver gives the keyboard to each window that comes. Of the tools that leave it to the document it goes
+        /// to those that somebody goes to.
+        override var canBecomeKey: Bool {
+            guard Voice.isOn(), owner?.leavesKeyboard == true, !isKeyWindow else { return super.canBecomeKey }
+            return Ways.isGoing || NSApp.currentEvent?.type == .leftMouseDown
+        }
+
         override func cancelOperation(_ sender: Any?) {
             if owner?.cancel() != true { performClose(sender) }
         }
@@ -72,11 +79,24 @@ class ToolPanel: NSObject, NSWindowDelegate {
     func open() {
         if !panel.setFrameUsingName(name), let window = front?.window { place(at: window.frame) }
         panel.orderFront(nil)
+        bringReaderBack()
     }
 
     /// Where it opens unless it has been moved before: below the top right corner of the document.
     func place(at document: NSRect) {
         panel.setFrameTopLeftPoint(NSPoint(x: document.maxX - 40, y: document.maxY - 90))
+    }
+
+    /// Whether it opens without the keyboard: what is typed goes on into the document.
+    var leavesKeyboard: Bool { false }
+
+    /// VoiceOver goes to a window that comes, and stays there: this brings it back to the text, where the keyboard is.
+    fileprivate func bringReaderBack() {
+        guard Voice.isOn(), leavesKeyboard else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, isOpen, !panel.isKeyWindow, let page = front?.page, page.window?.firstResponder === page else { return }
+            NSAccessibility.post(element: page, notification: .focusedUIElementChanged)
+        }
     }
 
     /// Shows what the front document has now.
@@ -292,6 +312,8 @@ final class SpellingPanel: ToolPanel {
         (loading.target, loading.action) = (self, #selector(chooseWords))
         (removing.target, removing.action) = (self, #selector(removeWords))
     }
+
+    override var leavesKeyboard: Bool { true }
 
     /// Gives a document the words before it is checked: those for the paragraph, or for the text `anywhere`.
     @discardableResult static func prepare(_ controller: DocumentWindowController, anywhere: Bool = false) -> Bool {
@@ -772,10 +794,13 @@ final class TablePalette: ToolPanel {
         panel.setFrameAutosaveName("")
     }
 
+    override var leavesKeyboard: Bool { true }
+
     override func open() {
         isByHand = panel.setFrameUsingName(Self.kept)
         follow()
         panel.orderFront(nil)
+        bringReaderBack()
     }
 
     func follow() {

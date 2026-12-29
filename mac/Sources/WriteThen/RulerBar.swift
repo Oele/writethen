@@ -130,6 +130,7 @@ final class RulerBar: NSView, NSTextFieldDelegate {
     private func widen(by points: Int, goingOn: Bool) {
         let key = Session.MarkerKey(NSEvent.modifierFlags)
         act? { $0.addSpacing(points, with: key, goingOn: goingOn) }
+        Voice.say("\(spacing.stringValue) point".said, in: window)
     }
 
     @objc private func chooseKind() {
@@ -302,6 +303,7 @@ final class RulerHandle: KeyView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.slider)
+        setAccessibilityOrientation(.horizontal)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code") }

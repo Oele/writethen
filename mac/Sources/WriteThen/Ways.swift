@@ -34,6 +34,11 @@ enum Ways {
             if !held.contains(.option), controller.session.styles.have("F6") { return false }
             go(back: back, from: view, in: controller)
         case .tab?, .backTab?:
+            // AppKit takes this one for itself before the text sees it, and goes to a scroll bar.
+            if isInText, held.subtracting(.shift) == .control {
+                go(back: back, from: view, in: controller)
+                return true
+            }
             guard byKeys, held.isSubset(of: .shift), let view, let part = parts(of: controller).first(where: { $0.contains(view) }),
                 let at = part.firstIndex(of: view)
             else { return false }
@@ -55,6 +60,8 @@ enum Ways {
         let at = view.flatMap { view in parts.firstIndex { $0.contains(view) } } ?? 0
         let next = parts[(at + (back ? -1 : 1) + parts.count) % parts.count]
         focus(atItsEnd ? next.reversed() : next)
+        // From a panel that closes the keyboard comes back to the text, and not to where it was on the way there.
+        if let window = controller.window, next.first?.window !== window { window.makeFirstResponder(controller.page) }
     }
 
     /// What there is to go to: the text, the ruler, the way back to the text, the table's tools, the styles, the other
@@ -185,6 +192,7 @@ final class Spot: NSAccessibilityElement {
         (self.view, self.place, self.isOn, self.press) = (view, place, isOn, press)
         super.init()
         setAccessibilityElement(true)
+        setAccessibilityEnabled(true)
         setAccessibilityRole(role)
         setAccessibilityLabel(name.said)
         setAccessibilityParent(view)
@@ -210,11 +218,21 @@ enum Voice {
     /// The last that was said.
     private(set) static var said = ""
 
-    static func say(_ words: String, in window: NSWindow?) {
+    /// `after`: when the reader has said what it is saying, and not in the place of that.
+    static func say(_ words: String, in window: NSWindow?, after: Bool = false) {
         guard isOn(), let window else { return }
         said = words
+        let level: NSAccessibilityPriorityLevel = after ? .medium : .high
         NSAccessibility.post(
             element: window, notification: .announcementRequested,
-            userInfo: [.announcement: words, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            userInfo: [.announcement: words, .priority: level.rawValue])
+    }
+
+    /// The same when WriteThen has just started: VoiceOver says first which window there is and what has the keyboard,
+    /// and nothing of what was told before that. Who has answered by then does not hear it any more.
+    static func sayAtStart(_ words: String, in window: NSWindow) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak window] in
+            if let window, window.isVisible { say(words, in: window, after: true) }
+        }
     }
 }

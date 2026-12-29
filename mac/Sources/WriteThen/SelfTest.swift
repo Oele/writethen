@@ -1984,6 +1984,33 @@ final class SelfTest {
         expect((-8..<1).contains(next.maxY - given.minY) && abs(next.width - given.width) < 1, "the word below it: \(next)")
         let under = page.accessibilityRange(for: NSPoint(x: next.minX + 1, y: next.midY))
         expect(under == NSRange(location: 14, length: 1), "and the letter at a place: \(under)")
+        expect(page.isAccessibilitySelectorAllowed(#selector(NSAccessibilityProtocol.setAccessibilityValue(_:))), "a text to type in")
+        readingOn(window)
+    }
+
+    /// Whoever listens gets more than the page, as reading aloud ends where the text does.
+    private func readingOn(_ window: DocumentWindowController) {
+        let page = window.page
+        let listens = Voice.isOn
+        Voice.isOn = { true }
+        defer { Voice.isOn = listens }
+        window.act { $0.key("alt+Up") }
+        let text = { page.accessibilityValue() as? String ?? "" }
+        expect(text().hasPrefix("Line 1\n") && text().hasSuffix("Line 150"), "all pages are read: \(text().suffix(20))")
+        guard let at = text().range(of: "Line 120").map({ text()[..<$0.lowerBound].utf16.count }) else { return }
+        let said = Voice.said
+        page.setAccessibilitySelectedTextRange(NSRange(location: at, length: 0))
+        wait { page.accessibilitySelectedTextRange().location == at }
+        expect(page.place != "Page 1" && Voice.said == said, "the reader goes on without a word between: \(page.place), \(Voice.said)")
+        expect(page.accessibilityInsertionPointLineNumber() == 119, "in its line: \(page.accessibilityInsertionPointLineNumber())")
+        window.act { $0.key("alt+Up") }
+        expect(Voice.said == "Page 1, Line 1", "by a key the place is said with its line: \(Voice.said)")
+        // What a program that types for somebody puts there takes the place of only what is another text.
+        page.setAccessibilityValue(text().replacingOccurrences(of: "Line 2\n", with: "Line two\n"))
+        wait { text().contains("Line two\n") }
+        expect(text().hasPrefix("Line 1\nLine two\nLine 3\n"), "another text for a line: \(text().prefix(24))")
+        window.undo()
+        expect(text().hasPrefix("Line 1\nLine 2\nLine 3\n"), "which is one step: \(text().prefix(24))")
     }
 
     /// What is said of a file that WriteThen cannot read.

@@ -150,6 +150,13 @@ final class ClassicSegments: Segments {
         NSRect(x: Double(n) * Classic.cell, y: 0, width: Classic.cell + 1, height: Classic.cell + 1)
     }
 
+    override func keyDown(with event: NSEvent) {
+        let before = selectedSegment
+        super.keyDown(with: event)
+        guard selectedSegment != before, let now = cell?.accessibilityFocusedUIElement else { return }
+        NSAccessibility.post(element: now, notification: .focusedUIElementChanged)
+    }
+
     private func press(_ n: Int) -> Bool {
         guard isEnabled, (0..<segmentCount).contains(n), isEnabled(forSegment: n) else { return false }
         selectedSegment = n
@@ -165,6 +172,12 @@ final class ClassicSegments: Segments {
             guard let control = controlView as? ClassicSegments else { return super.accessibilityChildren() }
             if parts.count != segmentCount { parts = (0..<segmentCount).map { Part($0, in: control, self) } }
             return parts
+        }
+
+        /// The chosen one has the keyboard. AppKit would name a button of its own, which is not among these.
+        override var accessibilityFocusedUIElement: Any? {
+            let parts = accessibilityChildren() as? [Part] ?? []
+            return parts.first { $0.isChosen } ?? self
         }
 
         override func accessibilityHitTest(_ point: NSPoint) -> Any? {
@@ -186,7 +199,10 @@ final class ClassicSegments: Segments {
         override func accessibilityLabel() -> String? {
             control?.toolTip(forSegment: n) ?? control?.image(forSegment: n)?.accessibilityDescription
         }
-        override func accessibilityValue() -> Any? { NSNumber(value: control?.selectedSegment == n) }
+        var isChosen: Bool { control?.selectedSegment == n }
+
+        override func accessibilityValue() -> Any? { NSNumber(value: isChosen) }
+        override func isAccessibilityFocused() -> Bool { isChosen && control?.window?.firstResponder === control }
         override func isAccessibilityEnabled() -> Bool { control?.isEnabled == true && control?.isEnabled(forSegment: n) == true }
         override func accessibilityPerformPress() -> Bool { control?.press(n) ?? false }
         override func accessibilityFrame() -> NSRect {

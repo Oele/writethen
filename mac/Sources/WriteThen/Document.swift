@@ -222,6 +222,7 @@ final class Document: NSDocument {
         guard let window = windowControllers.first?.window else { return }
         // Who does not want it closes it, and is asked then: nothing goes by one wrong button.
         Question.ask(message, on: window)
+        Voice.sayAtStart(message, in: window)
     }
 
     // MARK: Saving

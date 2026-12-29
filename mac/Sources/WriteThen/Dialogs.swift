@@ -40,6 +40,7 @@ final class Sheet {
         if Look.isClassic { panel.appearance = NSAppearance(named: .aqua) }
         // Nobody sees it, but a screen reader says it.
         panel.title = title.said
+        panel.setAccessibilityLabel(title.said)
         panel.autorecalculatesKeyViewLoop = true
         panel.contentView = content
         panel.setContentSize(content.fittingSize)

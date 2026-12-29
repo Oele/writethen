@@ -33,6 +33,11 @@ extension SelfTest {
         expect(Voice.said == "Italic on", "\(look): a key: \(Voice.said)")
         key("Left", .leftArrow, in: window)
         expect(Voice.said == "Italic on", "\(look): the arrows say nothing of it: \(Voice.said)")
+        key("c", nil, [.command, .shift], in: window)
+        expect(Voice.said == "Centre", "\(look): where the lines stand: \(Voice.said)")
+        key("l", nil, [.command, .shift], in: window)
+        // VoiceOver gives the keyboard to each window that comes: the panels that leave it to the text do not take it.
+        expect(!Panels.table.panel.canBecomeKey && !Panels.spelling.panel.canBecomeKey, "\(look): the text keeps the keyboard")
         choose("Format", "Insert New Header", in: controller)
         expect(Voice.said.contains("Header"), "\(look): a new place is said: \(Voice.said)")
         backToTheText(in: controller)

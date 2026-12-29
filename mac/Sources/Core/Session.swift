@@ -408,6 +408,10 @@ public final class Session {
     public var format: Format { decoded(wt_format_json(session)) }
     public var reading: Reading { decoded(wt_reading_json(session)) }
 
+    /// How much of the text that is: more than the page where somebody listens. Lines have no break at their end, where a
+    /// voice would stop.
+    public func setReads(on: Bool) { wt_set_reads(session, on, true) }
+
     /// Selects a part of the text of `reading`.
     public func select(read range: NSRange) {
         let (start, end) = Self.ends(range)

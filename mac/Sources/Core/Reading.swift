@@ -7,23 +7,28 @@ public struct Reading: Decodable, Equatable {
     let start, end: Int
     /// Where the insertion point is: "Page 2", "Footnote 1".
     public let place: String
+    /// Where each line begins, as only a paragraph has a break at its end; nil if every line has (`setReads`).
+    let begins: [Int]?
 
-    public static let nothing = Reading(text: "", start: 0, end: 0, place: "")
+    private enum CodingKeys: String, CodingKey {
+        case text, start, end, place
+        case begins = "lines"
+    }
+
+    public static let nothing = Reading(text: "", start: 0, end: 0, place: "", begins: [0])
 
     public var selected: NSRange { NSRange(location: start, length: end - start) }
 
-    /// Where each line is, with the break at its end.
+    private var starts: [Int] { begins ?? [0] + text.utf16.enumerated().filter { $0.element == 10 }.map { $0.offset + 1 } }
+
+    /// Where each line is, with the break at its end if it has one.
     public var lines: [NSRange] {
-        var from = 0
-        return text.components(separatedBy: "\n").map { line in
-            let place = NSRange(location: from, length: line.utf16.count + 1)
-            from += place.length
-            return from > text.utf16.count ? NSRange(location: place.location, length: place.length - 1) : place
-        }
+        let starts = starts
+        return zip(starts, starts.dropFirst() + [text.utf16.count]).map { NSRange(location: $0, length: $1 - $0) }
     }
 
     /// The line with a character, from 0.
-    public func line(of character: Int) -> Int { max((lines.firstIndex { $0.location > character } ?? lines.count) - 1, 0) }
+    public func line(of character: Int) -> Int { max((starts.firstIndex { $0 > character } ?? starts.count) - 1, 0) }
 
     public func part(_ range: NSRange) -> String? { Range(range, in: text).map { String(text[$0]) } }
 }
@@ -46,6 +51,10 @@ extension Format {
         }
         if before.font != font { looks.append(font) }
         if before.size != size { looks.append("\(size) point".said) }
+        if before.ruler.alignment != ruler.alignment {
+            let names = ["Align left", "Justify", "Centre", "Align right"]
+            if names.indices.contains(ruler.alignment) { looks.append(names[ruler.alignment].said) }
+        }
         return looks.isEmpty ? nil : looks.joined(separator: ", ")
     }
 }
