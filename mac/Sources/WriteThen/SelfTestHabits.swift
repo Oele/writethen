@@ -45,6 +45,55 @@ extension SelfTest {
         }
     }
 
+    /// Pictures' files that were copied in the Finder, which puts their names beside them, and a photograph that a
+    /// telephone made on its side.
+    private func pasting(_ files: [URL], in controller: DocumentWindowController) throws {
+        let graphics = { controller.shown.lines.prefix(1).flatMap(\.pieces).compactMap(\.graphic) }
+        let sizes = { graphics().map { [$0.frame[3] - $0.frame[1], $0.frame[2] - $0.frame[0]] } }
+        let text = { controller.session.reading.text }
+        let (before, words) = (graphics().count, text().filter(\.isLetter))
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.writeObjects(files.map { file in
+            let item = NSPasteboardItem()
+            item.setString(file.absoluteString, forType: .fileURL)
+            item.setString(file.lastPathComponent, forType: .string)
+            return item
+        })
+        goToStart(controller)
+        controller.paste()
+        expect(graphics().count == before + 2, "copied files are pasted as pictures: \(sizes())")
+        expect(text().filter(\.isLetter) == words, "and not as their names: \(text())")
+
+        // Red over blue, and to be turned to the right.
+        let two = NSImage(size: NSSize(width: 60, height: 40), flipped: false) { all in
+            NSColor.blue.setFill()
+            all.fill()
+            NSColor.red.setFill()
+            NSRect(x: 0, y: 20, width: 60, height: 20).fill()
+            return true
+        }
+        let photo = folder.appendingPathComponent("photograph.jpg")
+        guard let lying = two.cgImage(forProposedRect: nil, context: nil, hints: nil),
+            let file = CGImageDestinationCreateWithURL(photo as CFURL, "public.jpeg" as CFString, 1, nil)
+        else { return expect(false, "a photograph is made") }
+        CGImageDestinationAddImage(file, lying, [kCGImagePropertyOrientation: 6] as CFDictionary)
+        expect(CGImageDestinationFinalize(file), "a photograph is written")
+        goToStart(controller)
+        controller.insert(photo)
+        guard let first = graphics().first, let size = sizes().first else { return expect(false, "the photograph is there") }
+        expect(size[0] * 3 == size[1] * 2, "a photograph stands upright: \(size)")
+        let shown = DrawnPicture(first.id, of: controller.session)?.image(first)
+        let red = { (part: Double) -> Double in
+            guard let shown else { return -1 }
+            let dot = shown.colorAt(x: Int(Double(shown.pixelsWide) * part), y: shown.pixelsHigh / 2)
+            return Double(dot?.redComponent ?? -1)
+        }
+        expect(red(0.2) < 0.3 && red(0.8) > 0.7, "its top is at the right: \(red(0.2)), \(red(0.8))")
+        for _ in 0..<3 { controller.act { $0.key("alt+z") } }
+        expect(graphics().count == before, "each is a step to undo: \(sizes())")
+    }
+
     /// Pictures and documents from other programs, dragged onto the text, in the look there is now.
     func dropping() throws {
         let documents = NSDocumentController.shared
@@ -120,6 +169,8 @@ extension SelfTest {
         other.draggingLocation = place(500, 0)
         expect(page.draggingEntered(other) == .copy && page.landing == nil, "a document has no place in the text")
         page.draggingExited(other)
+
+        try pasting(files, in: controller)
 
         // Not while a style is defined, and no other things.
         controller.comeToFront()
@@ -328,6 +379,9 @@ extension SelfTest {
         expectItems(classic ? "(Can't Undo)" : "(Undo)", "(Redo)", "in a new document")
         for letter in "One two three" { controller.act { $0.type(String(letter)) } }
         expectItems("Undo Typing", "(Redo)", "after typing")
+        // As AppKit leaves it when a field in a panel had the keyboard.
+        menu?.items.first { $0.action == #selector(PageView.undo) }?.title = "Undo"
+        expectItems("Undo Typing", "(Redo)", "after a field of a panel")
         press(z, in: controller)
         if classic {
             expect(text() == "", "Classic: ⌘Z takes back what was typed: \(text())")

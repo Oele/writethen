@@ -7,7 +7,8 @@ extension NSMenuItem {
     var name: String {
         get { identifier?.rawValue ?? title }
         set {
-            if newValue == identifier?.rawValue { return }
+            // For a field in a panel AppKit gives Undo a title of its own.
+            if newValue == identifier?.rawValue, title == newValue.said { return }
             (identifier, title) = (NSUserInterfaceItemIdentifier(newValue), newValue.said)
         }
     }
@@ -443,7 +444,10 @@ final class MainMenu: NSObject, NSMenuDelegate {
         let made = menu("Window", [
             usual("Minimize", #selector(NSWindow.performMiniaturize), modern: .init(sign: "m")),
             usual("Zoom", #selector(NSWindow.performZoom)), line,
-            CommandItem("Clean Up Windows…") { Windows.ask($0) },
+            // One as large as the screen has its place from macOS.
+            CommandItem("Clean Up Windows…", state: { .init(enabled: $0.window?.styleMask.contains(.fullScreen) != true) }) {
+                Windows.ask($0)
+            },
             CommandItem("Send Window Behind", "=", modern: CommandItem.Key(), state: { _ in .init(enabled: Windows.all.count > 1) }) {
                 Windows.sendBehind($0)
             }, line,

@@ -23,6 +23,11 @@ final class Preview: NSWindowController, NSWindowDelegate {
         made.window?.makeFirstResponder(made.sheets)
     }
 
+    /// The document is closed: a page of it, or Print…, would bring its window back without it.
+    static func leave(_ controller: DocumentWindowController) {
+        if open?.controller === controller { open?.close() }
+    }
+
     /// The look has been changed: the same preview with other controls.
     static func renew() {
         guard let open, let window = open.window else { return }

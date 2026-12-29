@@ -455,7 +455,10 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
 keys.addEventListener("paste", (e) => {
   e.preventDefault();
   const [all, text, rtf] = [CLIP, "text/plain", "text/rtf"].map((type) => e.clipboardData.getData(type));
-  const image = !all && !text && [...e.clipboardData.files].find((file) => file.type.startsWith("image/"));
+  const files = [...e.clipboardData.files];
+  // The Finder puts the name of a file beside it.
+  const isName = (line) => files.some((file) => file.name.normalize() === line.split("/").pop().normalize());
+  const image = !all && (!text || text.split(/[\r\n]+/).every(isName)) && files.find((file) => file.type.startsWith("image/"));
   if (image) pasteImage(image);
   else if (rtf && !all) pasteRtf(new TextEncoder().encode(rtf), text);
   else paste(all, text);

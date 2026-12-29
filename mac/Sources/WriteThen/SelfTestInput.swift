@@ -97,6 +97,9 @@ extension SelfTest {
         let page = controller.page
         controller.act { $0.key("alt+a") }
         page.setMarkedText("their", selectedRange: NSRange(location: 5, length: 0), replacementRange: Self.nowhere)
+        let there = page.firstRect(forCharacterRange: page.markedRange(), actualRange: nil)
+        let isInWindow = page.window?.frame.contains(NSPoint(x: there.minX, y: there.midY)) == true
+        expect(there.height > 0 && isInWindow, "what comes in the place of a selection has a place on the screen: \(there)")
         page.setMarkedText("There are too of them", selectedRange: NSRange(location: 21, length: 0), replacementRange: page.markedRange())
         page.insertText("There are too of them", replacementRange: page.markedRange())
         expect(seen(controller) == "There are too of them", "what was heard: \(seen(controller))")

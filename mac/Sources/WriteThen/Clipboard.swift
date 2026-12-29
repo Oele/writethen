@@ -40,7 +40,9 @@ final class ClipboardWindow: ToolPanel {
         // Nothing tells that something was copied in another program.
         looking?.invalidate()
         looking = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
-            if let self, self.isOpen { self.look() } else { timer.invalidate() }
+            guard let self else { return timer.invalidate() }
+            // The panels are away while another program is in front, and come back with what was copied there.
+            if self.isOpen { self.look() } else if NSApp.isActive { timer.invalidate() }
         }
     }
 
@@ -51,6 +53,8 @@ final class ClipboardWindow: ToolPanel {
         let board = NSPasteboard.general
         guard board.changeCount != count else { return }
         count = board.changeCount
+        // Paste takes a picture's file as the picture.
+        if let file = Dragged(board).pictures.first, let image = NSImage(contentsOf: file) { return clip.show(nil, image) }
         let holder = Session(measurer: Fonts.shared)
         _ = holder.take(board)
         let copied = holder.clipboardSession(measurer: Fonts.shared)

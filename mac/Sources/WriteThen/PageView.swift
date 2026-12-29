@@ -119,8 +119,11 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             in: CGRect(origin: onPaper(dirty.origin), size: CGSize(width: dirty.width / zoom, height: dirty.height / zoom)),
             highlight: highlight.map { $0 ?? CGColor(gray: 0.8, alpha: 1) },
             caret: landing ?? (caretOn && hasKeyboard ? controller.shown.caret : nil))
-        if !composed.isEmpty, let caret = controller.shown.caret { drawComposed(at: caret, in: context) }
+        if !composed.isEmpty, let caret = typingPlace { drawComposed(at: caret, in: context) }
     }
+
+    /// The insertion point, or the first line of what is selected: what is typed takes its place.
+    private var typingPlace: Rect? { controller?.shown.caret ?? controller?.shown.highlight.first }
 
     /// What is being composed, over the text from the insertion point on, underlined.
     private func drawComposed(at caret: Rect, in context: CGContext) {
@@ -554,9 +557,9 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
     func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 
-    /// Where the input method's window goes: under the insertion point.
+    /// Where the input method's window goes, and the one with the emoji: under the insertion point.
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
-        guard let window, let caret = controller?.shown.caret else { return .zero }
+        guard let window, let caret = typingPlace else { return .zero }
         return window.convertToScreen(convert(inView(caret), to: nil))
     }
 

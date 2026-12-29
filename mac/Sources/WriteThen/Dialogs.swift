@@ -259,7 +259,7 @@ enum Dialogs {
 
     static func page(_ controller: DocumentWindowController) {
         guard let window = controller.window else { return }
-        let page = field("Go to page:", controller.session.nextPage, 1...9999)
+        let page = field("Go to page:", controller.session.nextPage, 0...99999)
         Sheet("Go to Page", on: window, [page.row]).run(focus: page.field) {
             if $0 == 1 { controller.act { $0.goToPage(page.field.integerValue) } }
         }

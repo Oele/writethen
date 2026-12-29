@@ -155,6 +155,22 @@ pageTest("a picture of another program is pasted; text beside it goes first", as
   await tab.shows("A caption");
 });
 
+pageTest("a picture's file is pasted, and not the name that the Finder puts beside it", async (tab) => {
+  const paste = (text, name) => tab.page.evaluate(([text, name, bytes]) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    data.items.add(new File([new Uint8Array(bytes)], name, { type: "image/png" }));
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, [text, name, [...png(40, 20)]]);
+  await paste("Caf\u00e9.png", "Cafe\u0301.png");
+  await becomes("the picture", () => sizes(tab), [[40, 20]]);
+  assert.equal((await tab.text()).includes("png"), false);
+  // Word has a picture of the text beside it.
+  await paste("A caption", "image.png");
+  await tab.shows("A caption");
+  assert.deepEqual(await sizes(tab), [[40, 20]]);
+});
+
 /** The PNG files in RTF, each with its width and height and the pixels to the metre. */
 const pngsIn = (rtf) => [...rtf.matchAll(/\\shppict\{\\pict\\pngblip[^\n]*\n([0-9a-f\n]+)\}\}\{\\nonshppict\{\\pict\\macpict/g)].map(([, hex]) => {
   const bytes = Buffer.from(hex.replaceAll("\n", ""), "hex");

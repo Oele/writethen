@@ -80,10 +80,14 @@ extension SelfTest {
         type("!", in: controller)
         expect(controller.session.reading.text == "First?!", "typed there: \(controller.session.reading.text)")
         picture(controller, "windows-full-screen")
+        let items = MainMenu.shared.bar.items.first { $0.name == "Window" }?.submenu?.items ?? []
+        let cleanUp = items.first { $0.name == "Clean Up Windows…" }
+        expect(cleanUp.map { controller.validateMenuItem($0) } == false, "it has no place to be given there")
         if !isOpen { Panels.find.panel.close() }
         window.toggleFullScreen(nil)
         wait { arrived.count == 2 && window.frame == place }
         wait()
         expect(window.frame == place, "and back where it was: \(window.frame), \(place)")
+        expect(cleanUp.map { controller.validateMenuItem($0) } == true, "where Clean Up Windows… can be chosen")
     }
 }

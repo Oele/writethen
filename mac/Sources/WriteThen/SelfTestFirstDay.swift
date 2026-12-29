@@ -343,7 +343,7 @@ extension SelfTest {
         expect(controller.shown.view == .headerfooter && controller.wayBack.isHidden, "Classic has neither")
     }
 
-    /// Escape closes Print Preview, by the way that a key comes to a window.
+    /// Escape closes Print Preview, by the way that a key comes to a window, and it goes with its document.
     private func outOfThePreview() throws {
         let (document, controller) = try new("On paper")
         defer { document.close() }
@@ -355,5 +355,12 @@ extension SelfTest {
             wait()
             expect(Preview.content == nil && !window.isVisible, "\(sign) closes it")
         }
+        let (other, its) = try new("Closed under it")
+        choose("File", "Print Preview", in: its)
+        wait { Preview.sheets != nil }
+        let window = Preview.content?.window
+        other.close()
+        wait()
+        expect(Preview.content == nil && window?.isVisible == false, "it goes with its document")
     }
 }

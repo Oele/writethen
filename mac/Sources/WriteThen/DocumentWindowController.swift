@@ -51,8 +51,10 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     /// Until a document that has come is shown from the top of its page, or was scrolled away from there.
     private var isOpening = false
     private var pictures: [Int: DrawnPicture] = [:]
-    /// The general pasteboard's count when this document last knew what was on it.
-    private static var pasteboard: (count: Int, owner: ObjectIdentifier?) = (-1, nil)
+    /// The general pasteboard's count when a document put there what it copied last, and whose that is. Weak: another
+    /// document may get the place in memory of one that is closed, and has nothing copied.
+    private static var pasteboardCount = -1
+    private static weak var pasteboardOwner: Session?
 
     init(session: Session) {
         self.session = session
@@ -453,6 +455,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     func windowWillClose(_ notification: Notification) {
         keepPlace()
+        Preview.leave(self)
         guard Self.front === self else { return }
         // Its panels go with it; the next document's come when it is in front.
         Self.front = nil
@@ -523,13 +526,13 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
 
     /// Whether this document is what put on the pasteboard what is there.
     private var ownsPasteboard: Bool {
-        Self.pasteboard.count == NSPasteboard.general.changeCount && Self.pasteboard.owner == ObjectIdentifier(session)
+        Self.pasteboardCount == NSPasteboard.general.changeCount && Self.pasteboardOwner === session
     }
 
     /// Puts what the core's own clipboard holds on the pasteboard.
     private func shareClipboard() {
         session.share(on: .general)
-        Self.pasteboard = (NSPasteboard.general.changeCount, ObjectIdentifier(session))
+        (Self.pasteboardCount, Self.pasteboardOwner) = (NSPasteboard.general.changeCount, session)
     }
 
     /// ⌘Z. In Classic Copy and Cut, undone, give back what was on the clipboard before (spec/editing.md), to
@@ -547,6 +550,9 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, NSMe
     func paste() {
         let board = NSPasteboard.general
         if !ownsPasteboard {
+            // The Finder puts the name of a file beside it.
+            let files = Dragged(board).pictures
+            if !files.isEmpty { return files.forEach(insert) }
             if !session.take(board) {
                 guard let image = NSImage(pasteboard: board) else { return NSSound.beep() }
                 return insert(image)

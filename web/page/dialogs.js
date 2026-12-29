@@ -429,7 +429,7 @@ export async function sizeDialog() {
 
 /** Go to Page…, with the number the core proposes. */
 export async function pageDialog(next) {
-  const page = numberField(next, 1, 9999);
+  const page = numberField(next, 0, 99999);
   return (await show("Go to Page", [field("Go to page", page)])) === "OK" ? page.number : null;
 }
 
