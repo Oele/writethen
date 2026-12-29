@@ -85,6 +85,25 @@ final class UnsavedTests: XCTestCase {
         XCTAssertTrue(UnsavedCopy.left(in: folder.appendingPathComponent("none")).readable.isEmpty)
     }
 
+    /// The first copy of a document is made a while after its file was read (Document.swift `autosave`). What another
+    /// program wrote in between is not what the document was read from: Save after a crash would put the document over
+    /// it without a question.
+    func testAFileChangedBeforeTheFirstCopyIsNotTheSame() throws {
+        let file = folder.appendingPathComponent("letter.wn")
+        // As the document was opened: AppKit keeps this date as its fileModificationDate.
+        try Data("as it was opened".utf8).write(to: file)
+        let read = Date(timeIntervalSinceNow: -60)
+        try FileManager.default.setAttributes([.modificationDate: read], ofItemAtPath: file.path)
+        // Another program writes it, and only then somebody types, and the first copy is made.
+        try Data("by another program".utf8).write(to: file)
+        var copy: UnsavedCopy? = try UnsavedCopy(in: copies, name: "letter.wn", file: file, read: read)
+        let url = try XCTUnwrap(copy).url
+        try copy?.keep(Data("typed here".utf8))
+        copy = nil  // The program is gone.
+        let taken = try XCTUnwrap(UnsavedCopy.take(url))
+        XCTAssertNil(taken.about.file?.same, "it is not the file that the document was read from")
+    }
+
     func testWhatTheUserIsTold() {
         let made = Date(timeIntervalSince1970: 1_790_000_000)
         let now = UnsavedCopy.message("letter.wn", made: made, moved: false, now: made.addingTimeInterval(1))

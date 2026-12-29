@@ -262,16 +262,16 @@ impl Test {
             self.write(name).await;
             // On a busy computer GTK goes back to its start between two letters, when it has read the folder, and
             // the last letters may still be on their way: the name has to stay for a while.
-            let mut stays = 0;
+            let (mut stays, wanted) = (0, Path::new(name));
             for _ in 0..100 {
                 pause(40).await;
                 let typed = PathBuf::from(dialog.current_name().unwrap_or_default());
-                if typed.file_stem().is_some_and(|stem| stem == name) {
+                if typed == wanted || typed.file_stem() == Some(wanted.as_os_str()) {
                     stays += 1;
                 } else {
                     stays = 0;
-                    let end = typed.extension().unwrap_or("wn".as_ref());
-                    let whole = typed.with_file_name(name).with_extension(end);
+                    let end = wanted.extension().or(typed.extension()).unwrap_or("wn".as_ref());
+                    let whole = wanted.with_extension(end);
                     dialog.set_current_name(&whole.to_string_lossy());
                 }
                 if stays == 10 {

@@ -2768,9 +2768,14 @@ fn now(s: &mut Session<ShellMetrics>) -> (Document, Selection) {
 /// `session` must be a live session.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn wt_changed(session: *mut WtSession) -> bool {
-    unsafe { session.as_ref() }.is_some_and(|session| {
-        let WtSession(s, _, _, kept) = session;
-        kept.brought_back || kept.made && s.habits() == Habits::WriteNow || differs(session)
+    unsafe { session.as_mut() }.is_some_and(|session| {
+        let WtSession(s, _, _, kept) = &*session;
+        let changed = kept.brought_back || kept.made && s.habits() == Habits::WriteNow || differs(session);
+        if !changed {
+            // The shell lets its copy go, so that the same document is to be copied anew when it comes back.
+            session.3.copied = None;
+        }
+        changed
     })
 }
 

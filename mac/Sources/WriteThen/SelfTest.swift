@@ -2231,6 +2231,20 @@ final class SelfTest {
         let now = try Data(contentsOf: docx)
         expect(!fourth.isDocumentEdited && now.starts(with: Data("PK".utf8)), "saved as a document of Word")
         fourth.close()
+
+        // Another program writes the file before there is a copy: it is not what the document was read from.
+        let fifth = try Document(contentsOf: file, ofType: Document.writeNow)
+        fifth.makeWindowControllers()
+        documents.addDocument(fifth)
+        fifth.showWindows()
+        guard let last = fifth.windowControllers.first as? DocumentWindowController else { return }
+        sleep(1)
+        try Data("by another program".utf8).write(to: file)
+        type("Not saved. ", in: last)
+        wait { fifth.autosavedContentsFileURL != nil }
+        expect(fifth.copy?.about.file.map { $0.same == nil } == true, "a copy that knows that its file has changed")
+        fifth.updateChangeCount(.changeCleared)
+        fifth.close()
     }
 
     private func save(_ document: Document, to file: URL) {

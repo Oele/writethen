@@ -633,6 +633,65 @@ fileTest("typing goes on while the file is written, and Save twice is Save once 
   await titled(tab, "letter.wn");
 });
 
+fileTest("what is typed while Save, in the question before a document goes, writes the file is asked about too", async (tab, disk) => {
+  await made(tab, disk, "letter.wn", "One");
+  await open(tab, disk, "letter.wn");
+  await tab.type(" two");
+  await disk.holds();
+  await tab.menu("File", "New");
+  await tab.asked(SAVE("letter.wn"));
+  await tab.answer("Save");
+  await disk.asked("may readwrite letter.wn", "write");
+  // The dialog is gone and the text has the keyboard, as the file is still on its way.
+  assert.equal(await tab.asks(), null);
+  await tab.type(" three");
+  await tab.shows("One two three");
+  await disk.goes();
+  await tab.asked(SAVE("letter.wn"));
+  await tab.answer("Save");
+  await tab.shows("");
+  await disk.asked("write");
+  assert.ok((await disk.get("letter.wn")).includes("One two three"));
+});
+
+fileTest("a name that ends as those of another kind do means that kind", async (tab, disk) => {
+  await tab.type("One");
+  await tab.press("⌘s");
+  await disk.answer("letter.docx");
+  await titled(tab, "letter.docx");
+  await disk.asked(PROPOSED, "write");
+  assert.ok(isDocx(await disk.get("letter.docx")));
+  // It goes on in it.
+  await tab.type(" two");
+  await tab.press("⌘s");
+  await disk.asked("write");
+  await titled(tab, "letter.docx");
+  // The other way round, and a copy as text, with which the document stays as it is.
+  await tab.menu("File", "Save As…");
+  await type(tab, "Word (.docx)").check();
+  await tab.answer("Save");
+  await disk.answer("letter.wn");
+  await titled(tab, "letter.wn");
+  await disk.asked("save letter.docx as Word .docx beside letter.docx", "write");
+  assert.ok(isWn(await disk.get("letter.wn")));
+  await tab.type(" three");
+  await tab.menu("File", "Save As…");
+  await tab.answer("Save");
+  await disk.answer("letter.TXT");
+  await disk.asked(`${PROPOSED.replace("Untitled", "letter")} beside letter.wn`, "write");
+  assert.equal((await disk.get("letter.TXT")).toString(), "One two three");
+  assert.equal(await tab.title(), "• letter.wn – WriteThen");
+  // What such a file cannot hold is asked about, and its own file is that also under another kind.
+  await tab.menu("File", "Save As…");
+  await type(tab, "Text").check();
+  await tab.answer("Save");
+  await disk.answer("letter.wn");
+  await tab.asked("That document is currently in use. Save with a different name.");
+  await tab.answer("OK");
+  await disk.cancel();
+  assert.ok(isWn(await disk.get("letter.wn")));
+});
+
 fileTest("a tab that goes while the file is written asks, and leaves the old file", async (tab, disk, another) => {
   await made(tab, disk, "letter.wn", "One");
   const before = await disk.get("letter.wn");

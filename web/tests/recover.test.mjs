@@ -245,6 +245,17 @@ pageTest("the copy goes when nothing is unsaved", async (tab) => {
   await kept(tab);
 });
 
+pageTest("what Undo took back has a copy again when Redo brings it back", async (tab) => {
+  await tab.type("Dear");
+  await kept(tab, "Untitled");
+  await tab.press("⌘z");
+  await tab.shows("");
+  await kept(tab);
+  await tab.press("⌘y");
+  await tab.shows("Dear");
+  await kept(tab, "Untitled");
+});
+
 pageTest("a tab that was closed does not come back", async (tab, open) => {
   await tab.type("Given up");
   await kept(tab, "Untitled");

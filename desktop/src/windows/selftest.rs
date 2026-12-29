@@ -446,16 +446,19 @@ impl Test {
             // The name is selected.
             self.type_line(name).await;
         }
-        // The list of types opens, and Return closes it. That of the document's own file is chosen in it.
-        self.press(&["alt+t", "alt+Down"]).await;
-        pause(400).await;
-        self.press(&["Home"]).await;
-        self.press(&vec!["Down"; kind]).await;
-        if kind == 1 {
-            self.picture("save-as").await;
+        // A name that ends as those of a type do stays as it is.
+        if !name.is_some_and(|name| name.contains('.')) {
+            // The list of types opens, and Return closes it. That of the document's own file is chosen in it.
+            self.press(&["alt+t", "alt+Down"]).await;
+            pause(400).await;
+            self.press(&["Home"]).await;
+            self.press(&vec!["Down"; kind]).await;
+            if kind == 1 {
+                self.picture("save-as").await;
+            }
+            self.press(&["Return"]).await;
+            pause(200).await;
         }
-        self.press(&["Return"]).await;
-        pause(200).await;
         self.press(&["Return"]).await;
         if let Some(replace) = replace {
             self.dialog(&["Confirm Save As"]).await;

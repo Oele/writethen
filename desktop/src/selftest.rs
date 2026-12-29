@@ -440,6 +440,31 @@ impl Test {
             .unwrap()
             .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with(".writethen"));
         self.expect(left.count() == 0, "no file is left behind");
+
+        // What Undo took back has no copy for after a crash, and has one again when Redo brings it back.
+        let kept = self.folder.join("kept");
+        self.write("X").await;
+        self.becomes("a copy", 1, async || copies(&kept).len()).await;
+        self.press(&["ctrl+z"]).await;
+        self.page(window, "undone", "writethen.session.call('changed')", json!(0)).await;
+        self.becomes("no copy", 0, async || copies(&kept).len()).await;
+        self.press(&["ctrl+y"]).await;
+        self.page(window, "and done again", "writethen.session.call('changed')", json!(1)).await;
+        self.becomes("a copy again", 1, async || copies(&kept).len()).await;
+        self.press(&["ctrl+z"]).await;
+        self.becomes("and none", 0, async || copies(&kept).len()).await;
+
+        // A document has one window, also if its file is dropped on an empty one.
+        self.press(&["ctrl+n"]).await;
+        let second = self.newest(2).await;
+        self.drag(&second, &[&file]).await;
+        self.becomes("its window comes to the front", true, async || window.is_active()).await;
+        self.page(&second, "the empty one stays empty", "document.title", json!("Untitled – WriteThen"))
+            .await;
+        self.front(&second).await;
+        self.press(&["ctrl+w"]).await;
+        self.windows(1).await;
+        self.front(window).await;
     }
 
     /// A document whose file may not be written: `forbid` sees to that, or allows it again.
@@ -717,7 +742,8 @@ impl Test {
         let own = fs::read(self.folder.join("both.wn")).unwrap_or_default();
         self.write("Z").await;
         self.menu(&third, "File", "Save As…").await;
-        self.save_as(None, 2, None).await;
+        // A name that ends in .docx means a document of Word, whatever type is chosen.
+        self.save_as(Some("both.docx"), 0, None).await;
         title(&third, "both.docx").await;
         self.page(&third, "with nothing left to save", changed, json!(0)).await;
         self.expect(fs::read(self.folder.join("both.wn")).ok() == Some(own), "its first file stays");

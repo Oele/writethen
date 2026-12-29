@@ -117,6 +117,11 @@ pageTest("a file's name gets the extension of its type", async (tab) => {
     assert.equal((await save()).name, saved);
     await becomes("the title", () => tab.title(), `${saved} – WriteThen`);
   }
+  // One that ends as those of another type do means that type.
+  await tab.menu("File", "Save As…");
+  await nameField(tab).fill("Letter.RTF");
+  const { name, content: rtf } = await save();
+  assert.deepEqual([name, rtf.toString("latin1", 0, 5)], ["Letter.RTF", "{\\rtf"]);
   // Nor does a document of an old Mac, which has no extension, go without one.
   const { content } = await tab.saved(() => tab.press("⌘s"));
   await tab.choose("#file", "Old letter", content);

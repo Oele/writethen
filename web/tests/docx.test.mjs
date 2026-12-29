@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { asProgram } from "./menus.mjs";
-import { becomes, crash, drop, pageTest, png } from "./page.mjs";
+import { SAVE, becomes, crash, drop, pageTest, png } from "./page.mjs";
 import { held } from "./site.mjs";
 
 /** With a heading, tracked changes, two comments, a table, a footer, a PNG picture and one that nobody can show. */
@@ -381,4 +381,50 @@ pageTest("a document of Word dropped on the window, and one that cannot be read"
   await tab.asked("WriteThen cannot save everything that is in “more.docx”.");
   assert.match(await more(tab), /what could not be read of the damaged file/);
   await tab.answer("Cancel");
+});
+
+pageTest("Save still works after a message came while it asked for a name", async (tab) => {
+  await tab.type("Alpha");
+  // The pictures of a file take the browser a moment.
+  await tab.page.evaluate(() => {
+    const decode = window.createImageBitmap;
+    window.createImageBitmap = async (...given) => {
+      await new Promise((then) => (window.goes = then));
+      return decode(...given);
+    };
+  });
+  await tab.choose("#insert-file", "letter.docx", letter);
+  await becomes("it is being read", () => tab.page.evaluate(() => typeof window.goes), "function");
+  await tab.press("⌘s");
+  await becomes("Save asks for a name", () => tab.dialog.locator("input:not([type=radio])").count(), 1);
+  // Then the pictures are there, and the message about the file.
+  for (;;) {
+    await tab.page.evaluate(() => window.goes());
+    if ((await tab.asks()) === TOLD) break;
+    await new Promise((then) => setTimeout(then, 50));
+  }
+  await tab.answer("OK");
+  await becomes("no dialog", () => tab.asks(), null);
+  // Save asks again.
+  await tab.press("⌘s");
+  await becomes("Save asks for a name", () => tab.dialog.locator("input:not([type=radio])").count(), 1);
+});
+
+pageTest("Cancel keeps what was typed before the file of a window was there", async (tab) => {
+  const asked = [];
+  let come;
+  const read = new Promise((then) => (come = then));
+  held.set("opened", () => ({ file: 1, name: "letter.docx" }));
+  held.set("read", async () => (await read, letter));
+  for (const ask of ["close", "adopt", "save", "write"]) held.set(ask, () => (asked.push(ask), 204));
+  await tab.page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
+  await tab.page.reload();
+  await tab.page.waitForFunction(() => window.writethen);
+  await tab.type("My own words");
+  await tab.shows("My own words");
+  come();
+  await tab.asked(SAVE("Untitled"));
+  await tab.answer("Cancel");
+  await new Promise((then) => setTimeout(then, 1000));
+  assert.deepEqual([asked, await tab.text()], [[], "My own words"]);
 });

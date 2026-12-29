@@ -14,7 +14,7 @@ use gtk::{FileChooserAction, FileChooserNative, FileFilter, ResponseType, gio};
 
 use super::Frame;
 use super::dialogs::tell;
-use crate::ask::{Place, Type, with_extension};
+use crate::ask::{Place, Type, meant, with_extension};
 use crate::files::name;
 use crate::words::say;
 
@@ -111,13 +111,8 @@ pub async fn save(
 /// The type that is meant with a name, where the type was `before` and is `after` now. If the type was
 /// changed and the name still has another one's extension, it is the name to ask for instead.
 fn type_of(name: &str, before: usize, after: usize, types: &[Type]) -> Result<usize, String> {
-    let has = |kind: &Type| name.to_lowercase().ends_with(&kind.extension);
-    match types.iter().position(has) {
-        Some(_) if has(&types[after]) => Ok(after),
-        Some(other) if before == after => Ok(other),
-        Some(_) => Err(with_extension(name, after, types)),
-        None => Ok(after),
-    }
+    let kind = meant(name, after, types);
+    if kind == after || before == after { Ok(kind) } else { Err(with_extension(name, after, types)) }
 }
 
 /// Shows the dialog: what was chosen, or nothing if its window goes first.

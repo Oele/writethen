@@ -158,7 +158,9 @@ final class Document: NSDocument {
         super.updateChangeCount(.changeAutosaved)
         // The user can do nothing about a full disk that does not show when saving, and works on as before.
         guard session.changed, let document = session.unsavedCopy(),
-            let copy = copy ?? (try? UnsavedCopy(in: Recovery.folder, name: displayName, file: fileURL, ofWord: isOfWord))
+            let copy = copy
+                ?? (try? UnsavedCopy(
+                    in: Recovery.folder, name: displayName, file: fileURL, read: fileModificationDate, ofWord: isOfWord))
         else { return completionHandler(nil) }
         self.copy = copy
         Recovery.disk.async {

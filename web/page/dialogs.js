@@ -24,6 +24,8 @@ export let dismiss = () => {};
 
 /** `name` is what a screen reader calls it; without one it is a message, which is read out. */
 function show(name, content, buttons = ["Cancel", "OK"]) {
+  // Who waits for the one that is open would wait for ever.
+  dismiss();
   return new Promise((resolve) => {
     // By itself a screen reader reads no table when a dialog opens.
     const table = content.find((part) => part.tagName === "TABLE");
@@ -454,6 +456,11 @@ export function withExtension(name, type) {
   const has = TYPES.find(({ extension }) => name.length > extension.length && name.toLowerCase().endsWith(extension));
   return (has ? name.slice(0, -has.extension.length) : name) + TYPES[type].extension;
 }
+/** The type that is meant with a name, where `type` was chosen: a name that ends as those of another one do means that. */
+export function meant(name, type, classic) {
+  const ends = ({ extension }) => name.toLowerCase().endsWith(extension);
+  return ends(TYPES[type]) ? type : ((classic ? TYPES : MODERN).find(ends)?.number ?? type);
+}
 /** The name of a file of that type: one that has some extension stays as it is. */
 export const fileName = (name, type = 0) => (/\.\w+$/.test(name) ? name : withExtension(name, type));
 
@@ -479,7 +486,8 @@ export async function saveDialog(name, classic, type, own, asksName = true) {
   input.setSelectionRange(0, input.value.lastIndexOf(".")); // What is typed takes the place of the name alone.
   if ((await shown) !== "Save") return null;
   const [given, chosen] = [input.value.trim(), kinds[types.findIndex((t) => t.firstChild.checked)].number];
-  return given ? { name: fileName(given, chosen), type: chosen } : null;
+  const means = meant(given, chosen, classic);
+  return given ? { name: fileName(given, means), type: means } : null;
 }
 
 /** Insert Date/Time… in Modern: one of the forms of dates.js, those as text or those of a marker. */

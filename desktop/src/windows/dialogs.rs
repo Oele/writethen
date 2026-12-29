@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::IDCANCEL;
 use windows::core::{HSTRING, Interface, PCWSTR, Result, w};
 
 use super::{Frame, turns};
-use crate::ask::{Place, Type, with_extension};
+use crate::ask::{Place, Type, meant, with_extension};
 use crate::files::name;
 use crate::words::say;
 
@@ -103,7 +103,7 @@ pub async fn save(
             }
         };
         let (path, number) = turns::apart(ask).await?.ok()?;
-        kind = (number as usize).clamp(1, types.len()) - 1;
+        kind = meant(&name(&path), (number as usize).clamp(1, types.len()) - 1, types);
         if !used(&path, kind) {
             return Some(Place { path, kind });
         }

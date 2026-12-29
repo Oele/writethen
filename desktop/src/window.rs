@@ -673,6 +673,12 @@ impl Window {
                     let what = format!("“{}” cannot be opened from where it was dragged.", name(path));
                     dialogs::tell(Some(&self), &what, "Choose Open… in the File menu instead.").await;
                 }
+                // A document has one window.
+                let (shown, there): (Vec<_>, Vec<_>) =
+                    there.into_iter().partition(|path| app.in_use(path).is_some());
+                if let Some(window) = shown.last().and_then(|path| app.in_use(path)) {
+                    window.present();
+                }
                 let given = there.into_iter().map(|path| {
                     let (name, kind) = (name(&path), system::kind(&path));
                     json!({ "file": app.files.borrow_mut().add(path), "name": name, "type": kind })

@@ -54,8 +54,9 @@ public final class UnsavedCopy: @unchecked Sendable {
     /// What is being written. A program that is killed meanwhile leaves it.
     private static func newFile(_ url: URL) -> URL { url.appendingPathExtension("new") }
 
-    /// A place for the copy of another document; `file` is the one it was saved in, `ofWord` if that is a .docx.
-    public init(in folder: URL, name: String, file: URL?, ofWord: Bool = false) throws {
+    /// A place for the copy of another document; `file` is the one it was saved in, `ofWord` if that is a .docx. `read`
+    /// is the file's date when the document was read from it or saved there: another program may have changed it since.
+    public init(in folder: URL, name: String, file: URL?, read: Date? = nil, ofWord: Bool = false) throws {
         let alone: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: alone)
         // Where the folder was there already.
@@ -67,7 +68,9 @@ public final class UnsavedCopy: @unchecked Sendable {
         try? here.setResourceValues(values)
         #endif
         url = folder.appendingPathComponent(UUID().uuidString).appendingPathExtension("wn")
-        about = About(format: ofWord ? 2 : 1, name: name, file: file.flatMap(Original.init))
+        var original = file.flatMap(Original.init)
+        if let read { original?.changed = read }
+        about = About(format: ofWord ? 2 : 1, name: name, file: original)
         let path = Self.aboutFile(url).path
         lock = open(path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteUnknown) }

@@ -6,7 +6,7 @@ import { drawView, handlesOf } from "./draw.js";
 import {
   DOCX, WORD, aboutDialog, alertBox, bordersDialog, caseDialog, colourDialog, countDialog, dateDialog, dateFormDialog, dismiss,
   fileName, focusText, focusTextAgain, lineDialog, linesDialog, lookDialog, pageDialog, pageSetupDialog,
-  paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, typeFor, windowsDialog, withExtension,
+  meant, paragraphSpaceDialog, pickFile, preferencesDialog, saveDialog, sizeDialog, tableDialog, typeFor, windowsDialog, withExtension,
 } from "./dialogs.js";
 import { buildClipboard } from "./clipboard.js";
 import { dateForms, insertDate, setClock } from "./dates.js";
@@ -673,7 +673,8 @@ async function leave() {
   const ask = preferences().classic ? [`Save changes to the WriteNow document “${name}” before closing?`]
     : [`Do you want to save the changes to “${name}”?`, named ? "If you do not, what you changed since you last saved it is lost." : "If you do not, all that you wrote in it is lost."];
   const answer = await alertBox(ask[0], ["Save", "Don’t Save", "Cancel"], ask[1]);
-  return answer === "Save" ? save() : answer === "Don’t Save";
+  // The file may take a while, and what is typed meanwhile is not in it.
+  return answer === "Save" ? (await save()) && leave() : answer === "Don’t Save";
 }
 /** In a program: an empty window takes a file, else it gets one of its own. */
 const inWindow = (file) => (untouched() ? open(file) : host.show(file));
@@ -1031,10 +1032,11 @@ async function saveOnDisk(bytes, agree) {
 }
 /** The document goes on in a file that the browser's dialog asks for: whether it does, or undefined if the browser has
     no such dialog after all. */
-async function goOn(bytes, proposed, isWord, agree) {
-  const chosen = await putWhere(bytes, proposed, isWord ? WORD : 0, true);
+async function goOn(bytes, proposed, isWord, agree, handle) {
+  const chosen = await putWhere(bytes, proposed, isWord ? WORD : 0, true, handle);
   if (!chosen) return chosen === null ? false : undefined;
   if (chosen === onDisk) return saveNow();
+  if (chosen.type !== undefined) return saveAsNow(false, chosen);
   [name, named, word, onDisk] = [chosen.handle.name, true, isWord, chosen];
   refresh();
   return markSaved(agree);
@@ -1042,8 +1044,9 @@ async function goOn(bytes, proposed, isWord, agree) {
 /** Asks with the browser's dialog where a file goes, of a type of `saveDialog`, and puts it there: the file (disk.js),
     null if it did not come to that, or undefined if the browser refuses the dialog. All other questions come before, as
     that dialog empties a file that is there. `goesOn` is whether the document goes on in it: then the answer can be
-    its present file too, `onDisk`, in which nothing was written. */
-async function putWhere(content, proposed, type, goesOn) {
+    its present file too, `onDisk`, in which nothing was written. A file whose name means another type has nothing in
+    it yet either: it comes with its `name` and `type`, for `saveAsNow` to go on with, and then it is the `ready` one. */
+async function putWhere(content, proposed, type, goesOn, ready) {
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
   if (!goesOn && proposed === onDisk?.handle.name) {
     const [, stem, extension] = /^(.*?)(\.\w+)?$/s.exec(proposed);
@@ -1052,14 +1055,16 @@ async function putWhere(content, proposed, type, goesOn) {
   const before = onDisk && (await fileOf(onDisk.handle).then(contents).catch(() => null));
   for (;;) {
     // The browser shows it only if something was clicked or typed in the last seconds.
-    if (navigator.userActivation?.isActive === false
+    if (!ready && navigator.userActivation?.isActive === false
       && (await alertBox(`Do you want to save the changes to “${name}”?`, ["Save", "Cancel"])) !== "Save") return null;
-    const handle = await pickPlace(proposed, typeFor(type, preferences().classic), onDisk?.handle);
+    const { classic } = preferences();
+    const handle = ready ?? (await pickPlace(proposed, typeFor(type, classic), onDisk?.handle));
     if (!handle) return handle;
-    const file = { handle };
+    ready = null;
+    const [file, means] = [{ handle }, meant(handle.name, type, classic)];
     if (onDisk && (await handle.isSameEntry(onDisk.handle))) {
       if (before && !(await writeFile(file, before, true))) {
-        if (goesOn && (type === WORD) === word) return onDisk;
+        if (goesOn && (means === WORD) === word) return onDisk;
         await alertBox("That document is currently in use. Save with a different name.", ["OK"]);
         continue;
       }
@@ -1068,6 +1073,7 @@ async function putWhere(content, proposed, type, goesOn) {
       tellChanges();
       recovery.touched();
     }
+    if (means !== type) return { handle, name: handle.name, type: means };
     let answer;
     do {
       const wrong = await writeFile(file, bytes, true);
@@ -1100,11 +1106,11 @@ async function forWord(name, replaces, sure) {
   return { bytes };
 }
 
-/** Puts a copy where Save As… was told to: whether that worked, or undefined as `goOn`. */
+/** Puts a copy where Save As… was told to: whether that worked, or undefined as `goOn`, or a file as `putWhere`. */
 async function putCopy(chosen, copy, type) {
   if (writes()) {
-    const put = await putWhere(copy, chosen.name, chosen.type, false);
-    return put && true;
+    const put = await putWhere(copy, chosen.name, chosen.type, false, chosen.handle);
+    return put?.type === undefined ? put && true : put;
   }
   const wrong = host?.write(chosen, copy, false);
   if (wrong) return failed(wrong);
@@ -1113,15 +1119,16 @@ async function putCopy(chosen, copy, type) {
 }
 /** In a format that a document cannot go on in it saves a copy: the document keeps its name and its changes
     (spec/export.md). In Modern an RTF copy that has all of a document without a file will do for its file, and a
-    document goes on in a .docx. `another` is to be made of its own .docx, for it to go on in, also in Classic. */
-async function saveAsNow(another = false) {
+    document goes on in a .docx. `another` is to be made of its own .docx, for it to go on in, also in Classic. `given`
+    is what was chosen already. */
+async function saveAsNow(another = false, given = null) {
   const { classic } = preferences();
   const inWord = another || !classic;
   const proposed = another ? say(`${name.replace(/\.docx$/i, "")} copy`) : name;
   // The browser's dialog asks for the name, and does not tell which of two types with the same extension was chosen.
   const asks = writes();
-  const chosen = asks && another ? { name: withExtension(proposed, WORD), type: WORD }
-    : await saveDialog(proposed, classic, word && inWord ? WORD : 0, !word ? 0 : inWord ? WORD : null, !asks);
+  const chosen = given ?? (asks && another ? { name: withExtension(proposed, WORD), type: WORD }
+    : await saveDialog(proposed, classic, word && inWord ? WORD : 0, !word ? 0 : inWord ? WORD : null, !asks));
   if (!chosen) return false;
   const isWord = chosen.type === WORD;
   if (chosen.type === 0 || (isWord && inWord)) {
@@ -1129,9 +1136,13 @@ async function saveAsNow(another = false) {
     if (another && host) session.call("docx_agreed", 0);
     const made = await make(isWord, chosen.name, !!chosen.own, another && !host);
     if (made.copy && chosen.own) return saveAsNow(true);
-    if (made.copy && (await putCopy(chosen, made.copy, DOCX)) === undefined) return saveAsNow(another);
+    if (made.copy) {
+      const put = await putCopy(chosen, made.copy, DOCX);
+      if (put === undefined) return saveAsNow(another);
+      if (put?.handle) return saveAsNow(false, put);
+    }
     if (!made.bytes) return false;
-    if (asks) return (await goOn(made.bytes, chosen.name, isWord, made.agree)) ?? saveAsNow(another);
+    if (asks) return (await goOn(made.bytes, chosen.name, isWord, made.agree, chosen.handle)) ?? saveAsNow(another);
     const wrong = host?.write(chosen, made.bytes, true);
     if (wrong) return failed(wrong);
     [name, named, word, onDisk] = [chosen.name, true, isWord, null];
@@ -1154,6 +1165,7 @@ async function saveAsNow(another = false) {
   if (!host) session.call("saving", 1);
   const put = await putCopy(chosen, copy, type);
   if (put === undefined) return saveAsNow();
+  if (put?.handle) return saveAsNow(false, put);
   if (!put) return false;
   if (said) await alertBox(said, ["OK"]);
   if (said || named || classic || chosen.type !== 5) return false;
@@ -1577,8 +1589,8 @@ focusText();
 window.writethen = { get session() { return session; }, get view() { return view; }, get landing() { return landing; }, act, clipboard, pages };
 const asked = await host?.opened();
 if (asked?.back) await recovery.bring(asked.back);
-// A window that was opened for a file is of no use without it.
-else if (asked && !(await open(asked))) host.close();
+// A window that was opened for a file is of no use without it, unless somebody wrote in it meanwhile.
+else if (asked && !(await open(asked)) && untouched()) host.close();
 if (!host) await (looking = recovery.look());
 firstLook();
 // For the guesses in the menu of a right click, which does not wait for them.

@@ -139,6 +139,12 @@ pub struct Place {
     pub kind: usize,
 }
 
+/// The type that is meant with a name, where one was chosen: a name that ends as those of another do means that one.
+pub fn meant(name: &str, chosen: usize, types: &[Type]) -> usize {
+    let has = |kind: &Type| name.to_lowercase().ends_with(&kind.extension);
+    if has(&types[chosen]) { chosen } else { types.iter().position(has).unwrap_or(chosen) }
+}
+
 /// A name with the extension of its type in the place of another type's.
 pub fn with_extension(name: &str, wanted: usize, types: &[Type]) -> String {
     let stem = types.iter().find_map(|kind| {
