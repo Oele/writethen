@@ -195,6 +195,8 @@ export function preview(session) {
   const printed = session.json("print_json");
   const [width, height] = printed.paper;
   const count = printed.pages.length;
+  // Page Setup can have them begin with another number than 1.
+  const last = printed.pages.at(-1).number;
   const box = document.getElementById("preview");
   let { view, facing } = kept;
   let [first, whole, tool] = [session.call("selection_page"), null, "zoom"];
@@ -286,7 +288,7 @@ export function preview(session) {
         Object.assign(canvas.style, { left: "", top: "" });
         layer.replaceChildren(canvas);
         length.style.height = "0";
-        dress(place, { textContent: `Page ${printed.pages[whole].number} of ${count}` });
+        dress(place, { textContent: `Page ${printed.pages[whole].number} of ${last}` });
         return;
       }
       const size = shown?.pages[0]?.rect.width;
@@ -302,7 +304,7 @@ export function preview(session) {
       length.style.height = `${(shown.rows - shown.visible) * STEP}px`;
       const from = printed.pages[shown.pages[0].page].number;
       const to = printed.pages[shown.pages.at(-1).page].number;
-      dress(place, { textContent: from === to ? `Page ${from} of ${count}` : `Pages ${from}–${to} of ${count}` });
+      dress(place, { textContent: from === to ? `Page ${from} of ${last}` : `Pages ${from}–${to} of ${last}` });
       if (Math.round(sheets.scrollTop / STEP) !== shown.row) sheets.scrollTop = shown.row * STEP;
     };
     sheets.onscroll = () => {

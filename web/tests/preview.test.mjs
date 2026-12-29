@@ -174,3 +174,16 @@ pageTest("printing says that it is at work when that lasts", async (tab) => {
   await tab.press("Enter");
   await tab.page.locator("#preview").waitFor({ state: "hidden" });
 });
+
+pageTest("Print Preview says the numbers that are on the pages", async (tab) => {
+  await tab.press("⇧⌘b", "⇧⌘b", "⇧⌘u");
+  await tab.field("Starting page number").fill("5");
+  await tab.answer("OK");
+  await tab.press("⇧⌘p");
+  const { pages, press, says } = panel(tab);
+  await pages("the last", [7]);
+  await says("Page 7 of 7");
+  await press("Two Pages");
+  await tab.press("Home");
+  await says("Pages 5–6 of 7");
+}, { width: 900 });

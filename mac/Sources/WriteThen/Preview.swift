@@ -223,8 +223,9 @@ final class PreviewSheets: NSView {
         let pages = whole.map { [$0] } ?? shown?.pages.map { $0.page } ?? []
         guard let from = pages.first, let to = pages.last else { return "" }
         let (a, b) = (printed.pages[from].number, printed.pages[to].number)
-        let count = printed.pages.count
-        return (a == b ? "Page \(a) of \(count)" : "Pages \(a)–\(b) of \(count)").said
+        // Page Setup can have them begin with another number than 1.
+        let last = printed.pages.last?.number ?? b
+        return (a == b ? "Page \(a) of \(last)" : "Pages \(a)–\(b) of \(last)").said
     }
 
     /// Follows the window as it is scrolled.

@@ -356,8 +356,13 @@ extension SelfTest {
             expect(Preview.content == nil && !window.isVisible, "\(sign) closes it")
         }
         let (other, its) = try new("Closed under it")
+        var setup = its.session.pageSetup
+        setup.firstPage = 5
+        its.act { self.expect($0.setPageSetup(setup), "a document that begins with page 5") }
         choose("File", "Print Preview", in: its)
         wait { Preview.sheets != nil }
+        let places = Preview.sheets?.places ?? ""
+        expect(places == "Page 5 of 5".said, "the numbers that are on the pages: \(places)")
         let window = Preview.content?.window
         other.close()
         wait()
