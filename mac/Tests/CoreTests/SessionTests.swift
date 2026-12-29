@@ -42,6 +42,27 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(Session(measurer: Even()).reading.lines, [NSRange(location: 0, length: 0)])
     }
 
+    func testWhereSomebodyListensAParagraphIsReadInOnePiece() {
+        let session = Session(measurer: Even())
+        asWideAsDrawn(session)
+        session.type(String(repeating: "word ", count: 40) + "\rend")
+        let page = session.reading
+        XCTAssertGreaterThan(page.text.split(separator: "\n").count, 3)
+        session.setReads(on: true)
+        let whole = session.reading
+        XCTAssertEqual(whole.text, String(repeating: "word ", count: 40) + "\nend")
+        XCTAssertEqual(whole.lines.count, page.lines.count)
+        XCTAssertEqual(whole.lines.first?.location, 0)
+        XCTAssertEqual(whole.lines.last, NSRange(location: 201, length: 3))
+        XCTAssertEqual(whole.line(of: whole.lines[1].location), 1)
+        XCTAssertEqual(whole.line(of: whole.lines[1].location - 1), 0)
+        // Up to the last page there is more than one of them, and only so many.
+        for _ in 0..<400 { _ = session.key("Return") }
+        XCTAssertGreaterThan(session.reading.text.utf16.count, 300)
+        session.setReads(on: false)
+        XCTAssertLessThan(session.reading.text.utf16.count, 100)
+    }
+
     func testHowLettersLookIsSaid() {
         let session = Session(measurer: Even())
         func said(_ change: (Session) -> Void) -> String? {
