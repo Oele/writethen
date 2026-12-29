@@ -1,6 +1,7 @@
 //! Files that WriteThen cannot read: what they are, as far as that shows, and what somebody can do who has one.
 
 use crate::docx_read::{self, Refusal};
+use crate::text_file::text_of;
 
 /// Where the file was to go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,15 +85,10 @@ const UNKNOWN: Told = (
     "If another program can open it, save it there as Word (.docx), RTF or text. WriteThen can open the file that this makes.",
 );
 
-/// Whether a file has nothing but text in it.
-fn is_text(data: &[u8]) -> bool {
-    data.iter().all(|b| *b >= 32 || matches!(b, 9 | 10 | 12 | 13))
-}
-
-/// What to say of a file that is no document WriteThen reads: that, and what to do. Nothing if it is text, which can
-/// be taken as it is.
+/// What to say of a file that is no document WriteThen reads: that, and what to do. Nothing if it is text, which
+/// [`text_of`] gives.
 pub fn told(name: &str, data: &[u8], to: Use) -> Option<(String, &'static str)> {
-    if is_text(data) && !data.starts_with(b"%PDF-") {
+    if text_of(data).is_some() && !data.starts_with(b"%PDF-") {
         return None;
     }
     let holds = |part: &[u8]| data.windows(part.len()).any(|w| w == part);

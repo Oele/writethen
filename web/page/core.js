@@ -345,6 +345,10 @@ export async function loadCore(url, stopped) {
     static toldOf(name, bytes, to) {
       return JSON.parse(withString(name, (s) => withBytes(bytes, (p, n) => take(wasm.wt_told_of_file(s, p, n, to)))));
     }
+    /** The text of a text file, in whichever way its letters were written; null if it has anything else in it. */
+    static textOf(bytes) {
+      return withBytes(bytes, (p, n) => take(wasm.wt_text_of_file(p, n)));
+    }
     /** A new document that starts with what another's `bytes("default_document")` was; null if it was
         not that. */
     static startingWith(bytes) {

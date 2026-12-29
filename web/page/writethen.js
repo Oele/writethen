@@ -850,21 +850,11 @@ window.launchQueue?.setConsumer(async ({ files }) => {
   open(await fileOf(files[0]), files[0]);
 });
 
-/** A text file's text, in UTF-8 or else Mac OS Roman; null for a file with other bytes in it. */
-function textOf(bytes) {
-  if (bytes.some((b) => b < 32 && ![9, 10, 12, 13].includes(b))) return null;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder("macintosh").decode(bytes);
-  }
-}
-
-/** The same of a file that was to be read; for another kind it says what that is, and what to do (core/src/foreign.rs). */
+/** The text of a file that was to be read; for another kind it says what that is, and what to do (core/src/foreign.rs). */
 async function textIn(file, bytes, to) {
   const told = Session.toldOf(file.name, bytes, to);
   if (told) await alertBox(told[0], ["OK"], told[1]);
-  return told ? null : textOf(bytes);
+  return told ? null : Session.textOf(bytes);
 }
 
 /** Whether a text file's lines were broken by hand: true, false, or null for Cancel. WriteNow asks it of every text; in
@@ -1203,7 +1193,7 @@ const showFind = buildFind($("find"), (...args) => {
   if (!view.alert) reader.tellSelected();
 }, focusText, MAC);
 
-const spelling = buildSpelling($("spelling"), Session, () => (over ? null : session), act, textOf, focusText, MAC);
+const spelling = buildSpelling($("spelling"), Session, () => (over ? null : session), act, focusText, MAC);
 spelling.ready(session);
 
 /** A file as a document to merge; an alert, and null, if it is none. */
@@ -1533,6 +1523,8 @@ window.addEventListener("keydown", (e) => {
   if ("zy".includes(key) && e.target.matches?.(isTyped)) return;
   e.preventDefault();
   if ($("dialog").open || !$("preview").hidden || !$("context").hidden || document.querySelector(".menu.open")) return;
+  // What was typed for the line spacing is saved too.
+  if (e.target.closest?.("#ruler")) focusText();
   keys.dispatchEvent(new KeyboardEvent(e.type, e));
 });
 

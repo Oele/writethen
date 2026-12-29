@@ -62,6 +62,11 @@ public final class Session {
         return told.flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
     }
 
+    /// The text of a text file, in whichever way its letters were written; nil if it holds anything else.
+    public static func text(in file: Data) -> String? {
+        file.withUnsafeBytes { taken(wt_text_of_file($0.bindMemory(to: UInt8.self).baseAddress, $0.count)) }
+    }
+
     /// A new document that starts with what another's `defaultDocument` was; nil if it was not that.
     public convenience init?(startingWith document: Data, measurer: TextMeasurer) {
         let measured = MeasuredText(measurer)

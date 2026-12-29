@@ -369,7 +369,7 @@ final class SelfTest {
         Panels.spelling.removeWords()
         expect(WordLists.name == nil, "Remove takes it away")
         checkInDutch(controller)
-        withoutADocument()
+        withoutADocument(beside: controller)
         controller.comeToFront()
         Panels.spelling.panel.close()
 
@@ -681,8 +681,8 @@ final class SelfTest {
         eachInItsLanguage(controller, check: check)
     }
 
-    /// The words in Check Spelling go with the document that they were for.
-    private func withoutADocument() {
+    /// The words in Check Spelling go with the document that they were for; what is learned there counts in the others.
+    private func withoutADocument(beside other: DocumentWindowController) {
         let document = Document()
         document.makeWindowControllers()
         document.showWindows()
@@ -697,6 +697,11 @@ final class SelfTest {
         let guess = controller.session.spellingState.guesses.last ?? ""
         let titles = { buttons(in: Panels.spelling.panel.contentView) }
         expect(!guess.isEmpty && titles().contains(guess), "Check Spelling has a guess: \(guess) in \(titles())")
+        Panels.spelling.run(.learn)
+        expect(other.session.learnedWords.contains("lettr"), "the other document knows it too: \(other.session.learnedWords)")
+        Panels.spelling.run(.forget)
+        expect(!other.session.learnedWords.contains("lettr"), "and has forgotten it: \(other.session.learnedWords)")
+        Panels.spelling.run(.check)
         document.close()
         expect(Panels.spelling.isOpen && !titles().contains(guess), "and without the document none: \(titles())")
     }

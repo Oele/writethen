@@ -3,6 +3,8 @@
 
 /// No program breaks lines that are shorter than this, or leaves longer ones, when it breaks them by hand.
 const USUAL: std::ops::RangeInclusive<usize> = 40..=100;
+/// Hardly a word is longer: what is may be an address on the Web, which has a line of its own in a list.
+const LONGEST_WORD: usize = 25;
 /// How much of the text is shown with the question.
 const SAMPLE_LINES: usize = 6;
 
@@ -48,6 +50,12 @@ impl LineBreaks {
         for pair in lines.windows(2).filter(|pair| pair.iter().all(|line| !line.trim().is_empty())) {
             let word = pair[1].split_whitespace().next().unwrap_or("");
             pairs += 1;
+            // Nor do lines with fields go on, however alike they are in length.
+            let inside = word.trim_end_matches(|c: char| !c.is_alphanumeric());
+            let has_fields = pair[1].trim().contains('\t') || inside.contains([',', ';', '@']);
+            if has_fields || word.chars().count() > LONGEST_WORD {
+                continue;
+            }
             full += usize::from(length(pair[0]) + 1 + word.chars().count() > longest);
             small += usize::from(word.starts_with(char::is_lowercase));
         }
@@ -93,6 +101,12 @@ mod tests {
             "One\n\nTwo\n\nThree",
             "Milk\nBread\nA pound of apples",
             "Name\tCity\nAnn\tParis\nBob\tRome",
+            "https://example.com/a-page-with-a-long-name\nhttps://example.com/another-long-name\n\
+                https://example.com/and-one-page-more\nhttps://example.com/the-last-of-these-pages",
+            "ann@example.com,Ann Alder,12 Long Street\nbob@example.com,Bob Birch,1 Short Street\n\
+                cas@example.com,Cas Cedar,5 Other Street\ndee@example.com,Dee Elder,9 Little Lane",
+            "de-1001\tblue garden chair\t25.00 euros each\nde-1002\tgreen garden chair\t25.00 euros each\n\
+                de-1003\tyellow garden chair\t27.00 euros each\nde-1004\tred garden chair\t27.00 euros each",
         ] {
             assert_eq!(told(list), Some(false), "{list}");
         }

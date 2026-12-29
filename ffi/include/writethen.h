@@ -69,6 +69,9 @@ bool wt_is_older(const uint8_t *data, size_t len);
    nothing); NULL if it holds nothing but text. to: 0 it was to be opened, 1 to go into the text, 2
    something else. Free it with wt_string_free. */
 char *wt_told_of_file(const char *name, const uint8_t *data, size_t len, uint8_t to);
+/* The text of a text file as UTF-8, whether it was written so, as UTF-16, or with a byte for each character
+   as Windows or the Macintosh had them; NULL if it holds anything else. Free it with wt_string_free. */
+char *wt_text_of_file(const uint8_t *data, size_t len);
 /* A new document after the default one, from wt_default_document's bytes; NULL as above. */
 WtSession *wt_session_new_from(const uint8_t *data, size_t len, WtMetrics metrics);
 /* A text file, as UTF-8. Each line is a paragraph; with line_breaks not 0 its lines were broken by

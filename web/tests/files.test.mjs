@@ -228,6 +228,17 @@ pageTest("opening a text file, whose lines tell whether they were broken by hand
   await tab.shows(JOINED + EACH);
 });
 
+pageTest("text files of Windows and the Macintosh, with their letters", async (tab) => {
+  for (const [text, bytes] of [
+    ["Zoë has € 1", Buffer.from("\ufeffZoë has € 1", "utf16le")],
+    ["Zoë has € 2", Buffer.from("Zo\xeb has \x80 2", "latin1")],
+    ["Zoë has £ 3", Buffer.from("Zo\x91 has \xa3 3", "latin1")],
+  ]) {
+    await tab.choose("#file", "note.txt", bytes);
+    await tab.shows(text);
+  }
+});
+
 pageTest("opening a text file in Classic, with and without line breaks", async (tab) => {
   const file = "Line one\nLine two\n\nLine four";
   await tab.choose("#file", "notes.txt", file);

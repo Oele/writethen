@@ -107,6 +107,9 @@ export function buildRuler(place, act) {
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && e.target === spacing) spacing.number = shown.spacing;
   }, true);
+  // A press elsewhere sets what was typed before it does anything: it is not for the paragraph that is clicked, or for all
+  // that a menu selects.
+  window.addEventListener("pointerdown", (e) => document.activeElement === spacing && e.target !== spacing && focusText(), true);
   spacing.addEventListener("change", () => {
     if (spacing.number === null) spacing.number = shown.spacing;
     else act((s) => s.call("ruler_spacing", spacing.number, 0));

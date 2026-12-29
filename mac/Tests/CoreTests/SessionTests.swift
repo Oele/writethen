@@ -604,6 +604,12 @@ final class SessionTests: XCTestCase {
         XCTAssertEqual(told?.count, 2)
     }
 
+    func testTheTextOfAFile() {
+        XCTAssertEqual(Session.text(in: Data([0x4a, 0x6f, 0x73, 0xe9, 0x0d, 0x0a])), "José\r\n")
+        XCTAssertEqual(Session.text(in: Data("\u{feff}Name".utf8)), "Name")
+        XCTAssertNil(Session.text(in: Data([0, 1, 2])))
+    }
+
     func testTheRegion() {
         let paper = { (session: Session) in [session.pageSetup.paperWidth, session.pageSetup.paperHeight] }
         XCTAssertEqual(paper(Session(measurer: Even())), [612, 792])

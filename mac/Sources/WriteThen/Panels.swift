@@ -364,6 +364,8 @@ final class SpellingPanel: ToolPanel {
         }
         if action == .learn || action == .forget {
             UserDefaults.standard.set(front.session.learnedWords, forKey: Self.kept)
+            // The other documents know them too: what one of those learns next is kept instead of this.
+            Self.prepareAll()
         }
         update()
     }

@@ -52,6 +52,27 @@ pageTest("Check Spelling… from word to word", async (tab) => {
   await becomes("after a reload", async () => { const [word, guesses] = await shown(tab); return [word, guesses.split(" ")[0]]; }, ["wrod", "word"]);
 });
 
+pageTest("what two tabs learn is all kept", async (tab, open) => {
+  const start = async (page, text) => {
+    await page.type(text);
+    await page.press("⌘Home", "⌘e");
+  };
+  const learns = async (page, word) => {
+    await becomes("the word", async () => (await shown(page))[0], word);
+    await press(page, "Learn");
+  };
+  await start(tab, "zork blarf frobz");
+  await learns(tab, "zork");
+  const other = await open();
+  await start(other, "zork quuxy blarf");
+  await learns(other, "quuxy");
+  await learns(other, "blarf");
+  // Here "blarf" was found before the other tab learned it, and "frobz" is new to both.
+  await press(tab, "Check");
+  await learns(tab, "frobz");
+  assert.deepEqual((await tab.page.evaluate(() => localStorage["writethen.learned"])).trim().split("\n"), ["blarf", "frobz", "quuxy", "zork"]);
+});
+
 for (const look of ["Modern", "Classic"]) pageTest(`the panel's buttons keep their place however many guesses there are, in ${look}`, async (tab) => {
   const { page } = tab;
   await tab.look(look);

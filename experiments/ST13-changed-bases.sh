@@ -28,6 +28,10 @@
 #               source: does One stay based on Two, and does Two become based on One?
 #   importnext  a source with One and Two, whose Next paragraph use is One; a new document with One
 #               and Two without; Import Styles…; Edit Two: Next paragraph use held open
+#   importkey   a source with One, 18 points, ⌘5; a new document with Uno, 14 points and the same key, and "Alpha" in
+#               Body Style; Import Styles…; ⌘5; both styles' dialogs photographed, ⌘.
+#   pastekey    the same source, copied; a new document with Uno as above and "Alpha" in Body Style, and a second
+#               paragraph into which the copy is pasted; a click in "Alpha", ⌘5; the dialogs as above
 #   nextgone    One, and Two with One as its Next paragraph use; One deleted; Edit Two: Next
 #               paragraph use held open, ⌘.
 #   nextbetween "Alpha" and "Charlie"; Alpha in One, 18 points, with Header Style as its Next paragraph
@@ -154,6 +158,14 @@ new18() {
 }
 variant nextbetween 'm type Alpha; m key Return; m type Charlie' 'm click 80 70' 'new18 330' 'm click 300 75' 'm key Return'
 variant nexthand 'm type Alpha' 'new18 330' 'm key alt+a alt+b' "$RIGHT" 'm click 595 75' 'm key Right Right Right Right Right' 'shot hand' 'm key Return' 'm type Bravo'
+KEYED='m submenu 200 9 240 123 410 123; sleep 1.5'
+FIVE='m pick 265 229 265 260; sleep 0.8'
+variant importkey "source_doc '$KEYED; m type One; size 91; $FIVE; $OK'" 'm type Alpha' "$KEYED" 'm type Uno' 'size 75' "$FIVE" \
+  "$OK" 'm submenu 200 9 240 123 410 171; sleep 1; shot body' 'importing' 'shot imported' 'm key alt+5; sleep 1' 'shot pressed' \
+  'edit 237' 'shot first' "$CANCEL" 'edit 253' 'shot second' "$CANCEL" 'edit 269' 'shot third' "$CANCEL"
+variant pastekey "source_doc '$KEYED; m type One; size 91; $FIVE; $OK; m key alt+a alt+c'" 'm type Alpha' "$KEYED" 'm type Uno' \
+  'size 75' "$FIVE" "$OK" 'm submenu 200 9 240 123 410 171; sleep 1' 'm click 300 75' 'm key Return alt+v; sleep 1' 'shot pasted' \
+  'm click 300 75; sleep 1; m key alt+5; sleep 1' 'shot pressed' 'edit 253' 'shot second' "$CANCEL" 'edit 269' 'shot third' "$CANCEL"
 variant nextcell 'm type Alpha' 'new18 346 260' 'm click 300 75' 'm key shift+alt+t; sleep 1.5; m key Return; sleep 1.5' \
   'm click 100 100' 'm type Bravo' 'shot cell' 'm key alt+5' 'm key Right' 'm key Return' 'm type Charlie'
 variant ringfile 'ring_file' 'shot open' 'm hold 200 9 ST13-ringfile-menu 240 123 > /dev/null' \

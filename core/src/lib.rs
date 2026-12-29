@@ -43,6 +43,7 @@ pub mod spelling;
 mod strange;
 pub mod style;
 pub mod table;
+pub mod text_file;
 mod unicode;
 pub mod units;
 pub mod view;

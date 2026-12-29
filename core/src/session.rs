@@ -1259,6 +1259,10 @@ impl<M: Metrics> Session<M> {
         if i < self.spelling.dimmed || self.selection.is_empty() {
             return;
         }
+        // With something else selected, as after Undo, the guesses are another word's.
+        if self.habits == Habits::Today && !self.checks_next() {
+            return self.look_up_selected();
+        }
         self.replace_selection(&guess);
         if self.spelling.check_after_replace {
             self.check_spelling();
@@ -2920,6 +2924,16 @@ impl<M: Metrics> Session<M> {
                     (base, Some(number_of(next, &old)).filter(|&n| n != here).unwrap_or(0));
             }
         }
+        // A key that came along is no longer that of another style (ST13 importkey).
+        let theirs = |n: usize| numbers.contains(&n) || same.iter().any(|&(here, _)| usize::from(here) == n);
+        let sheet = &mut self.rest.styles.0;
+        let came = (1..=sheet.len()).filter(|&n| theirs(n)).filter_map(|n| sheet[n - 1].as_ref());
+        let keys: Vec<u8> = came.map(|s| s.key).filter(|&key| key != 0).collect();
+        for (i, s) in sheet.iter_mut().enumerate() {
+            if let Some(s) = s.as_mut().filter(|s| !theirs(i + 1) && keys.contains(&s.key)) {
+                s.key = 0;
+            }
+        }
         self.follow_styles(&old, &[]);
         self.finish();
     }
@@ -3084,6 +3098,9 @@ impl<M: Metrics> Session<M> {
         for s in self.rest.styles.0.iter_mut().flatten() {
             if s.based_on == number {
                 s.based_on = gone.based_on;
+                // It keeps its look, also when the new base gets another: what it had from the old one it sets itself.
+                s.char_sets |= gone.char_sets;
+                s.para_sets |= gone.para_sets;
             }
             // Next paragraph use becomes This Style (ST13 nextgone).
             if s.next == number {
@@ -5807,7 +5824,11 @@ impl<M: Metrics> Session<M> {
         for n in source.numbers() {
             match source.get(n).map(|s| (s, same(s))) {
                 Some((_, Some(number))) => numbers[usize::from(n)] = number,
-                Some((s, None)) => added.push((n, s.clone())),
+                Some((s, None)) => {
+                    // Its key may be that of a style here, which keeps it (ST13 pastekey).
+                    let is_taken = here.numbers().any(|n| here.get(n).is_some_and(|h| h.key == s.key));
+                    added.push((n, Style { key: if is_taken { 0 } else { s.key }, ..s.clone() }));
+                }
                 None => {}
             }
         }
@@ -7882,6 +7903,72 @@ mod tests {
         assert!(p.runs().iter().all(|r| r.format.italic && !r.format.bold && r.format.style == 0));
     }
 
+    /// The styles of another document can have a key that one here has: with Import Styles that loses it, with Paste it does not.
+    #[test]
+    fn one_style_for_each_key() {
+        let with = |name: &str, key: u8| {
+            let mut s = Session::new(ScreenMetrics::default());
+            s.type_text("alpha");
+            s.new_paragraph_style();
+            s.name_style(name);
+            s.style_dialog.as_mut().unwrap().key = key;
+            s.key("Return").unwrap();
+            s
+        };
+        let keys = |s: &Session<ScreenMetrics>| {
+            let styles = s.styles();
+            let mut keys: Vec<_> =
+                styles.numbers().filter_map(|n| styles.get(n)).map(|s| (s.name.clone(), s.key)).collect();
+            keys.retain(|(name, _)| ["One", "Uno"].contains(&name.as_str()));
+            keys
+        };
+        let mut other = with("One", 0x35);
+        let mut s = with("Uno", 0x35);
+        s.import_styles(other.styles());
+        assert_eq!(keys(&s), [("Uno".to_owned(), 0), ("One".to_owned(), 0x35)]);
+        s.undo();
+        assert_eq!(keys(&s), [("Uno".to_owned(), 0x35)]);
+        other.key("alt+a").unwrap();
+        other.copy();
+        s.set_clipboard(&other.clipboard().unwrap());
+        s.paste();
+        assert_eq!(keys(&s), [("Uno".to_owned(), 0x35), ("One".to_owned(), 0)]);
+        // One that nobody has comes along.
+        let mut s = with("Uno", 0x36);
+        s.set_clipboard(&other.clipboard().unwrap());
+        s.paste();
+        assert_eq!(keys(&s), [("Uno".to_owned(), 0x36), ("One".to_owned(), 0x35)]);
+    }
+
+    /// A style keeps what it had from its base when that is deleted, whatever becomes of the next one.
+    #[test]
+    fn a_style_keeps_its_look_when_its_base_is_deleted() {
+        let mut s = Session::new(ScreenMetrics::default());
+        s.type_text("alpha");
+        let mut made = Vec::new();
+        for size in [18, 0] {
+            s.new_paragraph_style();
+            s.name_style(["One", "Two"][made.len()]);
+            s.choose_base(made.last().copied().unwrap_or(style::BODY));
+            if size > 0 {
+                s.toggle_affects(1);
+                s.size(size);
+            }
+            s.key("Return").unwrap();
+            made.push(s.paragraph_style());
+        }
+        s.edit_delete_style();
+        s.select_listed_style(made[0]);
+        s.delete_listed_style();
+        s.open_style(style::BODY);
+        s.style(StyleCommand::Bold);
+        s.key("Return").unwrap();
+        let two = s.styles().get(made[1]).unwrap();
+        assert_eq!((two.based_on, two.chars.size, two.chars.bold), (style::BODY, 18, true));
+        let run = s.document().body.paragraphs[0].format_at(0).clone();
+        assert_eq!((run.size, run.bold), (18, true));
+    }
+
     /// A new style whose base has gone when its dialog's OK comes, by whatever a shell let through, is
     /// based on none: not on itself, whose number that is by then. After that a change of the style
     /// went round for ever.
@@ -8951,8 +9038,9 @@ mod tests {
                 let name = format!("{experiment} {}", path.file_stem().unwrap().to_string_lossy());
                 // Import Styles… reads another document: see `lab_import_styles`.
                 let of_import = ["US3 redo", "US3 order", "US3 kindpara", "US3 kindchar"];
-                // The document of ST13 ringfile is made of another's.
-                if name.contains("import") || of_import.contains(&&*name) || name == "ST13 ringfile" {
+                // The document of ST13 ringfile is made of another's, and pastekey has two.
+                let of_two = ["ST13 ringfile", "ST13 pastekey"].contains(&&*name);
+                if name.contains("import") || of_import.contains(&&*name) || of_two {
                     continue;
                 }
                 let Ok(data) = std::fs::read(path.with_extension("wn")) else { continue };
@@ -9064,6 +9152,7 @@ mod tests {
             ("US3", "kindchar", "kindchar-source"),
             ("ST13", "importring", "source-importring"),
             ("ST13", "importnext", "source-importnext"),
+            ("ST13", "importkey", "source-importkey"),
         ] {
             let dir = lab.join("docs").join(experiment);
             let (Ok(log), Ok(want), Ok(source)) = (
@@ -9083,7 +9172,8 @@ mod tests {
             // What follows is the dialog's way to the source document.
             session.import_styles(&source.styles);
             assert_eq!(session.undo_item(), "Undo Import Styles"); // US3 import-menu
-            lines[import..].iter().filter(|l| **l == "key\talt+z").for_each(|_| session.undo());
+            let after = lines[import..].iter().filter(|l| ["key\talt+z", "key\talt+5"].contains(l));
+            after.for_each(|line| session.apply(line).unwrap());
             let got = session.document();
             let formats = |story: &Story| -> Vec<(ParaFormat, Vec<CharFormat>)> {
                 story
@@ -9938,6 +10028,25 @@ mod tests {
         s.caret(Position::new(0, 0));
         s.look_up_again();
         assert!(s.selection.is_empty());
+    }
+
+    /// The guesses for one word do not take the place of another that was selected since.
+    #[test]
+    fn spelling_guesses_are_for_their_word() {
+        let mut s = spelling("The quikc brown jmps here.");
+        s.set_habits(Habits::Today);
+        s.check_spelling();
+        s.use_guess(0);
+        assert_eq!((selected_word(&s), s.spelling.guesses.len()), ("jmps", 3));
+        s.undo();
+        assert_eq!(selected_word(&s), "quikc");
+        s.use_guess(0);
+        assert_eq!((selected_word(&s), s.spelling.guesses.clone()), ("quikc", vec!["quick".to_owned()]));
+        s.use_guess(0);
+        assert_eq!(s.story.paragraphs[0].text(), "The quick brown jmps here.");
+        s.select(Selection { anchor: Position::new(0, 0), active: Position::new(0, 15), goal_x: None });
+        s.use_guess(0);
+        assert_eq!(s.story.paragraphs[0].text(), "The quick brown jmps here.");
     }
 
     /// Who did not mean to check goes on where the insertion point was, and no word is lost.

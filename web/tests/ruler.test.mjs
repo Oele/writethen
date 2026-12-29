@@ -194,6 +194,31 @@ pageTest("Return and Escape in the field for the line spacing go back to the tex
   assert.deepEqual([await field.evaluate((input) => input === document.activeElement), await field.inputValue()], [true, "2x"]);
 });
 
+pageTest("a line spacing that was typed is for the paragraph that it was typed for", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("Enter");
+  await tab.type("Bravo");
+  const field = tab.page.getByLabel("Line spacing in points");
+  const heights = async () => (await tab.view()).lines.map((line) => line.height);
+  const typed = async (points) => {
+    await field.click();
+    await field.fill(points);
+  };
+  await typed("30");
+  const [line] = (await tab.view()).lines;
+  const [x, y] = await tab.page.evaluate(({ x, y }) => window.writethen.pages.toScreen(x, y), { x: line.pieces[0].x + 5, y: line.top + 8 });
+  await tab.page.mouse.click(x, y);
+  await becomes("not for the one that is clicked", heights, [16, 30]);
+  await typed("20");
+  await tab.menu("Edit", "Select All");
+  await becomes("nor for all that is selected then", heights, [20, 30]);
+  await tab.press("ArrowLeft", "⌘s");
+  await tab.saved(() => tab.answer("Save"));
+  await typed("25");
+  await tab.saved(() => tab.press("⌘s"));
+  assert.deepEqual([await heights(), await tab.title()], [[25, 30], "Untitled.wn – WriteThen"], "and it is saved");
+});
+
 const spaces = (tab) => tab.page.evaluate(() => window.writethen.view.lines.map((line) => line.top));
 const SPACE = "Space Between Paragraphs…";
 

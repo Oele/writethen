@@ -95,7 +95,10 @@ final class RulerBar: NSView, NSTextFieldDelegate {
         if alignment.selectedSegment != ruler.alignment { alignment.selectedSegment = ruler.alignment }
         let fixed = ruler.fixed ? 1 : 0
         points = ruler.spacing.said
-        if spacing.currentEditor() == nil, spacing.stringValue != points { spacing.stringValue = points }
+        if spacing.currentEditor() == nil {
+            wasTyped = false
+            if spacing.stringValue != points { spacing.stringValue = points }
+        }
         if kind.indexOfSelectedItem != fixed { kind.selectItem(at: fixed) }
     }
 
@@ -110,8 +113,15 @@ final class RulerBar: NSView, NSTextFieldDelegate {
 
     /// The line spacing in words, as the document has it.
     private var points = ""
+    /// Whether something was typed in the field since the keyboard went there, be it the same number.
+    private var wasTyped = false
+
+    func controlTextDidChange(_ notification: Notification) { wasTyped = true }
 
     @objc private func space() {
+        // AppKit also sends this for a field that was only looked at: paragraphs with another spacing keep that.
+        guard wasTyped || spacing.stringValue != points else { return }
+        wasTyped = false
         guard let typed = Double(typed: spacing.stringValue), typed >= 1 else {
             spacing.stringValue = points
             return NSSound.beep()

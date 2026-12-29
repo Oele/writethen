@@ -43,6 +43,7 @@ use writethen_core::ruler::{Change, DragKey};
 use writethen_core::screen::Beside;
 use writethen_core::session::{Case, Habits, PageSetup, Reads, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
+use writethen_core::text_file::text_of;
 use writethen_core::units::Twips;
 use writethen_core::view::{GuideKind, Piece, Rect, Spread, View};
 use writethen_core::wn_write::ToWrite;
@@ -296,6 +297,16 @@ pub unsafe extern "C" fn wt_told_of_file(
     foreign::told(&name, bytes, to).map_or(std::ptr::null_mut(), |(what, more)| {
         into_c(format!("[{},{}]", json_string(&what), json_string(more)))
     })
+}
+
+/// The text of a text file, in whichever way its letters were written; null if it holds anything else.
+///
+/// # Safety
+/// `data` must point at `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_text_of_file(data: *const u8, len: usize) -> *mut c_char {
+    let bytes = if data.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(data, len) } };
+    text_of(bytes).map_or(std::ptr::null_mut(), into_c)
 }
 
 /// A new document made after the default one, from the bytes `wt_default_document` gave; null if they
@@ -4554,6 +4565,14 @@ mod tests {
             assert!(take(told(b"\x89PNG\0", 1)).contains("JPEG"));
             assert!(take(told(b"\x89PNG\0", 2)).ends_with(r#",""]"#));
         }
+    }
+
+    #[test]
+    fn the_text_of_a_file() {
+        let text = |data: &[u8]| unsafe { wt_text_of_file(data.as_ptr(), data.len()) };
+        assert_eq!(take(text(b"Jos\xe9\r\n")), "José\r\n");
+        assert!(text(b"a\0b").is_null());
+        assert_eq!(take(unsafe { wt_text_of_file(std::ptr::null(), 0) }), "");
     }
 
     #[test]

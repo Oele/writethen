@@ -22,11 +22,10 @@ const keptOwn = async () => (host ? JSON.parse(await host.kept(OWN)) : keeping(a
 }));
 
 /** Fills the panel; `current` gives the document's session, or null once the core has stopped, `act` runs one of the core's
-    commands and shows the result, `textOf` reads a file's bytes as text. Returns `open`, which shows it, `ready`,
-    which gives a new session the words and closes the panel, `learned`, which gives a session those that are kept,
-    `fetchWords`, which gets the words before anybody asks for them, and `follow`, which looks whether the languages were
-    changed elsewhere. */
-export function buildSpelling(panel, Session, current, act, textOf, focusText, mac) {
+    commands and shows the result. Returns `open`, which shows it, `ready`, which gives a new session the words and closes
+    the panel, `learned`, which gives a session those that are kept, `fetchWords`, which gets the words before anybody asks
+    for them, and `follow`, which looks whether the languages were changed elsewhere. */
+export function buildSpelling(panel, Session, current, act, focusText, mac) {
   const lists = new Map(); // the words of each language that was needed, {text, words}, those of `own` among them
   const failed = new Set(); // the languages of which they could not be had
   let own; // the user's list beside them, {name, text}
@@ -47,6 +46,9 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     tell(now.message);
   };
   const run = (f) => act((s) => {
+    // Another tab may have learned words since, which would be lost when this one keeps its own.
+    const words = kept(KEPT);
+    if (words !== null) s.say("set_learned_words", words);
     f(s);
     show(s);
   });
@@ -180,7 +182,7 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
   };
   /** Load…: a list of the user's beside those of the languages, instead of the one loaded before. */
   const load = async (file) => {
-    const text = textOf(await contents(file));
+    const text = Session.textOf(await contents(file));
     const count = Session.countWords(text);
     if (!count) return alertBox(`“${file.name}” is not a list of words, with one word on each line.`, ["OK"]);
     own = { name: file.name, text };

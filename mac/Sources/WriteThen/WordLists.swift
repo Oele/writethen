@@ -72,7 +72,7 @@ enum WordLists {
     /// Puts a file in the place of the one there was; how many words it has.
     static func load(_ url: URL) throws -> Int {
         let data = try Data(contentsOf: url)
-        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman) ?? ""
+        let text = Session.text(in: data) ?? ""
         let count = Words.count(text)
         guard count > 0 else {
             let told = "“\(url.lastPathComponent)” is not a list of words, with one word on each line.".said

@@ -610,14 +610,7 @@ enum TextFile {
     /// The text of a file that is no document. An error that says what it is and what to do, if it is no text either.
     static func text(_ data: Data, of name: String, for use: Session.Use) throws -> String {
         if let told = Session.told(of: name, data, for: use) { throw OtherKind(told: told) }
-        return text(data) ?? ""
-    }
-
-    /// Its text, in UTF-8 or else Mac OS Roman; nil for a file with other bytes in it.
-    static func text(_ data: Data) -> String? {
-        let plain = data.allSatisfy { $0 >= 32 || [9, 10, 12, 13].contains($0) }
-        guard plain else { return nil }
-        return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .macOSRoman)
+        return Session.text(in: data) ?? ""
     }
 
     /// Whether the lines of the text file `name` were broken by hand; nil for Cancel. WriteNow asks it of every text; in
