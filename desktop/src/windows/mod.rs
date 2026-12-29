@@ -85,6 +85,15 @@ const DESK: [u8; 3] = [0x8b, 0x8b, 0x87];
 /// How far a new window is to the right of the last one and below it, in the page's dots: as Windows has it.
 const BESIDE: f64 = 26.;
 
+/// Whether something reads the screen aloud, or shows it in another way. What does so tells Windows.
+pub fn is_read() -> bool {
+    let mut read = BOOL(0);
+    let about = Some((&raw mut read).cast());
+    // SAFETY: it writes that one value.
+    unsafe { SystemParametersInfoW(SPI_GETSCREENREADER, 0, about, Default::default()) }.is_ok()
+        && read.as_bool()
+}
+
 /// The country or region of the system's settings, by two letters; a number stands for more than one.
 pub fn region() -> String {
     let mut name = [0; 8];

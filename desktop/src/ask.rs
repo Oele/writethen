@@ -102,6 +102,8 @@ pub enum Ask {
     AsksLook,
     /// The names of the computer's fonts.
     Fonts,
+    /// Whether something reads the screen aloud now, as far as the system knows.
+    IsRead,
     /// Has a screen reader say the body.
     Say,
     /// Puts on the clipboard what the body holds: `Clip`.

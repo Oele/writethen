@@ -8,7 +8,7 @@ use super::graphic::{Graphic, HorizontalLine};
 use super::layout::ScreenMetrics;
 use super::navigate::Selection;
 use super::ruler::{Change, DragKey};
-use super::session::{Case, Habits, Session, StyleCommand, TableItem, ViewKind};
+use super::session::{Case, Habits, Reads, Session, StyleCommand, TableItem, ViewKind};
 use super::table::line;
 use super::units::Twips;
 use super::{docx, docx_read};
@@ -151,6 +151,7 @@ pub fn step(s: &mut Session<&ScreenMetrics>, n: &mut Numbers) -> String {
         }
         63 | 64 => {
             // A screen reader puts the insertion point somewhere, or selects.
+            s.reads = Reads { on: x < y, joined: y < 300.0 };
             let count = s.reading().text.encode_utf16().count();
             let (start, end) = (n.next(count + 2), n.next(count + 2));
             let end = if n.next(2) == 0 { start } else { end.max(start) };

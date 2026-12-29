@@ -81,6 +81,11 @@ fn another_engine() {
     assert!(lacks_engine(&[part(&format!("{web} (deleted)")), part(script)].concat()));
 }
 
+/// Whether something reads the screen aloud. Not every desktop says so here, and WebKitGTK is slow with much text.
+pub fn is_read() -> bool {
+    false
+}
+
 /// The region that the system has its paper and measures of, by two letters, or nothing.
 pub fn region() -> String {
     let set = |name: &&str| env::var(name).ok().filter(|value| !value.is_empty());

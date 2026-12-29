@@ -118,6 +118,10 @@ export const host = start ? {
   fonts: () => told({ ask: "fonts" }),
   /** Whether the web view leaves a screen reader without some of what the page tells it (reader.js). */
   mute: start.mute,
+  /** Whether the system said at the start that something reads the screen aloud, and whether it does now; the page gives
+      that more of the text at a time (reader.js). */
+  read: start.read,
+  isRead: async () => (await told({ ask: "is-read" })) ?? false,
   /** Has a screen reader say something. */
   say: (text) => ask({ ask: "say" }, text),
   /** The clipboard: {all, text, rtf} to copy; to paste {all, text, rtf, image}, the last two in base 64. */

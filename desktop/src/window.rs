@@ -351,6 +351,7 @@ impl Window {
             "untitled": app.untitled(),
             "languages": app.languages,
             "mute": system::MUTE,
+            "read": system::is_read(),
             "region": region,
         });
         let mut start = format!("window.writethenHost = {told};");
@@ -783,6 +784,7 @@ impl Window {
                 Answer::Json(json!(is_first))
             }
             Ask::Fonts => Answer::Json(json!(self.fonts())),
+            Ask::IsRead => Answer::Json(json!(system::is_read())),
             Ask::Say => {
                 self.say(&String::from_utf8_lossy(&body));
                 Answer::Nothing

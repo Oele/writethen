@@ -41,7 +41,7 @@ use writethen_core::region::Region;
 use writethen_core::rtf_read::{self, Image};
 use writethen_core::ruler::{Change, DragKey};
 use writethen_core::screen::Beside;
-use writethen_core::session::{Case, Habits, PageSetup, Session, TableItem, ViewKind};
+use writethen_core::session::{Case, Habits, PageSetup, Reads, Session, TableItem, ViewKind};
 use writethen_core::spelling::Words;
 use writethen_core::units::Twips;
 use writethen_core::view::{GuideKind, Piece, Rect, Spread, View};
@@ -2332,8 +2332,9 @@ pub unsafe extern "C" fn wt_set_window_height(session: *mut WtSession, height: f
 pub unsafe extern "C" fn wt_reading_json(session: *mut WtSession) -> *mut c_char {
     unsafe { self::session(session) }.map_or(std::ptr::null_mut(), |s| {
         let r = s.reading();
+        let lines = if r.lines.is_empty() { String::new() } else { format!(r#","lines":{:?}"#, r.lines) };
         into_c(format!(
-            r#"{{"text":{},"start":{},"end":{},"backward":{},"place":{}}}"#,
+            r#"{{"text":{},"start":{},"end":{},"backward":{},"place":{}{lines}}}"#,
             json_string(&r.text),
             r.selected.start,
             r.selected.end,
@@ -2341,6 +2342,18 @@ pub unsafe extern "C" fn wt_reading_json(session: *mut WtSession) -> *mut c_char
             json_string(&r.place)
         ))
     })
+}
+
+/// How much of the text that is: more than the page where somebody listens (`on`), and with no break at the end of
+/// a line that goes on in the next (`joined`).
+///
+/// # Safety
+/// `session` must be a live session.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn wt_set_reads(session: *mut WtSession, on: bool, joined: bool) {
+    if let Some(s) = unsafe { self::session(session) } {
+        s.reads = Reads { on, joined };
+    }
 }
 
 /// Selects from `start` to `end` of the text that `wt_reading_json` gives now, in its units.

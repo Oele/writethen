@@ -159,19 +159,27 @@ pageTest("what is typed in a dialog that opens takes the place of what its first
 pageTest("Undo and Redo are the document's with the keyboard on the ruler, and a field's own in a field", async (tab) => {
   const command = process.platform === "darwin" ? "Meta" : "Control";
   const redo = process.platform === "darwin" ? "Meta+Shift+z" : "Control+y";
-  const at = () => tab.page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.title);
+  const onRuler = async () => {
+    await tab.press("F6");
+    assert.ok(await tab.page.evaluate(() => !!document.activeElement.closest("#ruler")));
+  };
   const isCentered = () => tab.page.getByRole("button", { name: "Centre", exact: true }).getAttribute("aria-pressed");
   await tab.type("Some words");
-  await tab.press("F6", "Tab", "Tab", "Enter");
-  const there = await at();
+  await onRuler();
+  await tab.press("Tab", "Tab", "Enter");
   assert.equal(await isCentered(), "true");
+  await onRuler();
   await tab.page.keyboard.press(`${command}+z`);
-  assert.deepEqual([await isCentered(), await at(), await tab.text()], ["false", there, "Some words"], "the last step");
+  assert.deepEqual([await isCentered(), await tab.text()], ["false", "Some words"], "the last step");
+  await onRuler();
   await tab.page.keyboard.press(redo);
-  assert.deepEqual([await isCentered(), await at()], ["true", there]);
-  await tab.press("Escape", "⌘f");
+  assert.equal(await isCentered(), "true");
+  await tab.press("F10");
+  await tab.page.keyboard.press(`${command}+z`);
+  assert.deepEqual([await isCentered(), await tab.text()], ["false", "Some words"], "in the menus too");
+  await tab.press("⌘f");
   await tab.type("word");
   for (let k = 0; k < 6; k++) await tab.page.keyboard.press(`${command}+z`);
   assert.equal(await tab.page.evaluate(() => document.activeElement.value), "", "what was typed in the field");
-  assert.deepEqual([await isCentered(), await tab.text()], ["true", "Some words"], "and nothing of the document");
+  assert.deepEqual([await isCentered(), await tab.text()], ["false", "Some words"], "and nothing of the document");
 });

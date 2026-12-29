@@ -14,6 +14,19 @@ use crate::view::Rect;
 
 /// Outside the main text, which goes by pages, so many lines are read at a time.
 const LINES: usize = 100;
+/// So many pages at a time where somebody listens: most of an hour, read aloud.
+const PAGES: usize = 20;
+
+/// How a shell has the text of [`Session::reading`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reads {
+    /// Somebody listens. Reading aloud ends where the text does, so it has more than the page with the insertion
+    /// point then, which is more to work out after each key.
+    pub on: bool,
+    /// No line has a break at its end but the last one of a paragraph, for a voice stops there: [`Reading::lines`]
+    /// says where they are.
+    pub joined: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
@@ -25,6 +38,8 @@ pub struct Reading {
     pub backward: bool,
     /// Where the insertion point is, to be said when that changes: "Page 2", "Footnote 1".
     pub place: String,
+    /// Where each line begins, if the text does not tell ([`Reads::joined`]).
+    pub lines: Vec<usize>,
 }
 
 /// The lines read, and where in them each character of the story is: in UTF-16 units, and the last one
@@ -32,6 +47,7 @@ pub struct Reading {
 struct Lines {
     text: String,
     places: Vec<(usize, Position)>,
+    begins: Vec<usize>,
 }
 
 impl<M: Metrics> Session<M> {
@@ -43,7 +59,14 @@ impl<M: Metrics> Session<M> {
         };
         let Selection { anchor, active, .. } = self.selection;
         let selected = find(self.selection.start())..find(self.selection.end());
-        Reading { text: lines.text, selected, backward: active < anchor, place: self.place_name() }
+        let begins = if self.reads.joined { lines.begins } else { Vec::new() };
+        Reading {
+            text: lines.text,
+            selected,
+            backward: active < anchor,
+            place: self.place_name(),
+            lines: begins,
+        }
     }
 
     /// Where a part of the text of [`Self::reading`] is.
@@ -183,18 +206,25 @@ impl<M: Metrics> Session<M> {
         let (story, layout) = (&self.story, self.layout());
         let at = self.selection.active;
         let in_body = self.target == Part::Body;
-        let (page, number) = if in_body { self.page_read() } else { (0, 0) };
         let pages = self.pages();
         let last = story.paragraphs.len() - 1;
         let read = if in_body {
-            pages.lines_of(page, layout.before(last + 1).lines)
+            let (page, count) = (self.page_read().0, layout.before(last + 1).lines);
+            let some = if self.reads.on { PAGES } else { 1 };
+            let from = page / some * some;
+            pages.lines_of(from, count).start..pages.lines_of(from + some - 1, count).end
         } else {
             let block = (layout.before(at.paragraph).lines + layout.line_of(at)) / LINES;
             block * LINES..(block + 1) * LINES
         };
         let is_read = |n: usize| read.contains(&n);
 
-        let (mut text, mut places, mut units) = (String::new(), Vec::new(), 0);
+        // The page of a line as it is numbered on paper.
+        let number = |line: usize| {
+            if in_body { pages.page_of_line(line) + usize::from(self.rest.numbering.first_page) } else { 0 }
+        };
+
+        let (mut text, mut places, mut begins, mut units) = (String::new(), Vec::new(), Vec::new(), 0);
         let mut say = |what: &str| {
             text.push_str(what);
             units += what.encode_utf16().count();
@@ -214,6 +244,7 @@ impl<M: Metrics> Session<M> {
                     continue;
                 }
                 let mut from = say("");
+                begins.push(from);
                 if l == 0
                     && let Some(table) = &paragraph.table_before
                 {
@@ -221,11 +252,12 @@ impl<M: Metrics> Session<M> {
                     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
                     let table = format!("[table of {} rows and {columns} columns]", rows.len());
                     from = say(&(self.language().say(&table, "") + "\n"));
+                    begins.push(from);
                 }
                 for (k, c) in paragraph.text()[line.range.clone()].char_indices() {
                     let place = Position::new(p, line.range.start + k);
                     places.push((from, place));
-                    from = match self.said(c, story, place, number) {
+                    from = match self.said(c, story, place, || number(n - 1)) {
                         Some(what) => say(&what),
                         None => say(c.encode_utf8(&mut [0; 4])),
                     };
@@ -234,7 +266,7 @@ impl<M: Metrics> Session<M> {
                     places.push((from, Position::new(p, line.range.end)));
                 }
                 if l + 1 < count || p < last {
-                    let next = say("\n");
+                    let next = say(if l + 1 < count && self.reads.joined { "" } else { "\n" });
                     // Where what is read ends, the insertion point can still go on.
                     if !is_read(n) {
                         let end = l + 1 == count;
@@ -246,11 +278,11 @@ impl<M: Metrics> Session<M> {
                 }
             }
         }
-        Lines { text, places }
+        Lines { text, places, begins }
     }
 
     /// What stands for a character that has no letter of its own: the number or date it shows, or its name.
-    fn said(&self, c: char, story: &Story, at: Position, page: usize) -> Option<String> {
+    fn said(&self, c: char, story: &Story, at: Position, page: impl Fn() -> usize) -> Option<String> {
         if !special::is_private(c) {
             return None;
         }
@@ -264,8 +296,10 @@ impl<M: Metrics> Session<M> {
             }
             special::FOOTNOTE => self.language().say("[footnote]", ""),
             special::FOOTNOTE_NUMBER if numbers.auto => numbers.note.to_string(),
-            special::PAGE_NUMBER if page > 0 => page.to_string(),
-            special::PAGE_NUMBER => self.language().say("[page number]", ""),
+            special::PAGE_NUMBER => match page() {
+                0 => self.language().say("[page number]", ""),
+                page => page.to_string(),
+            },
             special::DATE => self.clock().date_text(self.language()),
             special::TIME => self.clock().time_text(self.language()),
             special::GRAPHIC => self.language().say("[picture]", ""),
@@ -525,6 +559,63 @@ mod tests {
         keys(&mut s, &["alt+a"]);
         let all = s.reading();
         assert_eq!((all.selected, all.place.as_str()), (0..all.text.len(), "Page 3"));
+    }
+
+    /// To whom it is read aloud it goes on after the page.
+    #[test]
+    fn more_than_the_page_for_whoever_listens() {
+        let text = (1..=1200).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\r");
+        let mut s = Session::open(Document::from_text(&text, false), Tens);
+        s.type_text(&special::PAGE_NUMBER.to_string());
+        s.caret(Position::new(0, 0));
+        let page = s.reading().text;
+        s.reads.on = true;
+        let read = s.reading();
+        assert!(read.text.starts_with(&page) && read.lines.is_empty());
+        // The page number is of the page that it is on.
+        let count = page.lines().count();
+        let next = s.story.paragraphs.len().min(count + 3);
+        s.caret(Position::new(next, 0));
+        s.type_text(&special::PAGE_NUMBER.to_string());
+        assert!(s.reading().text.contains(&format!("\n2Line {}\n", next + 1)), "in {}", next + 1);
+        // The place in it follows, and what is said of that; the text stays as it is.
+        let whole = s.reading();
+        assert_eq!(whole.place, "Page 2");
+        s.read_at(0..0, false);
+        assert_eq!((s.reading().text, s.reading().place), (whole.text.clone(), "Page 1".to_owned()));
+        // All of what is selected is.
+        keys(&mut s, &["alt+a"]);
+        let last = s.reading();
+        assert!(last.text.ends_with("Line 1200") && last.selected.end == last.text.encode_utf16().count());
+        assert!(!last.text.contains("Line 700\n"), "but not a whole book");
+    }
+
+    /// A voice does not stop where a line only goes on in the next.
+    #[test]
+    fn lines_without_a_break() {
+        let mut s = Session::new(Tens);
+        let long = format!("{} {} {}", "a".repeat(30), "b".repeat(30), "c".repeat(30));
+        s.type_text(&format!("{long}\rEnd"));
+        let broken = s.reading();
+        assert_eq!(broken.text.lines().count(), 4);
+        s.reads.joined = true;
+        let joined = s.reading();
+        assert_eq!((joined.text.as_str(), joined.lines), (&*format!("{long}\nEnd"), vec![0, 31, 62, 93]));
+        assert_eq!(joined.selected, 96..96);
+        for at in [0, 30, 31, 32, 61, 62, 92, 93, 94] {
+            s.read_at(at..at, false);
+            assert_eq!(s.reading().selected, at..at);
+            assert_eq!(s.selection.active, Position::new(at / 93, at % 93));
+        }
+        // Where the page ends in a paragraph, too.
+        s.read_at(96..96, false);
+        s.type_text(&format!("\r{}", format!("{} ", "d".repeat(30)).repeat(100)));
+        s.caret(Position::new(0, 0));
+        let (page, end) = (s.reading(), s.reading().text.len());
+        assert!(page.place == "Page 1" && page.text.ends_with("d "), "{page:?}");
+        s.read_at(end..end, false);
+        let next = s.reading();
+        assert_eq!((next.place.as_str(), next.selected, next.lines[1]), ("Page 2", 0..0, 31));
     }
 
     /// What is typed where a reader or an input method has put the insertion point is a step of its own, and Redo

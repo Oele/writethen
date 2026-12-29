@@ -332,27 +332,19 @@ pageTest("in a program whose view tells a screen reader too little the page does
   assert.equal(await place(), before);
 }, { worker: "block" });
 
-pageTest("the guesses for the first wrong word come once their panel is there, to be said", async (tab) => {
+pageTest("the guesses for the first wrong word are said, though their panel has just come", async (tab) => {
   await tab.type("A wrod");
-  await tab.page.evaluate(() => {
-    const guesses = document.querySelector("#spelling .guesses");
-    window.told = [];
-    let seen = false;
-    new MutationObserver(() => {
-      if (seen) window.told.push(guesses.textContent);
-      requestAnimationFrame(() => (seen = guesses.checkVisibility() && !!guesses.querySelector("button")));
-    }).observe(guesses, { childList: true });
-  });
   await tab.press("⌘e");
-  await becomes("told anew", () => tab.page.evaluate(() => /word/.test(window.told.at(-1))), true);
+  await becomes("with commas between them", async () => /^word, /i.test(await said(tab)), true);
 });
 
 /** The page as the program on Windows has it. */
-const inProgram = async (tab) => {
+const inProgram = async (tab, answers = {}) => {
   await tab.page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
   await tab.page.route("**/host/**", async (route) => {
     const { ask } = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
-    await route.fulfill(ask === "fonts" ? { json: [] } : { status: 204 });
+    const json = ask === "fonts" ? [] : answers[ask];
+    await route.fulfill(json === undefined ? { status: 204 } : { json });
   });
   await tab.page.reload();
   await tab.ready();
@@ -375,6 +367,51 @@ pageTest("on Windows the page is an application, whose menus Alt goes to", async
   await tab.page.keyboard.press("Alt+ArrowLeft");
   assert.equal(await focused(tab), text, "Alt held for something else");
   assert.equal(await tab.text(), "One");
+}, { worker: "block" });
+
+pageTest("where something reads the screen aloud the field goes on after the page", async (tab) => {
+  const answers = { "is-read": false };
+  await inProgram(tab, answers);
+  const lines = () => field(tab).inputValue().then((text) => text.trimEnd().split("\n").length);
+  await tab.page.evaluate(() => {
+    window.writethen.act((s) => s.say("type", Array.from({ length: 100 }, (_, n) => `Line ${n + 1}`).join("\r")));
+  });
+  await tab.press("⌘Home");
+  const page = await lines();
+  assert.ok(page > 30 && page < 50, `a page: ${page}`);
+  // It has been started since.
+  answers["is-read"] = true;
+  await tab.page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await becomes("all", lines, 100);
+  await field(tab).evaluate((f, n) => {
+    const at = f.value.split("\n").slice(0, n).join("\n").length + 1;
+    f.setSelectionRange(at, at);
+  }, page);
+  await becomes("the place is said as before", () => said(tab), "Page 2");
+  await tab.type("x");
+  assert.ok((await tab.text()).includes(`\nxLine ${page + 1}\n`));
+  assert.equal(await field(tab).inputValue(), await tab.page.evaluate(() => window.writethen.session.json("reading_json").text));
+}, { worker: "block" });
+
+pageTest("a long text in the field changes as typing changes it", async (tab) => {
+  await inProgram(tab, { "is-read": true });
+  await tab.page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    window.writethen.act((s) => s.say("type", "It goes on until the line is full. ".repeat(600)));
+  });
+  await tab.press("⌘ArrowUp");
+  await becomes("much text", async () => (await field(tab).inputValue()).length > 15000, true);
+  const same = () => tab.page.evaluate(() => {
+    const { text, start, end } = window.writethen.session.json("reading_json");
+    const f = document.getElementById("keys");
+    return [f.value === text, f.selectionStart === start, f.selectionEnd === end];
+  });
+  await tab.type("Some more words, so that the lines break elsewhere");
+  assert.deepEqual(await same(), [true, true, true]);
+  await tab.press("Enter", "⌘b");
+  await tab.type("Bold");
+  await tab.press("Backspace", "ArrowDown", "Shift+ArrowDown", "Delete", "⌘z");
+  assert.deepEqual(await same(), [true, true, true]);
 }, { worker: "block" });
 
 pageTest("the definition of a style is told when the keyboard comes to it", async (tab) => {

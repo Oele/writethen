@@ -397,8 +397,13 @@ char *wt_view_json(WtSession *session);
    wt_read_point the place in it of the character at a point of the view, -1 where none of it is. wt_type_over
    types in the place of a part, for an input method: the accent that is chosen for a letter that is there
    already, or what dictation takes for another word. Behind that letter it is one step for Undo with it. With an empty text the part only goes, for what is
-   being composed instead of it. */
+   being composed instead of it.
+   wt_set_reads says how much text that is. "on" is for when somebody listens: reading aloud ends where the
+   text does, so it has some twenty pages then, and not only the one with the insertion point. "joined" leaves out the break at the end
+   of a line that goes on in the next, where a voice would stop; "lines" tells where each line begins then. It is
+   true of all of these from then on, so ask for the text again. */
 char *wt_reading_json(WtSession *session);
+void wt_set_reads(WtSession *session, bool on, bool joined);
 void wt_read_at(WtSession *session, uint32_t start, uint32_t end, bool backward);
 char *wt_read_rect_json(WtSession *session, uint32_t start, uint32_t end);
 int32_t wt_read_point(WtSession *session, double x, double y);

@@ -22,12 +22,10 @@ use windows::Win32::Foundation::{E_ABORT, E_POINTER, ERROR_FILE_NOT_FOUND, ERROR
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::Win32::UI::WindowsAndMessaging::{
-    IsChild, IsWindow, SPI_GETSCREENREADER, SetWindowTextW, SystemParametersInfoW,
-};
-use windows::core::{BOOL, Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
+use windows::Win32::UI::WindowsAndMessaging::{IsChild, IsWindow, SetWindowTextW};
+use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 
-use super::{Frame, dialogs, pause, spawn, turns};
+use super::{Frame, dialogs, is_read, pause, spawn, turns};
 use crate::page::{self, Response};
 use crate::window::Window;
 
@@ -425,10 +423,7 @@ impl Frame {
     pub(super) fn focus_anew(&self) {
         // SAFETY: it asks, and moves the keyboard between this window and what is in it.
         unsafe {
-            let mut read = BOOL(0);
-            let about = Some((&raw mut read).cast());
-            let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, about, Default::default());
-            if read.as_bool() && IsChild(self.hwnd, GetFocus()).as_bool() {
+            if is_read() && IsChild(self.hwnd, GetFocus()).as_bool() {
                 let _ = SetFocus(Some(self.hwnd));
             }
         }

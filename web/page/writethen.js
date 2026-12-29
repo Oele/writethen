@@ -42,7 +42,13 @@ ending = lastWords();
 
 let session = newDocument(Session);
 usualUnit(Session.centimetres());
-applyPreferences(session);
+let listened = !!host?.read; // whether something reads the screen aloud, as far as the program round the page knows
+/** What a document does not know: the preferences, and how much of the text the field is to have (reader.js). */
+function prepare(session) {
+  applyPreferences(session);
+  session.call("set_reads", +listened, 0);
+}
+prepare(session);
 /** What a document is called that has no name yet. */
 let untitled = say(host?.untitled ?? "Untitled");
 let name = untitled;
@@ -402,6 +408,14 @@ const clipboard = buildClipboard($("clipboard"), async (known) => {
 }, focusText);
 // Something may have been copied in another program; looking must not make the browser ask.
 window.addEventListener("focus", async () => {
+  // It may have been started since.
+  const now = await host?.isRead();
+  if (over || now === undefined || now === listened) return;
+  listened = now;
+  prepare(session);
+  refresh();
+});
+window.addEventListener("focus", async () => {
   if ($("clipboard").hidden) return;
   const allowed = await navigator.permissions?.query({ name: "clipboard-read" }).catch(() => null);
   if (allowed?.state === "granted") clipboard.refresh();
@@ -634,7 +648,7 @@ function put(next, title, own, isWord = false) {
   host?.adopt(own);
   spelling.ready(session);
   merging.ready();
-  applyPreferences(session);
+  prepare(session);
   pages.reset();
   refresh();
   focusText();

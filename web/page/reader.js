@@ -11,6 +11,10 @@ const STYLES = [["Bold", 1], ["Italic", 2], ["Outline", 8], ["Shadow", 16], ["Co
 /** How long a window takes at most, in milliseconds, before the text has the keyboard for good. */
 const OPENING = 5000;
 
+/** In a field with so much text a small change is made as typing would, as the browser takes much longer for another
+    value: 40 milliseconds for as many pages as whoever listens has. */
+const LONG = 10000;
+
 /** What of `before` has become something else in `now`: from where to where, and what is there instead. */
 function difference(before, now) {
   const most = Math.min(now.length, before.length);
@@ -58,9 +62,11 @@ export function buildReader(keys, said, session, act, mute) {
       to be read. */
   function fill() {
     const { start, end, typed } = difference(keys.value, told.text);
-    if (!mute || document.activeElement !== keys || (moved && !told.place.startsWith(say("Page {1}").split("{")[0]))) {
+    const isSmall = typed.length <= 200;
+    if (mute ? document.activeElement !== keys || (moved && !told.place.startsWith(say("Page {1}").split("{")[0]))
+      : moved || !isSmall || told.text.length < LONG || document.activeElement !== keys) {
       keys.value = told.text;
-    } else if (moved || typed.length > 200) {
+    } else if (moved || !isSmall) {
       anew(keys, () => {
         keys.style.display = "none";
         keys.offsetHeight;
@@ -135,6 +141,8 @@ export function buildReader(keys, said, session, act, mute) {
     if (before.vertical !== now.vertical) looks.push(say(now.vertical > 0 ? "Superscript" : now.vertical ? "Subscript" : "No superscript or subscript"));
     if (before.font !== now.font) looks.push(now.font);
     if (before.size !== now.size) looks.push(say(`${now.size} point`));
+    const [was, is] = [before, now].map(({ ruler }) => ["Align left", "Justify", "Centre", "Align right"][ruler.alignment]);
+    if (was !== is) looks.push(say(is));
     if (looks.length) said.textContent = looks.join(", ");
   }
 

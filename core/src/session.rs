@@ -51,7 +51,7 @@ mod window;
 
 pub use history::Habits;
 pub use kept::Work;
-pub use reader::Reading;
+pub use reader::{Reading, Reads};
 
 /// The lab's window: the paper's left edge is at screen x 1, and the page view (`screen.rs`)
 /// starts at screen y 60, below the ruler (spec/mouse.md, spec/screen.md).
@@ -241,6 +241,8 @@ pub struct Session<M: Metrics> {
     /// How much of the window is above the first page while it is scrolled to the start: grey that a shell shows
     /// there, and below the last page as well.
     pub above: f64,
+    /// How much of the text a screen reader is given, and in what form.
+    pub reads: Reads,
     /// How much of that shows, where a shell has scrolled over some of it.
     over: Option<f64>,
     /// Where the lines and pages are, as worked out last.
@@ -651,6 +653,7 @@ impl<M: Metrics> Session<M> {
             scroll: opening_scroll(&paper),
             window_height: WINDOW_HEIGHT,
             above: 0.0,
+            reads: Reads::default(),
             over: None,
             seen: window::Seen::default(),
             kept: Default::default(),
