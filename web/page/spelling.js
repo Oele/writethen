@@ -233,6 +233,8 @@ export function buildSpelling(panel, Session, current, act, textOf, focusText, m
     if (panel.hidden || !current()) return true;
     panel.hidden = !give(current());
     if (!panel.hidden) action(0);
+    // A screen reader is told of what comes in a place that it knows, and this one has just come itself.
+    if (!host?.mute) setTimeout(() => guesses.matches(":focus-within") || guesses.replaceChildren(...guesses.childNodes), 100);
     return there;
   };
   /** After anything in the text: whoever goes on typing has ended a check that began by itself. */

@@ -36,8 +36,13 @@ export function buildStyles(panel, session, run, focus, mac) {
     focus();
   };
 
-  const definition = (lines) => element("div", { className: "definition", ariaLabel: "Definition" }, ...lines.map((line) =>
-    (line === null ? document.createElement("hr") : element("div", {}, line))));
+  const definition = (lines) => {
+    const shown = element("div", { role: "group", className: "definition", ariaLabel: "Definition" }, ...lines.map((line) =>
+      (line === null ? document.createElement("hr") : element("div", {}, line))));
+    // In an application a screen reader reads only what has the keyboard, with its description.
+    shown.setAttribute("aria-description", lines.filter((line) => line !== null).join(", "));
+    return shown;
+  };
 
   /** The Paragraph Style or Character Style dialog. */
   const dialog = (d, styles) => {

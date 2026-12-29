@@ -463,7 +463,17 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
   };
   document.addEventListener("pointerdown", (e) => bar.contains(e.target) || close());
   document.addEventListener("keydown", (e) => e.key === "Escape" && close());
-  const enter = () => goTo(titles.find((title) => title.tabIndex === 0));
+  /** With a letter to the first item of the menu that begins with it: whether there is one. */
+  const enter = (letter) => {
+    const title = titles.find((t) => (letter ? t.textContent.toLowerCase().startsWith(letter) : t.tabIndex === 0));
+    if (!title) return false;
+    goTo(title);
+    if (letter) {
+      title.show();
+      entries()[0]?.focus();
+    }
+    return true;
+  };
   const isDimmed = (k) => {
     // One menu at a time: the program has to be asked for the end of View.
     for (const items of Object.values(MENUS)) {

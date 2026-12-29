@@ -73,6 +73,7 @@ function refresh() {
   // It takes its room from the pages.
   if (showWayBack()) view = pages.show();
   format = session.json("format_json");
+  dressField();
   palette.hidden = !view.palette;
   if (view.palette) palette.querySelector("[data-tool='7']").disabled = !session.call("can_join");
   caretOn = true;
@@ -97,6 +98,15 @@ function refresh() {
     refresh();
   });
   question = { alert: view.alert, form: $("dialog").firstChild };
+}
+/** The field looks as the letters at the insertion point do, for a reader that is asked for it: nobody sees it. */
+function dressField() {
+  const { font, size, style, underline, strike, ruler } = format;
+  Object.assign(keys.style, {
+    fontFamily: JSON.stringify(font), fontSize: `${size}pt`, fontWeight: style & 1 ? "bold" : "normal",
+    fontStyle: style & 2 ? "italic" : "normal", textAlign: ["left", "justify", "center", "right"][ruler.alignment],
+    textDecoration: [underline && "underline", strike && "line-through"].filter(Boolean).join(" ") || "none",
+  });
 }
 let question = {}; // what the core asked last, and its form in the window for dialogs
 
@@ -268,6 +278,9 @@ keys.addEventListener("blur", () => {
 // What is typed comes in through the field that a screen reader reads.
 const reader = buildReader(keys, $("said"), () => session, act, host?.mute);
 if (host?.mute) buildVoice(host.say);
+// To NVDA a page is a text to go through with keys of NVDA's own, and Escape goes back to that. This one is a program,
+// and has a use for Escape, the arrows and the letters itself.
+if (host && !host.mute) document.body.role = "application";
 // The clipboard: this document keeps what it copied itself, and gives the system's clipboard
 // text, RTF and, for other documents of WriteThen, everything.
 const CLIP = "application/x-writethen";
@@ -1152,6 +1165,7 @@ async function pageSetup() {
 const showFind = buildFind($("find"), (...args) => {
   session.find(...args);
   refresh();
+  if (!view.alert) reader.tellSelected();
 }, focusText, MAC);
 
 const spelling = buildSpelling($("spelling"), Session, () => (over ? null : session), act, textOf, focusText, MAC);
@@ -1443,6 +1457,30 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   e.stopPropagation();
 }, true);
+
+// On Windows Alt goes to the menus as well, and back, and with a letter to the menu that begins with it. Else Alt goes to
+// the window's own menu, which only moves and closes it.
+if (host && !host.mute && !MAC) {
+  let alone = false; // whether Alt is held and nothing else was pressed since
+  const free = () => !over && !$("dialog").open && $("preview").hidden && $("context").hidden;
+  window.addEventListener("keydown", (e) => {
+    alone = e.key === "Alt" && !e.ctrlKey && !e.shiftKey && !e.metaKey;
+    if (alone) return e.preventDefault();
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !/^\p{L}$/u.test(e.key) || !free()) return;
+    if (!menus.enter(e.key.toLowerCase())) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+  window.addEventListener("keyup", (e) => {
+    if (e.key !== "Alt" || !alone) return;
+    alone = false;
+    e.preventDefault();
+    if (!free()) return;
+    if ($("menus").contains(document.activeElement)) focusText();
+    else menus.enter();
+  }, true);
+  for (const other of ["pointerdown", "wheel", "blur"]) window.addEventListener(other, () => (alone = false), true);
+}
 
 // The commands for the whole document and its window have their keys in the ruler and the panels too, and nowhere the
 // browser's own, which would save or print the page itself. Under a dialog, a menu and the preview they do nothing.

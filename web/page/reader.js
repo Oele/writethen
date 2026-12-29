@@ -8,6 +8,9 @@ import { say } from "./words.js";
 /** The styles by their bits in wt_format_json. */
 const STYLES = [["Bold", 1], ["Italic", 2], ["Outline", 8], ["Shadow", 16], ["Condense", 32], ["Extend", 64]];
 
+/** How long a window takes at most, in milliseconds, before the text has the keyboard for good. */
+const OPENING = 5000;
+
 /** What of `before` has become something else in `now`: from where to where, and what is there instead. */
 function difference(before, now) {
   const most = Math.min(now.length, before.length);
@@ -106,8 +109,9 @@ export function buildReader(keys, said, session, act, mute) {
 
   // After a dialog Chromium has forgotten where it was.
   keys.addEventListener("focus", () => composing || select());
-  // How to go somewhere else is said once, and not each time that one comes back.
-  keys.addEventListener("blur", () => keys.removeAttribute("aria-describedby"), { once: true });
+  // How to go somewhere else is said once, and not each time that one comes back. As the window opens the first dialog
+  // takes the keyboard, or the program does for a moment (focus_anew in desktop/src/windows/web.rs), before it is heard.
+  keys.addEventListener("blur", () => performance.now() < OPENING || keys.removeAttribute("aria-describedby"));
   // From an empty field elsewhere the browser's own Undo comes here, and takes letters out of the document that were
   // typed long ago. The core has the steps.
   keys.addEventListener("beforeinput", (e) => /^history/.test(e.inputType) && e.preventDefault());
@@ -134,8 +138,16 @@ export function buildReader(keys, said, session, act, mute) {
     if (looks.length) said.textContent = looks.join(", ");
   }
 
+  /** Says what has been selected, with the rest of its line, to who is in another field, as that of Find: the reader
+      follows only what has the keyboard. */
+  function tellSelected() {
+    if (document.activeElement === keys || told.start === told.end) return;
+    const [line] = told.text.slice(told.start).split("\n");
+    said.textContent = moved ? `${told.place}: ${line}` : line;
+  }
+
   /** `backward`: whether what is selected ends at its start. */
-  return { show, tell, get backward() { return !!told.backward; } };
+  return { show, tell, tellSelected, get backward() { return !!told.backward; } };
 }
 
 /** For a program whose web view leaves a screen reader without some of it (host.js): `say` gets what is in the

@@ -261,8 +261,14 @@ pageTest("a panel that opens is said, as the text keeps the keyboard", async (ta
   await becomes("a command", () => said(tab), "Bold on");
   await tab.menu("Edit", "Hide Clipboard");
   assert.equal(await said(tab), "Bold on", "one that closes is not");
-  await tab.press("F10", "Escape");
-  assert.equal(await field(tab).getAttribute("aria-describedby"), null, "that was said once");
+});
+
+pageTest("how to go somewhere else is said once, and not lost while the window opens", async (tab) => {
+  for (const [since, left] of [[1000, "ways"], [6000, null]]) {
+    await tab.page.evaluate((now) => (performance.now = () => now), since);
+    await tab.press("F10", "Escape");
+    assert.equal(await field(tab).getAttribute("aria-describedby"), left, `after ${since} ms`);
+  }
 });
 
 pageTest("in a program whose view tells a screen reader too little the page does it", async (tab) => {
@@ -325,6 +331,96 @@ pageTest("in a program whose view tells a screen reader too little the page does
     new KeyboardEvent("keydown", { key: "Unidentified", code: "Tab", shiftKey: true, bubbles: true, cancelable: true })));
   assert.equal(await place(), before);
 }, { worker: "block" });
+
+pageTest("the guesses for the first wrong word come once their panel is there, to be said", async (tab) => {
+  await tab.type("A wrod");
+  await tab.page.evaluate(() => {
+    const guesses = document.querySelector("#spelling .guesses");
+    window.told = [];
+    let seen = false;
+    new MutationObserver(() => {
+      if (seen) window.told.push(guesses.textContent);
+      requestAnimationFrame(() => (seen = guesses.checkVisibility() && !!guesses.querySelector("button")));
+    }).observe(guesses, { childList: true });
+  });
+  await tab.press("⌘e");
+  await becomes("told anew", () => tab.page.evaluate(() => /word/.test(window.told.at(-1))), true);
+});
+
+/** The page as the program on Windows has it. */
+const inProgram = async (tab) => {
+  await tab.page.addInitScript(() => (window.writethenHost = { region: "US", kept: {} }));
+  await tab.page.route("**/host/**", async (route) => {
+    const { ask } = JSON.parse(decodeURIComponent(route.request().url().split("/host/")[1]));
+    await route.fulfill(ask === "fonts" ? { json: [] } : { status: 204 });
+  });
+  await tab.page.reload();
+  await tab.ready();
+};
+
+pageTest("on Windows the page is an application, whose menus Alt goes to", async (tab) => {
+  const role = () => tab.page.evaluate(() => document.body.getAttribute("role"));
+  assert.equal(await role(), null, "not in a browser");
+  await inProgram(tab);
+  assert.equal(await role(), "application");
+  await tab.type("One");
+  const at = () => tab.page.evaluate(() => document.activeElement.textContent);
+  await tab.page.keyboard.press("Alt");
+  assert.ok(await tab.page.evaluate(() => document.querySelector("#menus").contains(document.activeElement)));
+  await tab.page.keyboard.press("Alt");
+  assert.equal(await focused(tab), text, "and back");
+  await tab.page.keyboard.press("Alt+e");
+  assert.match(await at(), /Undo/, "the first of Edit");
+  await tab.press("Escape", "Escape");
+  await tab.page.keyboard.press("Alt+ArrowLeft");
+  assert.equal(await focused(tab), text, "Alt held for something else");
+  assert.equal(await tab.text(), "One");
+}, { worker: "block" });
+
+pageTest("the definition of a style is told when the keyboard comes to it", async (tab) => {
+  await tab.press("⇧⌘y");
+  assert.match(await tab.page.getByRole("group", { name: "Definition" }).getAttribute("aria-description"), /^Font = \w+, Size = 12 pt\., /);
+});
+
+pageTest("what Count counts is told with its dialog", async (tab) => {
+  await tab.type("One two");
+  await tab.menu("Edit", "Count…");
+  const told = await tab.page.evaluate(() => document.getElementById("dialog").getAttribute("aria-describedby").split(" ")
+    .map((id) => document.getElementById(id).textContent).join(" "));
+  assert.match(told, /^In the entire document Words:2/);
+  await tab.answer("OK");
+});
+
+pageTest("the text has the keyboard after the system's dialog for a file", async (tab) => {
+  await inProgram(tab);
+  await tab.type("One");
+  // By the keys: a click in the menus leaves the keyboard in the text.
+  for (const [letter, name] of [["i", /^Insert Document/], ["o", /^Open/]]) {
+    await tab.press("F10", "Home", "ArrowDown", letter);
+    assert.match(await tab.page.evaluate(() => document.activeElement.textContent), name);
+    await tab.press("Enter");
+    await becomes(`when none was chosen: ${name}`, () => focused(tab), text);
+  }
+}, { worker: "block" });
+
+pageTest("what Find has found is said, as the keyboard stays in the panel", async (tab) => {
+  await tab.type("One fish\nTwo fish here");
+  await tab.press("⌘ArrowUp", "⌘f");
+  await tab.type("two");
+  await tab.press("Enter");
+  await becomes("with the rest of its line", () => said(tab), "Two fish here");
+});
+
+pageTest("the field looks as the letters at the insertion point do", async (tab) => {
+  const looks = () => field(tab).evaluate((f) => {
+    const { fontWeight, fontStyle, textAlign, textDecorationLine } = getComputedStyle(f);
+    return [fontWeight, fontStyle, textAlign, textDecorationLine];
+  });
+  await tab.type("One");
+  assert.deepEqual(await looks(), ["400", "normal", "left", "none"]);
+  await tab.press("⌘b", "⌘i", "⌘u");
+  assert.deepEqual(await looks(), ["700", "italic", "left", "underline"]);
+});
 
 /** The texts in the window that stand out too little from what is behind them: less than 4.5 to 1 (WCAG 2, 1.4.3).
     What is dimmed because it cannot be used does not count. */

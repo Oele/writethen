@@ -657,6 +657,34 @@ impl Test {
         self.front(window).await;
     }
 
+    /// With a screen reader the page is given the keyboard anew once it is there, and Alt goes to the menus.
+    async fn read_aloud(&self, window: &Rc<Window>) {
+        let read = |by: bool| {
+            // SAFETY: it sets what a screen reader sets, and nothing more.
+            unsafe { SystemParametersInfoW(SPI_SETSCREENREADER, by.into(), None, Default::default()) }.is_ok()
+        };
+        self.front(window).await;
+        let counts = "document.activeElement.addEventListener('blur', () => (window.left = (window.left ?? 0) + 1)), 0";
+        self.page(window, "the text has the keyboard", counts, json!(0)).await;
+        let left = "[window.left ?? 0, document.activeElement.id, document.hasFocus()]";
+        window.focus_anew();
+        pause(200).await;
+        self.page(window, "without a screen reader it stays there", left, json!([0, "keys", true])).await;
+        self.expect(read(true), "a screen reader");
+        window.focus_anew();
+        self.page(window, "with one it is given anew", left, json!([1, "keys", true])).await;
+        self.expect(read(false), "and none");
+        self.press(&["alt"]).await;
+        let at = "[!!document.activeElement.closest('#menus'), !!document.querySelector('#menus .open')]";
+        self.page(window, "Alt goes to the menus", at, json!([true, false])).await;
+        self.press(&["alt"]).await;
+        self.page(window, "and back", "document.activeElement.id", json!("keys")).await;
+        self.press(&["alt+f"]).await;
+        self.page(window, "with a letter it opens one", at, json!([true, true])).await;
+        self.press(&["Escape", "Escape"]).await;
+        self.page(window, "Escape goes back", "document.activeElement.id", json!("keys")).await;
+    }
+
     /// The program itself, with folders of its own.
     fn again(&self, home: &Path) -> Command {
         let mut program = Command::new(std::env::current_exe().expect("this program"));
@@ -830,6 +858,7 @@ impl Test {
         self.guide(&window).await;
         self.outside(&window, "The system cannot find the file specified").await;
         self.finer_screen(&window).await;
+        self.read_aloud(&window).await;
         self.started_behind(&window).await;
         self.closing(window).await;
         self.recovering().await;

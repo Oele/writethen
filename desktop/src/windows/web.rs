@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use futures_channel::oneshot;
 use serde_json::{Value, json};
@@ -13,18 +14,20 @@ use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, CallDevToolsProtocolMethodCompletedHandler,
     ContextMenuRequestedEventHandler, CoreWebView2CustomSchemeRegistration, CoreWebView2EnvironmentOptions,
     CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
-    DocumentTitleChangedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, PrintToPdfStreamCompletedHandler, ProcessFailedEventHandler,
-    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    DocumentTitleChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, PermissionRequestedEventHandler, PrintToPdfStreamCompletedHandler,
+    ProcessFailedEventHandler, WebMessageReceivedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::Win32::Foundation::{E_ABORT, E_POINTER, ERROR_FILE_NOT_FOUND, ERROR_PRODUCT_UNINSTALLED};
 use windows::Win32::System::Com::IStream;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::Shell::SHCreateMemStream;
-use windows::Win32::UI::WindowsAndMessaging::{IsWindow, SetWindowTextW};
-use windows::core::{Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IsChild, IsWindow, SPI_GETSCREENREADER, SetWindowTextW, SystemParametersInfoW,
+};
+use windows::core::{BOOL, Error, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 
-use super::{Frame, dialogs, spawn, turns};
+use super::{Frame, dialogs, pause, spawn, turns};
 use crate::page::{self, Response};
 use crate::window::Window;
 
@@ -211,6 +214,18 @@ fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &
         Ok(())
     }));
     let this = Rc::downgrade(window);
+    let completed = NavigationCompletedEventHandler::create(Box::new(move |_, _| {
+        let this = this.clone();
+        spawn(async move {
+            // It has to have heard of the first time by then.
+            pause(Duration::from_millis(700)).await;
+            if let Some(window) = this.upgrade() {
+                window.focus_anew();
+            }
+        });
+        Ok(())
+    }));
+    let this = Rc::downgrade(window);
     let told = WebMessageReceivedEventHandler::create(Box::new(move |_, about| {
         let (Some(window), Some(about)) = (this.upgrade(), about) else { return Ok(()) };
         *window.app.system.dragged.borrow_mut() = Some(dropped(&about.cast()?)?);
@@ -221,6 +236,7 @@ fn listen(window: &Rc<Window>, environment: &ICoreWebView2Environment10, page: &
         page.add_WebResourceRequested(&requested, &mut token)?;
         page.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
         page.add_NavigationStarting(&starting, &mut token)?;
+        page.add_NavigationCompleted(&completed, &mut token)?;
         page.add_NewWindowRequested(&opening, &mut token)?;
         page.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(&menu, &mut token)?;
         page.add_PermissionRequested(&asking, &mut token)?;
@@ -400,6 +416,21 @@ impl Frame {
         let has_it = unsafe { GetFocus() } == self.hwnd;
         if let Some(view) = self.view.borrow().as_ref().filter(|_| has_it) {
             let _ = unsafe { view.controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
+        }
+    }
+
+    /// Takes the keyboard from the page and gives it back, for a screen reader. NVDA cannot reach into a program that
+    /// has just been started, as WebView2 has, and reads the page in another way then, one step behind with each
+    /// key, until the keyboard comes there anew.
+    pub(super) fn focus_anew(&self) {
+        // SAFETY: it asks, and moves the keyboard between this window and what is in it.
+        unsafe {
+            let mut read = BOOL(0);
+            let about = Some((&raw mut read).cast());
+            let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, about, Default::default());
+            if read.as_bool() && IsChild(self.hwnd, GetFocus()).as_bool() {
+                let _ = SetFocus(Some(self.hwnd));
+            }
         }
     }
 }

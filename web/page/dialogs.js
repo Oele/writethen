@@ -25,11 +25,13 @@ export let dismiss = () => {};
 /** `name` is what a screen reader calls it; without one it is a message, which is read out. */
 function show(name, content, buttons = ["Cancel", "OK"]) {
   return new Promise((resolve) => {
-    if (!name) content[0].id = "message";
-    const more = content.find((part) => part.className === "more");
+    // By itself a screen reader reads no table when a dialog opens.
+    const table = content.find((part) => part.tagName === "TABLE");
+    if (!name || table) content[0].id = "message";
+    const more = table ?? content.find((part) => part.className === "more");
     if (more) {
       more.id = "more";
-      box.setAttribute("aria-describedby", "more");
+      box.setAttribute("aria-describedby", table ? "message more" : "more");
     } else box.removeAttribute("aria-describedby");
     box.role = name ? null : "alertdialog";
     dress(box, { ariaLabel: name });
