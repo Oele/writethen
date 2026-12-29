@@ -1,6 +1,6 @@
 # Tables
 
-Experiments T1 to T25 and TH1, some 500 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 446 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
+Experiments T1 to T25 and TH1, some 500 variants, each run once after a fresh boot unless something else is said, in a new document or (most of them) in one WriteThen made and WriteNow opened; logged, photographed, saved and (T1c, T2, T4d, TH1, P20) printed to PostScript. The core replays the logs of 453 of them and makes the same tables as WriteNow saved. The file format is in [file-format.md](file-format.md) ("Table records").
 
 All of it was measured, or measured again, in an emulator without the JIT (from 2026-12-23). With the JIT WriteNow miscounted in tables, and an earlier version of this page described that ([harness/README.md](../harness/README.md), "Pitfalls").
 
@@ -197,6 +197,7 @@ With several cells chosen (T12 and T25, A1 to B2 of the 3 by 3 table, each once;
 | Character Styles: a style, No Character Style, and New… with its OK | all their text (T25 charapply, charnone, charnew); they stay chosen |
 | Remove, of Character Styles and of Paragraph Styles | all their text loses what was changed by hand (T25 charremove, pararemove); they stay chosen |
 | Add to Style | the first one's paragraph style takes its look: Table Style became italic, and with it the text of every cell (T25 adding) |
+| Copy Ruler, Copy Font-Size-Style | the first one's, also after a drag back to it (T25 copyfwd, copyback, lookfwd, lookback) |
 | ← and → | to the start of the first, to the end of the last (T12 left, right) |
 | ↑ and ↓ | to the cell above the first, and below the last: with B2 to C3 of three rows chosen to B1, and to the paragraph under the table (T20 chosenup, chosendown) |
 | Tab and ⇧Tab | to the cell after the last one, and to the one before the first (T12 tab, T20 chosentab, chosenback) |

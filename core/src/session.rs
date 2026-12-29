@@ -2012,10 +2012,18 @@ impl<M: Metrics> Session<M> {
         }
     }
 
-    /// The ruler of the paragraph where the selection starts.
-    fn first_ruler(&self) -> &ParaFormat {
+    /// The ruler of the paragraph where the selection starts; that of the first of several chosen cells,
+    /// also after a drag back to it (T25 copyback).
+    fn first_ruler(&self) -> ParaFormat {
+        if self.chosen_cells() > 1
+            && let Part::Cell(home, p, _) = self.target
+            && let Some(table) = self.now(home).paragraphs[p].table_before.as_deref()
+            && let Some(first) = table.cells.iter().find(|c| c.is_chosen())
+        {
+            return first.story.paragraphs[0].format.clone();
+        }
         let (part, selection) = self.first_selected();
-        &self.story_of(part).paragraphs[selection.start().paragraph].format
+        self.story_of(part).paragraphs[selection.start().paragraph].format.clone()
     }
 
     /// The Paragraph Styles submenu's styles, in its order: number, name, indentation depth,
@@ -2209,7 +2217,7 @@ impl<M: Metrics> Session<M> {
     pub fn new_paragraph_style(&mut self) {
         let name = self.rest.styles.new_paragraph_name();
         let chars = CharFormat { style: 0, ..self.typing_format_for_selection() };
-        let para = Some(self.first_ruler().clone());
+        let para = Some(self.first_ruler());
         self.style_dialog = Some(StyleDialog {
             kind: StyleKind::Paragraph,
             name,
@@ -3026,7 +3034,7 @@ impl<M: Metrics> Session<M> {
             return;
         }
         let chars = self.typing_format_for_selection();
-        let (of_paragraph, ruler) = (self.paragraph_style(), self.first_ruler().clone());
+        let (of_paragraph, ruler) = (self.paragraph_style(), self.first_ruler());
         let (number_of_character, character) = (chars.style, self.rest.styles.get(chars.style).cloned());
         let chars = CharFormat { style: 0, ..chars };
         let (number, chars, para) = match character {
@@ -3141,7 +3149,7 @@ impl<M: Metrics> Session<M> {
 
     /// Custom ▸ Copy Ruler (⌘1): the ruler of the paragraph where the selection starts.
     pub fn copy_ruler(&mut self) {
-        self.copied_ruler = Some(self.first_ruler().clone());
+        self.copied_ruler = Some(self.first_ruler());
         self.end_typing(); // US1 bcopyruler
     }
 
@@ -3299,14 +3307,7 @@ impl<M: Metrics> Session<M> {
         if let Some(para) = self.style_dialog.as_ref().and_then(|d| d.para.as_ref()) {
             return para.clone();
         }
-        if self.chosen_cells() > 1
-            && let Part::Cell(home, p, _) = self.target
-            && let Some(table) = self.now(home).paragraphs[p].table_before.as_deref()
-            && let Some(first) = table.cells.iter().find(|c| c.is_chosen())
-        {
-            return first.story.paragraphs[0].format.clone();
-        }
-        self.first_ruler().clone()
+        self.first_ruler()
     }
 
     /// What the rulers to which a change goes have in common of the room around their paragraphs.
@@ -6404,7 +6405,7 @@ impl<M: Metrics> Session<M> {
     }
 
     /// A click (`count` in a row) at screen coordinates, in the text.
-    pub fn click(&mut self, x: i32, y: i32, count: u8) {
+    pub fn click(&mut self, x: i32, y: i32, mut count: u8) {
         if self.find.front {
             // The document's window comes to the front again; the click goes no further when it
             // was on its title bar, as the harness's are.
@@ -6419,11 +6420,15 @@ impl<M: Metrics> Session<M> {
             self.end_typing(); // US5 keyclick
             self.caret(Position::new(*paragraphs.start(), 0));
             // At the start of the text the window scrolls to the top of the page (E1, E4), at the
-            // third paragraph it stayed (R2 paste).
-            if *paragraphs.start() == 0 {
+            // third paragraph it stayed (R2 paste), and with a cell below a line of text too (T25 rulercell).
+            if *paragraphs.start() == 0 && !matches!(self.target, Part::Cell(..)) {
                 self.scroll = 0.0;
             }
-            return;
+            // The second of a double click is the first one in the text (T25 rulerword, rulercell).
+            if count < 2 {
+                return;
+            }
+            count = 1;
         }
         self.click_view(f64::from(x - SCREEN_X), f64::from(y - CONTENT_TOP) + self.scroll, count);
     }
