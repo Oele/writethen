@@ -1522,7 +1522,7 @@ fn go_on(
 }
 
 /// The files of the lab that are to be tried, or two small documents.
-fn files() -> Vec<(String, Vec<u8>)> {
+pub(super) fn files() -> Vec<(String, Vec<u8>)> {
     let read = |name: &str| std::fs::read(name).unwrap_or_else(|e| panic!("{name}: {e}"));
     let list = std::env::var("WORD_MONKEY_FILES").ok().map(|list| std::fs::read_to_string(list).unwrap());
     match list {
