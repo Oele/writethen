@@ -1994,7 +1994,7 @@ final class SelfTest {
         let listens = Voice.isOn
         Voice.isOn = { true }
         defer { Voice.isOn = listens }
-        window.act { $0.key("alt+Up") }
+        window.act { $0.key("document-start") }
         let text = { page.accessibilityValue() as? String ?? "" }
         expect(text().hasPrefix("Line 1\n") && text().hasSuffix("Line 150"), "all pages are read: \(text().suffix(20))")
         guard let at = text().range(of: "Line 120").map({ text()[..<$0.lowerBound].utf16.count }) else { return }
@@ -2003,7 +2003,7 @@ final class SelfTest {
         wait { page.accessibilitySelectedTextRange().location == at }
         expect(page.place != "Page 1" && Voice.said == said, "the reader goes on without a word between: \(page.place), \(Voice.said)")
         expect(page.accessibilityInsertionPointLineNumber() == 119, "in its line: \(page.accessibilityInsertionPointLineNumber())")
-        window.act { $0.key("alt+Up") }
+        window.act { $0.key("document-start") }
         expect(Voice.said == "Page 1, Line 1", "by a key the place is said with its line: \(Voice.said)")
         // What a program that types for somebody puts there takes the place of only what is another text.
         page.setAccessibilityValue(text().replacingOccurrences(of: "Line 2\n", with: "Line two\n"))
