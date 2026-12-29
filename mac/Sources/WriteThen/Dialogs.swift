@@ -435,8 +435,9 @@ enum Dialogs {
     }
 
     /// File ▸ WriteThen Preferences…: the settings of WriteNow's that still have a use.
-    static func preferences(_ controller: DocumentWindowController) {
-        guard let window = controller.window else { return }
+    /// On the window of a document, or by themselves if none is there.
+    static func preferences(_ controller: DocumentWindowController?) {
+        let window = controller?.window
         let now = Kept.preferences
         let marks = choices(["Curly: “ ”", "Straight: \" \""])
         let increments = choices(["Inches", "Centimeters"])
@@ -457,8 +458,9 @@ enum Dialogs {
             labelled("Language:", language), labelled("Quotation marks:", marks), labelled("Ruler increments:", increments),
             labelled("Look & Feel:", looks), labelled("Text pointer:", pointer), keeps, fonts, updates,
         ]
-        Sheet("WriteThen Preferences", on: window, rows).run {
-            guard $0 == 1 else { return }
+        let sheet = Sheet("WriteThen Preferences", on: window, rows)
+        let take = { (answer: Int) in
+            guard answer == 1 else { return }
             Kept.thickPointer = pointer.indexOfSelectedItem == 1
             Kept.actualFonts = fonts.state == .on
             Updates.shared.isOn = updates.state == .on
@@ -472,6 +474,7 @@ enum Dialogs {
                 if chosen != spoken { Kept.language = chosen == 0 ? nil : languages[chosen - 1].code }
             }
         }
+        if window == nil { take(sheet.runModal()) } else { sheet.run(take) }
     }
 
     // MARK: Page Setup

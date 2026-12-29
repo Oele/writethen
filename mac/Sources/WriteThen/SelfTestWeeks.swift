@@ -5,6 +5,7 @@ import Core
 /// a browser, and a page seen before it is printed.
 extension SelfTest {
     func firstWeeks() throws {
+        try settingsAlone()
         try cameWithALetter()
         try namesWithASlash()
         try oldNames()
@@ -41,6 +42,42 @@ extension SelfTest {
         try? FileManager.default.removeItem(at: place)
         try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
         return place
+    }
+
+    /// Does something that may put a message in the middle of the screen: what it says. It is answered with its last button.
+    private func said(_ work: () -> Void) -> [String] {
+        var said: [String] = []
+        let timer = Timer(timeInterval: 0.2, repeats: true) { _ in
+            guard let window = NSApp.modalWindow else { return }
+            said += window.contentView.map(self.texts) ?? []
+            NSApp.stopModal(withCode: .alertThirdButtonReturn)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        defer { timer.invalidate() }
+        work()
+        wait()
+        return said
+    }
+
+    /// The preferences are there also while no document is open.
+    private func settingsAlone() throws {
+        func all(_ menu: NSMenu) -> [NSMenuItem] { menu.items.flatMap { [$0] + ($0.submenu.map(all) ?? []) } }
+        let items = NSApp.mainMenu.map(all) ?? []
+        for name in ["Settings…", "WriteThen Preferences…"] {
+            guard let item = items.first(where: { ($0 as? CommandItem)?.name == name }), let action = item.action else {
+                expect(false, "\(name) is in the menus")
+                continue
+            }
+            let delegate = NSApp.delegate as? NSObject
+            let isOn = (delegate as? NSMenuItemValidation)?.validateMenuItem(item) == true && delegate?.responds(to: action) == true
+            expect(isOn, "\(name) can be chosen without a document")
+            guard isOn else { continue }
+            let texts = said { _ = delegate?.perform(action, with: item) }
+            expect(texts.contains("WriteThen Preferences"), "and opens: \(texts)")
+        }
+        let other = items.first { ($0 as? CommandItem)?.name == "Page Setup…" }
+        let isOff = other.flatMap { (NSApp.delegate as? NSMenuItemValidation)?.validateMenuItem($0) } != true
+        expect(isOff, "what is about a document cannot")
     }
 
     /// Opened out of a message, a file lies in a folder where nobody finds it again: Save asks where to put it.
