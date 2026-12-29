@@ -1882,6 +1882,22 @@ impl<M: Metrics> Session<M> {
         if clip.cells {
             // The empty paragraph before the cells is only there to hold them (T13 cut).
             parts[0].format = self.story.paragraphs[at.paragraph].format.clone();
+            if self.habits == Habits::Today
+                && let Some(last) = parts.last_mut()
+            {
+                // The text behind the cells stays as it was: in Table Style, which WriteNow gives it (T5 cellcut),
+                // it would begin at the paper's edge.
+                last.format = ruler;
+                last.set_empty_format(&format);
+            }
+        }
+        let from_cell = clip.own == style::TABLE && !matches!(self.target, Part::Cell(..));
+        if self.habits == Habits::Today && from_cell {
+            // Paragraphs out of a cell get the ruler there too, for the same reason.
+            let here = self.story.paragraphs[at.paragraph].format.clone();
+            let own = self.own_style();
+            let of_cell = parts.iter_mut().filter(|p| p.format.style == style::TABLE);
+            of_cell.for_each(|p| fit(p, &here, &self.rest.styles, own));
         }
         // Keep on Same Page stays as it is around the text in its first block (E10 kept); those after it bring
         // their own (MK7 copy). The file has no place for it after a table.
@@ -2142,11 +2158,16 @@ impl<M: Metrics> Session<M> {
             self.story.paragraphs[i] = self.restyled(&style, &format, &self.story.paragraphs[i]);
         }
         self.story.rulers_of(chosen.clone(), short).for_each(|r| *r = format.clone());
+        self.typing = None;
         self.select_paragraphs(chosen);
     }
 
-    /// Selects paragraphs with their marks; the story's last has none.
+    /// Selects paragraphs with their marks; the story's last has none. In today's habits the selection, or the
+    /// insertion point, stays as it is: what is typed next goes on there and takes no paragraph's place.
     fn select_paragraphs(&mut self, chosen: std::ops::RangeInclusive<usize>) {
+        if self.habits == Habits::Today {
+            return;
+        }
         let last = *chosen.end();
         let end = if last + 1 < self.story.paragraphs.len() {
             Position::new(last + 1, 0)
@@ -2970,6 +2991,7 @@ impl<M: Metrics> Session<M> {
         for i in chosen.clone() {
             self.story.paragraphs[i] = self.as_its_style(&self.story.paragraphs[i], own);
         }
+        self.typing = None;
         self.select_paragraphs(chosen);
     }
 
@@ -2983,6 +3005,11 @@ impl<M: Metrics> Session<M> {
             p.change_format(at..at + c.len_utf8(), |_| f.clone());
         }
         p.mark = old.mark.as_ref().map(|m| self.styled_format(style, '\r', m));
+        if self.habits == Habits::Today {
+            // Typing goes on there, and what was chosen for it goes too.
+            p.forget_held();
+            p.set_empty_format(&self.styled_format(style, '\r', old.format_at(0)));
+        }
         p.tidy_held();
         p
     }
@@ -3787,7 +3814,8 @@ impl<M: Metrics> Session<M> {
         let order: Vec<(usize, Marks)> = order.into_iter().map(|k| (k, pieces[k])).collect();
         crate::table::refit(&mut table, &self.metrics, &[]);
         self.place_table("Text to Table", table, &order);
-        if self.chosen_cells() == 1 {
+        // The text of a table of one cell is selected. In today's habits one is chosen of any number.
+        if self.chosen_cells() == 1 && self.habits == Habits::WriteNow {
             self.select_cell_text();
             self.finish();
         }
@@ -3969,6 +3997,7 @@ impl<M: Metrics> Session<M> {
                     self.begin("Duplicate Column");
                     self.restructure(|t, _| crate::table::add_columns_right(t, span));
                     self.edit_table(|t, metrics| crate::table::squeeze(t, room, metrics));
+                    self.go_to_one_new();
                     self.finish();
                 } else if today || width > self.width_of(home.into()).as_points().round() as i32 {
                     self.alert = Some(TABLE_TOO_WIDE.to_owned());
@@ -3977,6 +4006,7 @@ impl<M: Metrics> Session<M> {
                 } else {
                     self.begin("Duplicate Column");
                     self.restructure(|t, _| crate::table::add_columns_right(t, span));
+                    self.go_to_one_new();
                     self.finish();
                 }
             }
@@ -3984,6 +4014,7 @@ impl<M: Metrics> Session<M> {
             2 => {
                 self.begin("Duplicate Row"); // the names: T5 undoadd to undofill
                 self.restructure(|t, m| crate::table::add_rows_below(t, span, m));
+                self.go_to_one_new();
                 self.finish();
             }
             3 | 4 if crate::table::removal_takes_all(table, tool == 3) => {
@@ -4005,9 +4036,19 @@ impl<M: Metrics> Session<M> {
                     }
                 });
                 self.needs = needs;
-                // The first cell's text is selected (T3 tool3, tool4; T14 delrow).
-                self.choose_cell();
-                self.select_cell_text();
+                if self.habits == Habits::Today {
+                    // Typing goes on in the cell that has come in their place, or in the last one before it.
+                    let before =
+                        |c: &crate::document::Cell| c.rect.top <= span.top && c.rect.left <= span.left;
+                    let beside = self.table().and_then(|t| t.cells.iter().rposition(before)).unwrap_or(0);
+                    self.retarget(Part::Cell(home, p, beside));
+                    self.choose_cell();
+                    self.caret(Position::new(0, 0));
+                } else {
+                    // The first cell's text is selected (T3 tool3, tool4; T14 delrow).
+                    self.choose_cell();
+                    self.select_cell_text();
+                }
                 self.finish();
             }
             5 | 6 => {
@@ -4101,8 +4142,8 @@ impl<M: Metrics> Session<M> {
         }
         self.begin("Set Cell Border");
         self.edit_table(|t, _| crate::table::set_borders(t, styles));
-        // The one cell's text is selected (T4 top, T4b s3, T4c undo).
-        if self.chosen_cells() == 1 {
+        // The one cell's text is selected (T4 top, T4b s3, T4c undo), but in today's habits typing goes on.
+        if self.chosen_cells() == 1 && self.habits == Habits::WriteNow {
             self.select_cell_text();
         }
         self.finish();
@@ -4159,6 +4200,14 @@ impl<M: Metrics> Session<M> {
     /// Whether the table palette's tape works: with several cells chosen that no other lies between.
     pub fn can_join(&self) -> bool {
         self.table().is_some_and(crate::table::can_join)
+    }
+
+    /// A new column in a table of one row, or a new row in one of one column, is a single cell. It is the chosen one,
+    /// so what is typed goes there, as it goes into the first of several.
+    fn go_to_one_new(&mut self) {
+        if self.chosen_cells() == 1 {
+            self.go_to_first_chosen();
+        }
     }
 
     /// Runs `f`, which may add, move or remove cells, on the table whose cell is being edited,
@@ -4273,8 +4322,8 @@ impl<M: Metrics> Session<M> {
                 cell.format.fill = rgb;
             }
         });
-        // The one cell's text is selected (T4f filltype).
-        if self.chosen_cells() == 1 {
+        // The one cell's text is selected (T4f filltype), but in today's habits typing goes on.
+        if self.chosen_cells() == 1 && self.habits == Habits::WriteNow {
             self.select_cell_text();
         }
         self.finish();
@@ -5477,7 +5526,10 @@ impl<M: Metrics> Session<M> {
             && self.deletes_marker(false)
         {
             self.alert = Some(self.marker_alert(false));
-            self.pending = Some(Pending::Type(c.text().to_owned()));
+            // WriteNow has the keys after the first one for the alert. In today's habits a text may come at once,
+            // dictated or from an input method.
+            let typed = if self.habits == Habits::Today { text } else { c.text() };
+            self.pending = Some(Pending::Type(typed.to_owned()));
             return;
         }
         let place = self.place_in_window();
@@ -5640,8 +5692,9 @@ impl<M: Metrics> Session<M> {
         self.begin("Insert");
         self.choose_place();
         self.put(special::GRAPHIC, Some(Arc::new(graphic)));
-        if matches!(self.target, Part::Cell(..)) {
-            // The cell is left chosen, and what is typed next replaces its text (G2 cell).
+        if matches!(self.target, Part::Cell(..)) && self.habits == Habits::WriteNow {
+            // The cell is left chosen, and what is typed next replaces its text (G2 cell). In today's habits it
+            // goes behind the picture, as elsewhere.
             let end = self.story.end();
             self.select(Selection { anchor: Position::new(0, 0), active: end, goal_x: None });
         }

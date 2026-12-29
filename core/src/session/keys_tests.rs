@@ -385,3 +385,85 @@ fn raised_and_lowered() {
     s.key("alt+h").unwrap();
     assert_eq!(defined(&s), was + 1);
 }
+
+type Command = fn(&mut S);
+
+/// What a command does to whole paragraphs selects them in WriteNow's habits, so that the next letter takes their
+/// place. In today's habits typing goes on where it was.
+#[test]
+fn a_style_leaves_the_insertion_point_where_it_is() {
+    let commands: [(&str, Command); 8] = [
+        ("style", |s| s.apply_paragraph_style(style::HEADER)),
+        ("new style", |s| {
+            s.new_paragraph_style();
+            s.key("Return").unwrap();
+        }),
+        ("remove", S::remove_paragraph_changes),
+        ("align", |s| s.key("alt+shift+c").unwrap()),
+        ("paste ruler", |s| {
+            s.copy_ruler();
+            s.paste_ruler();
+        }),
+        ("keep", |s| s.keep_on_page(true)),
+        ("cross", |s| s.keep_on_page(false)),
+        ("ruler", |s| {
+            s.change_ruler(crate::ruler::Change::Align(Alignment::Right), crate::ruler::DragKey::None)
+        }),
+    ];
+    for (name, command) in commands {
+        let typed = |habits, text: &str, at: (usize, usize)| {
+            let mut s = S::new(Tens);
+            s.set_habits(habits);
+            s.type_text(text);
+            select(&mut s, at, at);
+            command(&mut s);
+            s.type_text("X");
+            s.story.text()
+        };
+        assert_eq!(typed(Habits::Today, "a\rtitle\rb", (1, 3)), "a\rtitXle\rb", "{name}");
+        assert_eq!(typed(Habits::Today, "a\r\rb", (1, 0)), "a\rX\rb", "{name}, an empty line");
+        if name != "ruler" {
+            assert_eq!(typed(Habits::WriteNow, "a\rtitle\rb", (1, 3)), "a\rXb", "{name}");
+        }
+        // What is selected stays so, and it is all in the step that Undo takes back.
+        let mut s = S::new(Tens);
+        s.set_habits(Habits::Today);
+        s.type_text("one\rtwo");
+        select(&mut s, (0, 1), (1, 2));
+        let (selected, before) = (s.selection, s.story.clone());
+        command(&mut s);
+        assert_eq!(s.selection, selected, "{name}");
+        if s.story != before {
+            s.undo();
+            assert!(s.story == before && s.selection == selected, "{name}");
+        }
+    }
+}
+
+/// Typing after a paragraph took a style, or lost what was changed by hand, looks like the paragraph; after another
+/// alignment it keeps the look that was chosen for it.
+#[test]
+fn what_is_typed_after_a_style() {
+    for text in ["", "title"] {
+        let start = |s: &mut S| {
+            s.set_habits(Habits::Today);
+            s.type_text(text);
+            s.style(StyleCommand::Bold);
+        };
+        let typed = |s: &mut S| {
+            s.type_text("X");
+            s.story.paragraphs[0].format_at(text.len() + 1).bold
+        };
+        let mut s = S::new(Tens);
+        start(&mut s);
+        s.key("alt+shift+c").unwrap();
+        assert!(typed(&mut s), "{text:?}");
+        let removes: [Command; 2] = [S::remove_paragraph_changes, |s| s.apply_paragraph_style(style::HEADER)];
+        for remove in removes {
+            let mut s = S::new(Tens);
+            start(&mut s);
+            remove(&mut s);
+            assert!(!typed(&mut s), "{text:?}");
+        }
+    }
+}

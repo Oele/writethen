@@ -816,3 +816,20 @@ fn notes_that_begin_with_0() {
     s.show(ViewKind::Footnotes);
     assert_eq!(first(&s), in_text);
 }
+
+/// A word that comes at once, dictated or from an input method, over a note's reference: all of it goes in after
+/// Delete. WriteNow has the keys after the first one for the alert.
+#[test]
+fn a_word_typed_over_a_note() {
+    for (habits, wanted) in [(Habits::Today, "AlpXYZ bravo"), (Habits::WriteNow, "AlpX bravo")] {
+        let mut s = two_notes();
+        s.set_habits(habits);
+        let end = 5 + special::FOOTNOTE.len_utf8();
+        s.select(Selection { anchor: Position::new(0, 3), active: Position::new(0, end), goal_x: None });
+        s.type_text("XYZ");
+        assert!(s.alert.is_some());
+        s.key("Return").unwrap();
+        assert_eq!(s.story.text().replace(special::FOOTNOTE, ""), wanted);
+        assert_eq!(texts(&s.rest.footnotes), ["Second"]);
+    }
+}

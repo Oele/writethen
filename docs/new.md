@@ -9,7 +9,7 @@ What the next release says to those who have an older version: in the applicatio
 - More of a Word document stays as it was: margins, tabs, line spacing, line breaks, pictures and tables. A letterhead that only the first page has stays there. The boxes of a form and very large letters show as they are.
 - RTF files open with all of their text: also what stands in text boxes, and Chinese, Japanese and Korean. Text files from Windows, such as a list of addresses out of Excel, have the right accents.
 - WriteNow itself shows the header and footer of a document whose Page Setup sets their height, and prints on A4 at once.
-- In a table, a date or time that keeps itself up to date has the room that it needs. Show Invisibles also shows how far the printer reaches and what is kept on one page. A document keeps what the View menu shows and hides.
+- After you choose a paragraph style, or the background or borders of a table’s cell, typing goes on where you were. The next letter no longer replaces the text. Show Invisibles also shows how far the printer reaches and what is kept on one page. A document keeps what the View menu shows and hides.
 - On Windows and Linux, the keys for Save, Open, Print, Find and Undo also work when you are in the ruler or in a panel, and on a Russian or Greek keyboard. On Windows, Alt goes to the menus.
 - WriteThen works better with a screen reader: VoiceOver on the Mac and NVDA on Windows. Reading aloud goes on over the pages, and what you type always goes to the text.
 
@@ -20,6 +20,6 @@ What the next release says to those who have an older version: in the applicatio
 - Meer van een Word-document blijft zoals het was: marges, tabs, regelafstand, regeleinden, plaatjes en tabellen. Een briefhoofd dat alleen op de eerste bladzijde staat, blijft daar. Aankruisvakjes en heel grote letters zie je zoals ze zijn.
 - RTF-bestanden gaan open met al hun tekst: ook wat in tekstvakken staat, en Chinees, Japans en Koreaans. Tekstbestanden uit Windows, zoals een adressenlijst uit Excel, hebben de juiste accenten.
 - WriteNow zelf toont de kop- en voettekst van een document waarvan de pagina-instelling hun hoogte vastlegt, en drukt meteen af op A4.
-- In een tabel krijgt een datum of tijd die zichzelf bijwerkt de ruimte die hij nodig heeft. Toon onzichtbare tekens laat ook zien tot waar de printer komt en wat op één pagina blijft. Een document onthoudt wat je met het menu Weergave toont en verbergt.
+- Als je een alineastijl kiest, of de achtergrond of randen van een cel in een tabel, typ je verder waar je was. De volgende letter vervangt de tekst niet meer. Toon onzichtbare tekens laat ook zien tot waar de printer komt en wat op één pagina blijft. Een document onthoudt wat je met het menu Weergave toont en verbergt.
 - Op Windows en Linux werken de toetsen voor opslaan, openen, afdrukken, zoeken en ongedaan maken ook als je in de liniaal of in een paneel bent, en op een Russisch of Grieks toetsenbord. Op Windows ga je met Alt naar de menu’s.
 - WriteThen werkt beter met een schermlezer: VoiceOver op de Mac en NVDA op Windows. Voorlezen gaat door over de pagina’s heen, en wat je typt komt altijd in de tekst.

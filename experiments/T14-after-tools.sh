@@ -62,4 +62,8 @@ variant tallercut 'm drag 120 91 120 112' "$TOOL 245; sleep 1" 'm key Right' 'm 
 variant wide3cut 'm drag 120 91 420 91' "$TOOL 245; sleep 1" "$TOOL 219; sleep 1" 'step after' "$TOOL 219; sleep 1" 'step again'
 variant widetoo 'm click 120 91' "$TOOL 219; sleep 1" 'm drag 90 91 300 91' "$TOOL 245; sleep 1" 'step joined' "$TOOL 219; sleep 1" 'step after'
 variant ell 'm drag 120 91 300 91' "$TOOL 245; sleep 1" 'm drag 120 122 120 143' 'step after' 'm drag 420 91 420 120' 'step beside' "$TOOL 245; sleep 1"
+# One new cell alone: a row below C2 in what is left of the table without A and B, a column beside B3 in B3 and C3.
+variant onecol 'm drag 120 91 300 91' "$TOOL 141; sleep 1" 'm click 120 112' "$TOOL 115; sleep 1" 'step after' 'm type z'
+variant onerow 'm drag 120 91 120 112' "$TOOL 167; sleep 1" 'm click 120 91' "$TOOL 141; sleep 1" 'm click 120 91' "$TOOL 89; sleep 1" \
+  'step after' 'm type z'
 "$H/wn" stop > /dev/null
