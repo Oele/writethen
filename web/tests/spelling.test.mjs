@@ -546,10 +546,17 @@ pageTest("the other language's words come once a text calls for them", async (ta
 pageTest("without the other language's words it says so once, and checks with what there is", async (tab) => {
   gone.add("words/dutch.txt");
   try {
+    // The page looks for the words by itself in a quiet moment, which may come after that.
+    await tab.page.addInitScript(() => {
+      window.quiet = [];
+      window.requestIdleCallback = (then) => window.quiet.push(then);
+    });
+    await tab.reload();
     await tab.type(DUTCH);
     await tab.press("⌘Home", "⌘e");
     await tab.asked("The word list could not be loaded.");
     await tab.answer("OK");
+    await tab.page.evaluate(() => window.quiet.splice(0).forEach((then) => then()));
     await stopsAt(tab, "regen");
     await tab.press("⌘e");
     await becomes("the next", async () => (await shown(tab))[0], "kwam");

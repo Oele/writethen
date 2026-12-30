@@ -255,9 +255,10 @@ export function buildSpelling(panel, Session, current, act, focusText, mac) {
     hear();
     await follow();
   };
-  /** For the guesses of a right click. `unasked` it is in a quiet moment, and fetches no list that is not here yet. */
+  /** For the guesses of a right click. `unasked` it is in a quiet moment, and fetches no list that is not here yet, nor
+      forgets that one could not be had: Check would ask for that again, and say so twice. */
   const fetchWords = async (unasked) => {
-    failed.clear();
+    if (!unasked) failed.clear();
     if (current()) give(current());
     const before = lists.size;
     await getWords(!!unasked, unasked);
