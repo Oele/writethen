@@ -101,27 +101,21 @@ for (const name of ["one.wn", "two.docx", "three.rtf"]) await step(`opened by Sa
 await step("a file dropped from the Finder", async () => {
   run("bash", ["-c", `rm -rf /tmp/drop && mkdir /tmp/drop && cp "${DOWNLOADS}/one.wn" /tmp/drop/dropped.wn && screencapture -x -R 0,0,300,150 /tmp/drop/shot.png`]);
   script('tell application "Safari" to set bounds of front window to {0, 40, 760, 760}');
-  script('tell application "Finder"', "activate", 'set w to make new Finder window to (POSIX file "/tmp/drop" as alias)', "set bounds of w to {770, 60, 1020, 500}", "set current view of w to icon view", "end tell");
+  script('tell application "Finder"', "activate", 'set w to make new Finder window to (POSIX file "/tmp/drop" as alias)', "set bounds of w to {770, 60, 1020, 500}", "set current view of w to icon view", "set toolbar visible of w to false", "set arrangement of icon view options of w to not arranged", "end tell");
   await pause(2500);
-  picture("finder");
-  const where = (name) => safe(() => script(`with timeout of 40 seconds
-    tell application "System Events" to tell process "Finder"
-      repeat with part in (entire contents of window 1)
-        try
-          if (name of part is "${name}" or value of part is "${name}") then
-            set p to position of part
-            set s to size of part
-            return ((item 1 of p) + (item 1 of s) / 2 as integer) & " " & ((item 2 of p) + (item 2 of s) / 2 as integer) as text
-          end if
-        end try
-      end repeat
-      return "none"
-    end tell
-  end timeout`));
+  // The middle of an icon counts from the window's, below its title.
+  const where = (name) => {
+    const n = name === "shot.png" ? 0 : 1;
+    return safe(() => script('tell application "Finder"', `set position of item "${name}" of front window to {${100}, ${90 + 140 * n}}`, "set b to bounds of front window", `return ((item 1 of b) + 100) & " " & ((item 2 of b) + ${90 + 140 * n + 28}) as text`, "end tell").trim());
+  };
   const said = [];
   for (const name of ["shot.png", "dropped.wn"]) {
+    script('tell application "Finder" to activate');
+    await pause(700);
     const at = where(name).replaceAll(",", " ").replace(/\s+/g, " ");
     said.push(`${name} at ${at}`);
+    await pause(700);
+    picture(`finder ${name}`);
     if (!/^\d+ \d+$/.test(at)) continue;
     const to = await toScreen([300, 300]);
     await mouse(`move ${at}`, "wait 300", "down", "wait 500", `drag ${to[0] + 60} ${to[1] + 40} 25`, "wait 700", `drag ${to[0]} ${to[1]} 10`, "wait 500");

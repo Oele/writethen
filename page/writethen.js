@@ -695,6 +695,20 @@ desk.addEventListener("gestureend", (e) => e.preventDefault());
 // After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());
 document.fonts.addEventListener("loadingdone", draw);
+// The keyboard on the screen of a telephone or a tablet lies over the page there, and leaves the window as high as it
+// was: the desk ends above it, and the line that is typed shows. What the browser itself shows larger covers nothing.
+if (!host) visualViewport.addEventListener("resize", () => {
+  const { height, scale } = visualViewport;
+  const covered = Math.max(Math.round(innerHeight - height * scale), 0);
+  const before = desk.clientHeight;
+  document.documentElement.style.setProperty("--covered", `${covered}px`);
+  if (desk.clientHeight >= before || document.activeElement !== keys) return;
+  refresh();
+  const at = active();
+  if (!at) return;
+  const [, bottom] = pages.toScreen(at.x, at.y + at.height);
+  desk.scrollTop += Math.max(bottom - desk.getBoundingClientRect().bottom, 0);
+});
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 

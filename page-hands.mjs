@@ -28,7 +28,12 @@ export async function begin(options = {}) {
   const menu = async (title, item) => {
     await press("#menus .menu > button", title);
     await pause(250);
-    await press("#menus .open .items button", item);
+    const [x, y] = await becomes(item, () => middle("#menus .open .items button", item), (at) => at !== null);
+    // Down first: another menu opens where the mouse goes over its title.
+    const [across] = await middle("#menus .open > button");
+    const [a, b] = await toScreen([across, y]);
+    await mouse(`move ${a} ${b}`);
+    await click(x, y);
   };
   const drag = async (from, to, { steps = 14, hold = 0 } = {}) => {
     const [[a, b], [c, d]] = [await toScreen(from), await toScreen(to)];

@@ -10,7 +10,8 @@
   font: 14px/1.4 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
+/* `--covered`: what the keyboard on the screen lies over (writethen.js). */
+body { margin: 0; height: calc(100dvh - var(--covered, 0px)); display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
 body > *, #window > * { grid-column: 1; }
 header { background: var(--bar); border-bottom: 1px solid var(--line); }
 #menus { display: flex; flex-wrap: wrap; align-items: center; user-select: none; }

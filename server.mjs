@@ -41,6 +41,12 @@ function head(options) {
   // What the browser makes of a touch besides, and whether the page prevented it.
   for (const type of ["mousedown", "mouseup", "mousemove"]) addEventListener(type, (e) => (type !== "mousemove" || e.target !== heard.over) && (heard.over = e.target, note(e, [Math.round(e.clientX), Math.round(e.clientY), e.defaultPrevented ? "prevented" : "not prevented"])));
   document.addEventListener("selectionchange", () => note({ type: "selectionchange", target: document.activeElement ?? document }, [document.activeElement?.selectionStart, document.activeElement?.selectionEnd]));
+  // Whether the page itself moves what is selected in a field, or the browser does.
+  const { setSelectionRange } = HTMLTextAreaElement.prototype;
+  HTMLTextAreaElement.prototype.setSelectionRange = function (...to) {
+    if (this.selectionStart !== to[0] || this.selectionEnd !== to[1]) note({ type: "page selects", target: this }, [this.selectionStart, this.selectionEnd, "->", ...to]);
+    return setSelectionRange.apply(this, to);
+  };
   let moves = 0;
   addEventListener("pointermove", (e) => (moves++ % 8 ? 0 : note(e, [Math.round(e.clientX), Math.round(e.clientY), e.buttons])), { capture: true, passive: true });
   for (const type of ["keydown", "keyup"]) addEventListener(type, (e) => note(e, [e.key, e.code, e.keyCode, e.isComposing]), true);

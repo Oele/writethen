@@ -8,21 +8,11 @@ run("defaults", ["write", "-g", "ApplePressAndHoldEnabled", "-bool", "true"]);
 const info = () => { try { return script("clipboard info"); } catch (error) { return error.message; } };
 const pieces = () => there(() => window.writethen.view.lines.flatMap((l) => l.pieces.map((p) => [p.text ?? "picture", p.font, p.size, p.style, p.color])));
 const front = async (program) => { run("open", ["-a", program]); await pause(1500); };
-/** Pastes in TextEdit, in a new document with formats, and gives what is there then. */
-const inTextEdit = async (keysThen = ["cmd+v"]) => {
-  rmSync("/tmp/paper.rtf", { force: true });
-  run("textutil", ["-convert", "rtf", "-stdin", "-output", "/tmp/paper.rtf"], { input: "." });
-  run("open", ["-a", "TextEdit", "/tmp/paper.rtf"]);
-  await pause(3000);
-  await keys("cmd+a", ...keysThen);
-  await pause(1500);
-  await keys("cmd+s");
-  await pause(1500);
-  picture("textedit");
-  await keys("cmd+w");
-  await pause(700);
-  return run("textutil", ["-convert", "html", "-stdout", "/tmp/paper.rtf"]).replace(/[\s\S]*<body>/, "").replace(/\s+/g, " ").slice(0, 1200);
-};
+run("swiftc", ["-O", "clip.swift", "-o", "/tmp/clip"]);
+/** What a program that takes text with formats, such as TextEdit, would paste. TextEdit itself opens no window here. */
+const inTextEdit = async () => run("/tmp/clip", ["get"]).trim();
+/** A document is copied in such a program. */
+const copied = (file) => run("/tmp/clip", ["put", file]).trim();
 await quit();
 await step("the page", () => open());
 await step("accents: e is held, then 2", async () => {
@@ -79,12 +69,7 @@ await step("the same, where the page gives HTML too", async () => {
 });
 writeFileSync("/tmp/letter.rtf", String.raw`{\rtf1\ansi\ansicpg1252{\fonttbl\f0\fswiss Helvetica;\f1\froman Times-Roman;}\pard\f0\fs28 From \b heavy\b0  and \i slanted\i0 , \f1\fs48 large\f0\fs28 \par Second\par}`);
 await step("from TextEdit, by ⌘V", async () => {
-  run("open", ["-a", "TextEdit", "/tmp/letter.rtf"]);
-  await pause(3000);
-  await keys("cmd+a", "cmd+c", "cmd+w");
-  await pause(500);
-  const had = info();
-  await front("Safari");
+  const had = copied("/tmp/letter.rtf");
   await anew(0);
   await keys("cmd+v");
   await pause(1500);
@@ -121,10 +106,11 @@ await step("from another page in Safari", async () => {
   await mouse(`text ${other.address}`);
   await keys("Return");
   await pause(2000);
-  await click(600, 600).catch(() => {});
+  await mouse("move 700 600", "down", "up");
   await keys("cmd+a", "cmd+c");
-  await pause(500);
-  const had = info();
+  await pause(700);
+  picture("other page");
+  const had = await inTextEdit();
   await keys("cmd+w");
   await pause(1000);
   await anew(0);
@@ -134,13 +120,7 @@ await step("from another page in Safari", async () => {
 });
 await step("a picture and text from TextEdit (RTFD)", async () => {
   run("bash", ["-c", "rm -rf /tmp/pic.rtfd && mkdir /tmp/pic.rtfd && screencapture -x -R 0,0,60,40 /tmp/pic.rtfd/shot.png && printf '%s' '{\\rtf1\\ansi{\\fonttbl\\f0\\fswiss Helvetica;}\\f0\\fs28 Before {{\\NeXTGraphic shot.png \\width1200 \\height800 }\\u-4 \\u172 ?} after}' > /tmp/pic.rtfd/TXT.rtf"]);
-  run("open", ["-a", "TextEdit", "/tmp/pic.rtfd"]);
-  await pause(3000);
-  picture("rtfd");
-  await keys("cmd+a", "cmd+c", "cmd+w");
-  await pause(500);
-  const had = info();
-  await front("Safari");
+  const had = copied("/tmp/pic.rtfd");
   await anew(0);
   await keys("cmd+v");
   await pause(1500);
