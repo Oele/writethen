@@ -187,8 +187,11 @@ await step("the menu that is longest, with the keyboard", async () => {
   return { before, after, ...(await shown()) };
 });
 await step("reloaded by Safari's button, a second after the last key", async () => {
+  const before = await shown();
   await tap(...(await inText()));
-  await pause(800);
+  await pause(1500);
+  const tapped = [before, await shown(), await there(() => heard.filter(([, type]) => !/move/.test(type)).map((e) => e.join(" ")))];
+  picture("tapped, for the last words");
   await fill(3);
   await pause(4000);
   await keysOf("last words");
@@ -200,6 +203,6 @@ await step("reloaded by Safari's button, a second after the last key", async () 
   await pause(5000);
   await ready();
   await pause(1500);
-  return { typed, dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
+  return { tapped, typed, dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
 });
 await finish();

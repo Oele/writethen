@@ -22,9 +22,29 @@ const pull = (name, way) => step(`pulled down from the top, ${name}`, async () =
   const stayed = await there(() => !!window.stays);
   return { stayed, said: await agree() };
 });
+/** As one looks through a letter: with one swipe after the other to its end and back. */
+const swipes = (name, way) => step(`swiped up and down, ${name}`, async () => {
+  await fill(100);
+  await there((way) => {
+    window.stays = true;
+    document.head.append(Object.assign(document.createElement("style"), { textContent: way }));
+    document.getElementById("desk").scrollTop = 0;
+  }, way);
+  const [x, top, bottom] = await there(() => { const { left, right, top, bottom } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 30, bottom - 80].map(Math.round); });
+  const seen = [];
+  for (const up of [1, 1, 1, 0, 0, 0, 0, 0]) {
+    await drag([x, up ? bottom : top], [x, up ? top : bottom], { speed: 1200 });
+    await pause(1500);
+    await ready();
+    seen.push(await there(() => (window.stays ? document.getElementById("desk").scrollTop : "loaded anew")));
+    await agree();
+  }
+  return seen;
+});
 for (const [name, way] of Object.entries(WAYS)) {
   await pull(name, way);
   await pull(`${name}, again`, way);
+  await swipes(name, way);
   // The next way begins with a page that has none.
   await there(() => location.reload()).catch(() => {});
   await pause(3000);

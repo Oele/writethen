@@ -76,10 +76,23 @@ await step("opened from there", async () => {
   const icon = await icons();
   await pause(6000);
   picture("app");
-  await ready(20_000);
+  await ready(90_000);
   await pause(1500);
   return { icon, ...(await shown()) };
 });
+// iOS 27 blurs what is under the clock's edge of a page on the Home Screen, here the menus: what keeps it from that.
+const WAYS = {
+  "as it is": "", "the header is sticky": "header { position: sticky; top: 0; z-index: 6 }",
+  "something fixed behind it": "body::before { content: ''; position: fixed; inset: 0 0 auto; height: 33px; z-index: -1; background: #f4f4f2 }",
+  "something fixed before it": "body::before { content: ''; position: fixed; inset: 0 0 auto; height: 4px; z-index: 9; background: #f4f4f2 }",
+  "no scrolling of the root": "html, body { overflow: hidden }", "the root has its colour": "html { background: #f4f4f2 }",
+  "the root contains": "html { overscroll-behavior: contain }", "as it is once more": "",
+};
+for (const [name, way] of Object.entries(WAYS)) await step(`the edge: ${name}`, async () => {
+  await there((way) => { document.getElementById("way")?.remove(); document.head.append(Object.assign(document.createElement("style"), { id: "way", textContent: way })); }, way);
+  await pause(1800);
+});
+await there(() => document.getElementById("way").remove()).catch(() => {});
 await step("typed there", async () => {
   const [x, y] = await there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 130]; });
   await hands("tap", { x, y: y + 62, app: APP });
@@ -87,6 +100,21 @@ await step("typed there", async () => {
   for (const key of "home") await hands("touch", { kind: "key", label: key, app: APP });
   await pause(500);
   return { text: await text(), ...(await shown()) };
+});
+await step("typed, left at once and ended, and opened again", async () => {
+  const [x, y] = await there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 130]; });
+  await hands("tap", { x, y: y + 62, app: APP });
+  await pause(1200);
+  for (const key of "last") await hands("touch", { kind: "key", label: key, app: APP });
+  await hands("home");
+  await pause(2500);
+  await hands("end app", { app: APP });
+  await pause(1500);
+  await icons();
+  await pause(6000);
+  await ready(90_000);
+  await pause(1500);
+  return { dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
 });
 await step("saved there", async () => {
   const button = (label, all) => there((label, all) => { const e = [...document.querySelectorAll(all)].find((e) => (e.querySelector("span") ?? e).textContent.trim() === label); const { x, y, width, height } = e.getBoundingClientRect(); return [x + width / 2, y + height / 2]; }, label, all);
@@ -106,20 +134,5 @@ await step("and back in it", async () => {
   await pause(2000);
   picture("back");
   return { said, text: await text().catch((e) => e.message) };
-});
-await step("typed, left at once and ended, and opened again", async () => {
-  const [x, y] = await there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 130]; });
-  await hands("tap", { x, y: y + 62, app: APP });
-  await pause(1200);
-  for (const key of "last") await hands("touch", { kind: "key", label: key, app: APP });
-  await hands("home");
-  await pause(2500);
-  await hands("end app", { app: APP });
-  await pause(1500);
-  await icons();
-  await pause(6000);
-  await ready(20_000);
-  await pause(1500);
-  return { dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
 });
 await finish();
