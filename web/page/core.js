@@ -6,6 +6,8 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const BOLD = 1, ITALIC = 2, OUTLINE = 8, SHADOW = 16, CONDENSE = 32, EXTEND = 64;
 
+export const FIREFOX = /\bFirefox\//.test(navigator.userAgent);
+
 // WtPageSetup's fields: seven doubles, then nine 32-bit numbers.
 const SETUP = ["paperWidth", "paperHeight", "header", "footer", "bindingLeft", "bindingRight", "wrap", "scale",
   "columns", "firstPage", "firstNote", "autoNotes", "fixedBands", "alternate", "fractional", "ruler"];
@@ -117,9 +119,12 @@ export async function loadCore(url, stopped) {
     reach(at, length, size, style, below) {
       const font = text(at, length);
       return cached(`${font}/${size}/${style}/${below ? "below" : "above"}`, () => {
-        ruler.font = cssFont(font, size, style);
+        // Firefox rounds these up to whole pixels: the lines would be higher there, and the pages end elsewhere. Of large
+        // letters that is nothing, and those of more than 2000 pixels it does not make.
+        const large = FIREFOX ? 1000 : size;
+        ruler.font = cssFont(font, large, style);
         const m = ruler.measureText("x");
-        return Math.round(below ? m.fontBoundingBoxDescent : m.fontBoundingBoxAscent);
+        return Math.round((below ? m.fontBoundingBoxDescent : m.fontBoundingBoxAscent) * size / large);
       });
     },
   };

@@ -1,6 +1,6 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
-import { base64, bytesOf, loadCore } from "./core.js";
+import { FIREFOX, base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
@@ -467,9 +467,8 @@ function clip(event, key) {
   const put = copy(key);
   if (put) write(put).catch(() => {});
 }
-/** Firefox gives other programs two bytes for each sign of RTF, and LibreOffice puts all its codes in the text then: they
-    get the text alone there. */
-const FIREFOX = /\bFirefox\//.test(navigator.userAgent);
+// Firefox gives other programs two bytes for each sign of RTF, and LibreOffice puts all its codes in the text then: they
+// get the text alone there.
 for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
   // Chromium and Safari: the command works though nothing is selected in the text field.
   keys.addEventListener(`before${event}`, (e) => e.preventDefault());

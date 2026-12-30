@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { WEBKIT, becomes, pageTest } from "./page.mjs";
 
 const setup = (tab) => tab.page.evaluate(() => window.writethen.session.pageSetup());
 const page = (tab) => tab.menu("File", "Page Setup…");
@@ -200,6 +200,26 @@ pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed 
   await page(tab);
   assert.equal(await tab.field("Fractional Widths").isChecked(), true);
 });
+
+// Firefox tells how high letters are in whole pixels, each rounded up.
+pageTest("lines are as high in Firefox as elsewhere", async (tab) => {
+  const heights = async () => {
+    await tab.page.evaluate(() => window.writethen.act((s) => {
+      for (const font of ["Times", "Helvetica", "Courier", "Geneva"]) for (const size of [9, 10, 12, 14, 18, 24, 48, 100]) {
+        s.say("font", font);
+        s.call("size", size);
+        s.say("type", "Alpha\r");
+      }
+    }));
+    return tab.page.evaluate(() => window.writethen.session.json("print_json").pages.flatMap((page) => page.lines).slice(0, 32).map((l) => l.height));
+  };
+  const here = await heights();
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Gecko/20100101 Firefox/159.0" }));
+  await tab.menu("File", "New");
+  await tab.answer("Don’t Save");
+  await tab.reload();
+  assert.deepEqual(await heights(), here);
+}, { skip: WEBKIT }); // It rounds in a way of its own.
 
 pageTest("New York in another font's letters, and bold ones: as wide as in WriteNow, without standing far apart", async (tab) => {
   const text = "We have been busy here. John has finished painting it.";
