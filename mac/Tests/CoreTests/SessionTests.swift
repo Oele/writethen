@@ -27,6 +27,18 @@ final class SessionTests: XCTestCase {
         XCTAssertTrue(session.changed)
     }
 
+    /// Those of its own fonts are as high as in WriteNow, whatever the shell says of them (spec/layout.md).
+    func testLinesAreAsHighAsInWriteNow() {
+        let session = Session(measurer: Even())
+        session.setSize(24)
+        for font in ["Geneva", "Times", "Georgia"] {
+            session.setFont(font)
+            session.type("Alpha\r")
+        }
+        XCTAssertEqual(session.view.lines.prefix(3).map(\.height), [28, 24, 27])
+        XCTAssertEqual(session.view.lines.prefix(3).map(\.baseline), [22, 18, 24])
+    }
+
     func testWhatAScreenReaderFinds() {
         let session = Session(measurer: Even())
         session.type("Alpha\rBrávo 𝄞!")

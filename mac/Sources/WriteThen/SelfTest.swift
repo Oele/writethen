@@ -100,7 +100,9 @@ final class SelfTest {
         type("\r", in: controller)
         let lines = words(controller.shown)
         expect(lines.first == "Dear reader,", "typing shows: \(lines)")
-        expect(lines.contains("In the middle"), "a line of 24 points")
+        // As high as in WriteNow, which has it 28; the font of macOS reaches over 30.
+        let large = zip(lines, controller.shown.lines).first { $0.0 == "In the middle" }?.1.height ?? 0
+        expect(large == 28, "a line of Geneva in 24 points: \(large)")
         expect(controller.shown.lines[2].pieces.contains { $0.text == "WriteThen" && $0.style == .bold }, "bold")
         expect(document.isDocumentEdited, "the document has changed")
         expect(controller.session.undoItem == "Undo Typing", "Undo has a name")

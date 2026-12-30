@@ -28,7 +28,8 @@ typedef struct WtMetrics {
        Fractional Widths on text is laid out so; off, in the six ordinary fonts of WriteNow's time, its
        characters stand further apart or closer together, and the view and the pages say by how much. */
     double (*advance)(void *context, const char *font, uint16_t size, uint8_t style, uint32_t c);
-    /* How far the font reaches above and below the baseline, in points. */
+    /* How far the font reaches above and below the baseline, in points. It is not asked for the nine fonts of
+       WriteNow's time, whose lines are as high as they were there. */
     void (*vertical)(void *context, const char *font, uint16_t size, uint8_t style,
                      double *ascent, double *descent);
     /* The width, as it is drawn, of what a reader sees as one character though it is several: a

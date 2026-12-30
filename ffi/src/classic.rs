@@ -1,8 +1,10 @@
-//! How wide text in eight fonts of the old Macs is, so that lines break near where WriteNow breaks them though
-//! a computer has other fonts of these names, or others in their place. It is one number for each font and
-//! size, the width of a text, and no letter's own (spec/layout.md, "Other fonts than WriteNow's").
+//! How wide text in the fonts of the old Macs is, and how high a line of it, so that lines and pages end near where
+//! WriteNow ends them though a computer has other fonts of these names, or others in their place. For the width it is
+//! one number for each font and size, that of a text, and no letter's own (spec/layout.md, "Other fonts than
+//! WriteNow's").
 
 use writethen_core::format::CharFormat;
+use writethen_core::layout::beyond;
 
 /// The text that was measured: ordinary English, from the letter of experiment FW1.
 pub const TEXT: &str = "We have been busy here. John has finished painting the kitchen, in a colour that the shop \
@@ -53,4 +55,60 @@ pub fn style(format: &CharFormat) -> Option<f64> {
         }
         _ => bold + outline + 2.0 * shadow + extend - condense,
     })
+}
+
+/// How far each font reaches above and below the baseline (L19): in pixels in the sizes whose bitmap font has its own
+/// measures, and in ten thousandths of the size in all others.
+type Heights = (&'static str, &'static [(u16, u8, u8)], [u16; 2]);
+const HEIGHTS: [Heights; 9] = [
+    ("Chicago", &[], [10_000, 2_500]),
+    ("Courier", &[(9, 8, 2), (10, 9, 2), (12, 10, 2), (18, 13, 4), (24, 17, 5)], [7_539, 2_461]),
+    ("Geneva", &[(9, 10, 2), (14, 14, 4), (20, 20, 4), (24, 22, 6)], [10_000, 2_500]),
+    ("Helvetica", &[(9, 8, 2), (10, 9, 2), (12, 10, 3), (24, 20, 5)], [7_700, 2_300]),
+    ("Monaco", &[], [10_000, 2_500]),
+    ("New York", &[(9, 10, 2), (18, 17, 4), (20, 18, 4), (24, 21, 5)], [10_000, 2_500]),
+    ("Palatino", &[(10, 9, 3), (12, 10, 4), (24, 18, 7)], [8_228, 2_773]),
+    ("Symbol", &[(9, 10, 3), (10, 9, 2), (12, 13, 4), (14, 12, 3), (18, 18, 6), (24, 23, 8)], [7_012, 2_988]),
+    ("Times", &[(9, 8, 2), (10, 9, 2), (14, 12, 3)], [7_500, 2_500]),
+];
+
+/// How far text reaches above and below its baseline in one of WriteNow's nine fonts, whatever font the shell has for
+/// it; None in other fonts. Of the styles only outline and shadow change it.
+pub fn vertical(format: &CharFormat) -> Option<(f64, f64)> {
+    let (_, own, parts) = HEIGHTS.iter().find(|h| format.font == h.0)?;
+    let (above, below) = match own.iter().find(|h| h.0 == format.size) {
+        Some(&(_, above, below)) => (f64::from(above), f64::from(below)),
+        None => {
+            let [up, down] = parts.map(|part| f64::from(part) * f64::from(format.size) / 10_000.0);
+            // Half a pixel counts above the baseline, not below it.
+            ((up + 0.5).floor(), (down - 0.5).ceil())
+        }
+    };
+    let (more_above, more_below) = beyond(format.outline, format.shadow);
+    Some((above + more_above, below + more_below))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use writethen_core::layout::{Metrics, ScreenMetrics};
+
+    /// The heights are those that the lab's fonts give, in every size and style.
+    #[test]
+    fn lab_heights() {
+        let Ok(lab) = std::env::var("WRITETHEN_LAB") else { return };
+        let Ok(lab) = std::fs::read_to_string(std::path::Path::new(&lab).join("metrics.txt")) else { return };
+        let lab = ScreenMetrics::parse(&lab);
+        for (font, ..) in HEIGHTS {
+            for (size, styles) in (1..=127).flat_map(|size| (0..64u8).map(move |styles| (size, styles))) {
+                let [bold, italic, outline, shadow, condense, extend] =
+                    [1, 2, 4, 8, 16, 32].map(|bit| styles & bit != 0);
+                let font = font.into();
+                let other = CharFormat::default();
+                let format =
+                    CharFormat { font, size, bold, italic, outline, shadow, condense, extend, ..other };
+                assert_eq!(vertical(&format), Some(lab.vertical(&format)), "{format:?}");
+            }
+        }
+    }
 }

@@ -66,7 +66,7 @@ A computer of today has other fonts of these names, or others in their place, an
 - Measured in Geneva, New York, Times, Helvetica, Courier, Monaco, Palatino and Chicago at 9, 10, 11, 12, 13, 14, 16, 18, 20 and 24 points, and at 72, from which the other sizes follow in proportion.
 - To measure it again: FW1's document `widths` has the paragraph right-aligned in every font and size, and `experiments/fw-widths.py` adds up where its printed lines start (run twice, and twice more with Palatino and Chicago; all 88 numbers are those of the lab's font widths).
 - Styles follow the rules above: bold makes each character a pixel wider where there is a bitmap font of the size, and so on. In sizes without one, bold in Times, Helvetica, Courier and Palatino is a font of its own, there and here, and gets the plain font's amount.
-- **Another font in its place.** New York's letters are large for their size: in 12 points a small x is 7 pixels high, in 14 points 8 (BS1 ny, twice), and a character of the paragraph is 0.51 of the size wide. Georgia has 0.43 and the system's serif of macOS 0.47, and with all of the difference between the letters New York looked loose. So a font that stands in for another is set larger, by a fifth at most, until ordinary text is as wide as in the old font: 0.43 of the size for a character in Palatino, 0.48 in Geneva, 0.51 in New York, 0.55 in Chicago and 0.6 in Monaco. Georgia becomes 18 in a hundred larger, macOS's serif 6 to 15, more in larger sizes, DejaVu Serif 1. What is left between the letters is 0.1 points or less at 12 and 14. The lines are as high as with the font in the document's size, 16 points for New York 12 as in WriteNow.
+- **Another font in its place.** New York's letters are large for their size: in 12 points a small x is 7 pixels high, in 14 points 8 (BS1 ny, twice), and a character of the paragraph is 0.51 of the size wide. Georgia has 0.43 and the system's serif of macOS 0.47, and with all of the difference between the letters New York looked loose. So a font that stands in for another is set larger, by a fifth at most, until ordinary text is as wide as in the old font: 0.43 of the size for a character in Palatino, 0.48 in Geneva, 0.51 in New York, 0.55 in Chicago and 0.6 in Monaco. Georgia becomes 18 in a hundred larger, macOS's serif 6 to 15, more in larger sizes, DejaVu Serif 1. What is left between the letters is 0.1 points or less at 12 and 14. The lines do not get higher by it.
 - **Bold.** WriteNow makes a letter bold by drawing it again a pixel to the right, so the letter itself gets wider, and bold fonts are not as much wider than plain ones. WriteThen draws bold letters up to 8 in a hundred wider than their font has them, sideways only, and puts what is then still missing between them: 0.23 points in Times 12 in place of 0.63, none in Helvetica 14 in place of 0.44.
 - With Fractional Widths on, text is as wide as the shell's fonts are, those set larger in their larger size.
 - Every other font is as wide as the shell has it, whatever the setting.
@@ -233,7 +233,25 @@ L19 puts a line of each font, size and style, "HH" with flexible spacing of a po
 | Symbol | 0.7012 | 0.2988 | 9: 10, 3; 10: 9, 2; 12: 13, 4; 14: 12, 3; 18: 18, 6; 24: 23, 8 |
 | Times | 0.75 | 0.25 | 9: 8, 2; 10: 9, 2; 14: 12, 3 |
 
-Bold, italic, condensed and extended text reaches as far as plain text.
+Bold, italic, condensed and extended text reaches as far as plain text. The core has these numbers in one place for every shell (`ffi/src/classic.rs`).
+
+### The nine fonts' heights on other computers
+
+The computer's fonts would make lines another height than WriteNow's. Times in 24 points has lines of 24 in WriteNow; with the measures that browsers take from the Times New Roman of Windows it has 26, and with the Times of macOS 28 in Chrome and Safari there. So WriteThen has the ascent and descent of the nine fonts of L19 in every size, as in the table above, and asks the shell only for those of other fonts. It makes no difference whether Fractional Widths is on. The letters still are the other font's: one that reaches further, as a capital with an accent does, is drawn beyond its line, over the space of the line above, and nothing of it is cut off.
+
+What that is worth was measured with old documents, each text once, with WriteNow's widths and the heights that the shells had before: 32 of WriteNow, which hold the heights of their text as WriteNow had them, with 13,470 lines and 301 pages that begin within the text, and 245 of MacWrite, with 27,900 lines and 635 such pages, compared with WriteNow's own measures. (With these the core gives 1,320 of the 1,383 heights that the documents of WriteNow hold; nearly all others are of text that WriteNow had laid out only in part when it saved.) As built all of these are 0.
+
+| Fonts and program | WriteNow's documents: lines of another height, in a hundred | pages that begin elsewhere | MacWrite's: lines | pages |
+|---|---|---|---|---|
+| macOS, the application, and Firefox there | 5 | 70 of 301 | 21 | 124 of 635 |
+| macOS, Chrome and Safari | 12 | 105 | 38 | 206 |
+| Windows' fonts, Chrome | 38 | 132 | 34 | 200 |
+| Linux' free fonts, Chrome | 40 | 136 | 78 | 424 |
+| Linux' free fonts, WebKit | 37 | 124 | 19 | 134 |
+
+Lines still end elsewhere, as the other fonts' widths are only near. With those widths as well, and the heights as built, each of the 22 documents of WriteNow with more than one page has as many pages as in WriteNow on every system; before, 1 to 6 of them had not. Of the 182 of MacWrite 9 to 11 have another number, before 12 to 54.
+
+Documents of Word and RTF files that name one of these fonts get the same heights, as they get the same widths, so that a document is as long after it was saved in another format. Word itself has its computer's font there. How many pages a file says that it had is all there is to compare with, and hardly any but old RTF files name these fonts much: in 56 files the number of pages was 5.5 in a hundred off on average with the heights of Windows' fonts, and with these it is 5.3. Text in Courier came nearer (20 files, one further off), text in Times went further off (4 files, 2 nearer), as Word sets Times New Roman in lines of 1.15 times the size.
 
 ### Heights that vary
 

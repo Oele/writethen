@@ -201,24 +201,39 @@ pageTest("Page Setup: Fractional Widths, and letters drawn, clicked and printed 
   assert.equal(await tab.field("Fractional Widths").isChecked(), true);
 });
 
-// Firefox tells how high letters are in whole pixels, each rounded up.
-pageTest("lines are as high in Firefox as elsewhere", async (tab) => {
-  const heights = async () => {
-    await tab.page.evaluate(() => window.writethen.act((s) => {
-      for (const font of ["Times", "Helvetica", "Courier", "Geneva"]) for (const size of [9, 10, 12, 14, 18, 24, 48, 100]) {
-        s.say("font", font);
-        s.call("size", size);
-        s.say("type", "Alpha\r");
-      }
-    }));
-    return tab.page.evaluate(() => window.writethen.session.json("print_json").pages.flatMap((page) => page.lines).slice(0, 32).map((l) => l.height));
+/** Types "Alpha" in each of these fonts and sizes, a line each. */
+const typeIn = (tab, looks) => tab.page.evaluate((looks) => window.writethen.act((s) => {
+  for (const [font, size] of looks) {
+    s.say("font", font);
+    s.call("size", size);
+    s.say("type", "Alpha\r");
+  }
+}), looks);
+const lineHeights = (tab, count) => tab.page.evaluate((count) =>
+  window.writethen.session.json("print_json").pages.flatMap((page) => page.lines).slice(0, count).map((l) => l.height), count);
+
+// What WriteNow has in 24 points, which is a bitmap font's in most, and in 30 (spec/layout.md).
+pageTest("lines of WriteNow's fonts are as high as there, whatever font stands in for them", async (tab) => {
+  const heights = {
+    Chicago: [30, 37], Courier: [22, 30], Geneva: [28, 37], Helvetica: [25, 30], Monaco: [30, 37],
+    "New York": [26, 37], Palatino: [25, 33], Symbol: [31, 30], Times: [24, 30],
   };
-  const here = await heights();
+  const looks = Object.keys(heights).flatMap((font) => [24, 30].map((size) => [font, size]));
+  await typeIn(tab, looks);
+  assert.deepEqual(await lineHeights(tab, looks.length), Object.values(heights).flat());
+});
+
+// Firefox tells how high letters are in whole pixels, each rounded up.
+pageTest("lines of other fonts are as high in Firefox as elsewhere", async (tab) => {
+  const looks = ["Arial", "Georgia", "Verdana"].flatMap((font) => [9, 10, 12, 14, 18, 24, 48, 100].map((size) => [font, size]));
+  await typeIn(tab, looks);
+  const here = await lineHeights(tab, looks.length);
   await tab.page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Gecko/20100101 Firefox/159.0" }));
   await tab.menu("File", "New");
   await tab.answer("Don’t Save");
   await tab.reload();
-  assert.deepEqual(await heights(), here);
+  await typeIn(tab, looks);
+  assert.deepEqual(await lineHeights(tab, looks.length), here);
 }, { skip: WEBKIT }); // It rounds in a way of its own.
 
 pageTest("New York in another font's letters, and bold ones: as wide as in WriteNow, without standing far apart", async (tab) => {
@@ -233,9 +248,8 @@ pageTest("New York in another font's letters, and bold ones: as wide as in Write
   }), text);
   const { lines } = await tab.view();
   assert.deepEqual(lines.slice(0, 8).map((l) => l.pieces.map((p) => p.text).join("")), Array(8).fill(text));
-  // Another font's letters are larger, not the lines (spec/layout.md). Those of Times are as high as its font
-  // is, which on a Mac is a point more in 14 points.
-  assert.deepEqual(lines.slice(0, 4).map((l) => l.height), Array(4).fill(16));
+  // Another font's letters are larger, not the lines: they are as in WriteNow, 14 and 3 for New York 14 (spec/layout.md).
+  assert.deepEqual(lines.slice(0, 8).map((l) => l.height), [16, 16, 17, 17, 16, 16, 16, 16]);
   const sizes = await tab.page.evaluate(async () => {
     const { textFont } = await import("./core.js");
     return ["New York", "Times"].map((font) => parseFloat(textFont(font, 100, 0)));
@@ -252,7 +266,7 @@ pageTest("New York in another font's letters, and bold ones: as wide as in Write
     c.scale(4, 4);
     drawPrinted(c, page, () => null);
     return page.lines.slice(0, 8).map((l) => {
-      const { data } = c.getImageData(0, (l.top + 5) * 4, 612 * 4, 7 * 4);
+      const { data } = c.getImageData(0, (l.top + l.baseline - 7) * 4, 612 * 4, 7 * 4);
       let last = 0;
       for (let k = 0; k < data.length; k += 4) if (data[k] < 128) last = Math.max(last, (k / 4) % (612 * 4));
       return last / 4;

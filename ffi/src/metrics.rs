@@ -1,9 +1,10 @@
 //! The shell's text measurement, asked for each width once: a page of text has a few dozen characters,
 //! and laying out a long document asks for every one of them.
 //!
-//! Text is as wide as the shell's fonts are. But in the fonts that [`classic`] knows its characters stand a
-//! little further apart or closer together, and bold ones are a little wider, so that lines break near where
-//! WriteNow breaks them, unless Page Setup's Fractional Widths is on (spec/layout.md).
+//! Text is as wide and as high as the shell's fonts are. But in the fonts that [`classic`] knows its characters stand
+//! a little further apart or closer together, and bold ones are a little wider, so that lines break near where
+//! WriteNow breaks them, unless Page Setup's Fractional Widths is on; and lines are as high as in WriteNow, whatever
+//! the setting (spec/layout.md).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -160,6 +161,9 @@ impl Metrics for ShellMetrics {
     }
 
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
+        if let Some(as_in_writenow) = classic::vertical(format) {
+            return as_in_writenow;
+        }
         self.font(format, |font| {
             *font.vertical.get_or_insert_with(|| {
                 let (mut ascent, mut descent) = (0.0, 0.0);
@@ -287,5 +291,49 @@ mod tests {
         assert!(wide == WIDEST && apart > 0.1, "{wide} {apart}");
         let (wide, apart) = bold("Palatino", 14);
         assert!(wide == 1.0 && apart < 0.0, "{wide} {apart}");
+    }
+    /// Lines of WriteNow's fonts are as high as there, whatever the shell's reach.
+    #[test]
+    fn lines_are_as_high_as_in_writenow() {
+        extern "C" fn width(_: *mut c_void, _: *const c_char, _: u16, _: u8, _: u32) -> f64 {
+            7.0
+        }
+        extern "C" fn high(
+            _: *mut c_void,
+            _: *const c_char,
+            _: u16,
+            _: u8,
+            ascent: *mut f64,
+            descent: *mut f64,
+        ) {
+            unsafe { (*ascent, *descent) = (99.0, 33.0) };
+        }
+        let shell = WtMetrics {
+            context: std::ptr::null_mut(),
+            advance: width,
+            vertical: high,
+            cluster_advance: None,
+        };
+        let metrics = ShellMetrics::new(shell);
+        let format = |font: &str, size| CharFormat { font: font.into(), size, ..CharFormat::default() };
+        let reach = |font, size| metrics.vertical(&format(font, size));
+        assert_eq!(reach("Geneva", 12), (12.0, 3.0));
+        // Those of a bitmap font, and those of a size that has none.
+        assert_eq!([24, 30].map(|size| reach("Times", size)), [(18.0, 6.0), (23.0, 7.0)]);
+        assert_eq!([18, 100].map(|size| reach("Courier", size)), [(13.0, 4.0), (75.0, 25.0)]);
+        assert_eq!([24, 25].map(|size| reach("Symbol", size)), [(23.0, 8.0), (18.0, 7.0)]);
+        assert_eq!([12, 11].map(|size| reach("Palatino", size)), [(10.0, 4.0), (9.0, 3.0)]);
+        assert_eq!(reach("Garamond", 12), (99.0, 33.0));
+        // What styles add to it (L19).
+        let times = format("Times", 24);
+        let styled = |change: fn(&mut CharFormat)| {
+            let mut format = times.clone();
+            change(&mut format);
+            metrics.vertical(&format)
+        };
+        assert_eq!(styled(|f| (f.bold, f.italic) = (true, true)), (18.0, 6.0));
+        assert_eq!(styled(|f| f.outline = true), (19.0, 7.0));
+        assert_eq!(styled(|f| f.shadow = true), (19.0, 8.0));
+        assert_eq!(styled(|f| (f.outline, f.shadow) = (true, true)), (19.0, 9.0));
     }
 }
