@@ -1,0 +1,24 @@
+name: Hand
+options:
+  bundleIdPrefix: org.writethen.trial
+  deploymentTarget: { iOS: "18.0" }
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGNING_ALLOWED: NO
+  SWIFT_VERSION: "5"
+targets:
+  Host:
+    type: application
+    platform: iOS
+    sources: [Host]
+    settings: { TARGETED_DEVICE_FAMILY: "1,2" }
+  Hand:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Hand]
+    dependencies: [{ target: Host }]
+    settings: { TARGETED_DEVICE_FAMILY: "1,2", TEST_TARGET_NAME: Host }
+schemes:
+  Hand:
+    build: { targets: { Host: all, Hand: [test] } }
+    test: { targets: [Hand] }

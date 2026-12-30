@@ -1,0 +1,50 @@
+# Tries the page of WriteThen out in Safari, by hand so to speak, and publishes nothing.
+name: safari-trial
+on:
+  push:
+    branches: ["try/webdriver"]
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - id: jobs
+        run: echo "jobs=$(jq -c . jobs.json)" >> "$GITHUB_OUTPUT"
+  try:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - name: the page, as it is published, with the files of this branch over it
+        run: |
+          mkdir -p web out && cd web
+          base=https://oele.github.io/writethen
+          curl -sf "$base/files.json" -o files.json
+          { jq -r '.[]' files.json; echo worker.js; echo words/dutch.txt; } | sed "s|.*|url = \"$base/&\"\noutput = \"&\"|" > ../urls
+          curl -sf --create-dirs --parallel -K ../urls
+          cp ../page/* . && ls | wc -l
+      - name: tools
+        run: sw_vers; xcodebuild -version; ${{ matrix.tools || 'true' }}
+      - name: try
+        timeout-minutes: 35
+        run: ${{ matrix.run }} 2>&1 | tee out/log.txt
+      - if: always()
+        run: rm -rf out/*.tmp; du -sh out
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: out
+          retention-days: 3
