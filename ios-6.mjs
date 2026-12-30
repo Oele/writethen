@@ -53,8 +53,9 @@ for (const [name, way] of Object.entries(WAYS)) {
 }
 await fill(100);
 const sizes = () => there(() => [window.writethen.pages.zoom, visualViewport.scale, visualViewport.pageLeft, visualViewport.pageTop]);
-const on = { label: "Document" }; // the desk, and not what Safari has beside the page
-const together = (name) => step(name, async () => { const said = await hands("pinch", { ...on, scale: 0.5, speed: -1.2 }); await pause(1200); return [said, await sizes()]; });
+// In the middle of the text: in the corners, where XCTest's own fingers begin, Safari has buttons.
+const fingers = async (from, to) => { const said = await hands("fingers", { x: 190, y: 400, from, to }); await pause(1500); return [said, await sizes()]; };
+const together = (name) => step(name, () => fingers(180, 60));
 await step("two fingers apart on a dialog", async () => {
   await menu("File", "About WriteThen…");
   await pause(800);
@@ -69,5 +70,5 @@ await together("and again, as it was");
 await there(() => window.removeEventListener("gesturestart", window.old, true));
 await together("two fingers together on the text, with the mend");
 await together("and once more");
-await step("two fingers apart on the text then", async () => { await hands("pinch", { ...on, scale: 1.8, speed: 1.2 }); await pause(1200); return sizes(); });
+await step("two fingers apart on the text then", () => fingers(60, 180));
 await finish();

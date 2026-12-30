@@ -89,6 +89,9 @@ export async function phone(name, out, { system, language } = {}) {
     go: (address) => simctl("openurl", udid, address),
     clip: (text) => run("xcrun", ["simctl", "pbcopy", udid], { input: text }),
     clipped: () => simctl("pbpaste", udid),
+    log: () => simctl("spawn", udid, "log", "show", "--last", "60s", "--style", "compact", "--predicate",
+      '(process CONTAINS "Safari" OR process CONTAINS "WebKit") AND (eventMessage CONTAINS[c] "reload" OR eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "crash" OR eventMessage CONTAINS[c] "memory limit")')
+      .split("\n").slice(-40).join("\n     ").slice(0, 8000),
     end: async () => {
       writeFileSync(`${HAND}/ask-${n + 1}.json`, '{"do": "end"}');
       await pause(3000);

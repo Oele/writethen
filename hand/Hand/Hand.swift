@@ -67,6 +67,8 @@ final class Hand: XCTestCase {
     case "drag":
       let to = point(number("toX", 0), number("toY", 0))
       at.press(forDuration: number("for", 0.05), thenDragTo: to, withVelocity: XCUIGestureVelocity(CGFloat(number("speed", 400))), thenHoldForDuration: number("hold", 0))
+    case "fingers": // two, one above the other round a place: `from` and `to` are how far each is from it
+      return fingers(CGPoint(x: number("x", 200), y: number("y", 300)), number("from", 40), number("to", 120), number("for", 0.8))
     case "pinch":
       let on = label.isEmpty ? app.webViews.firstMatch : found().firstMatch // The fingers begin in its corners.
       guard on.exists else { return "nothing to pinch" }
@@ -100,4 +102,30 @@ final class Hand: XCTestCase {
     }
     return "done"
   }
+}
+
+/// Two fingers at places of one's own choice, for which XCTest has only what its own pinch(withScale:) uses inside.
+private func fingers(_ middle: CGPoint, _ from: Double, _ to: Double, _ time: Double) -> String {
+  guard let path = NSClassFromString("XCPointerEventPath"), let record = NSClassFromString("XCSynthesizedEventRecord") else { return "no such classes" }
+  func made(_ kind: AnyClass) -> AnyObject { (kind as AnyObject).perform(NSSelectorFromString("alloc")).takeUnretainedValue() }
+  typealias Begin = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+  typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
+  typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+  typealias Named = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+  typealias Done = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+  let names = ["initForTouchAtPoint:offset:", "moveToPoint:atOffset:", "liftUpAtOffset:"].map(NSSelectorFromString)
+  let (named, add, done) = (NSSelectorFromString("initWithName:interfaceOrientation:"), NSSelectorFromString("addPointerEventPath:"), NSSelectorFromString("synthesizeWithError:"))
+  for name in names where !path.instancesRespond(to: name) { return "no \(name)" }
+  for name in [named, add, done] where !record.instancesRespond(to: name) { return "no \(name)" }
+  func way<T>(_ kind: AnyClass, _ name: Selector, _: T.Type) -> T { unsafeBitCast(class_getMethodImplementation(kind, name)!, to: T.self) }
+  let event = way(record, named, Named.self)(made(record), named, "two fingers", 1).takeUnretainedValue()
+  for side in [-1.0, 1.0] {
+    let at = { (far: Double) in CGPoint(x: middle.x, y: middle.y + side * far) }
+    let finger = way(path, names[0], Begin.self)(made(path), names[0], at(from), 0).takeUnretainedValue()
+    for k in 1 ... 20 { way(path, names[1], Move.self)(finger, names[1], at(from + (to - from) * Double(k) / 20), time * Double(k) / 20) }
+    way(path, names[2], Lift.self)(finger, names[2], time + 0.05)
+    _ = event.perform(add, with: finger)
+  }
+  var error: NSError?
+  return way(record, done, Done.self)(event, done, &error) ? "done" : "\(error?.localizedDescription ?? "not done")"
 }

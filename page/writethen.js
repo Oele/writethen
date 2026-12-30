@@ -704,7 +704,8 @@ if (!host) visualViewport.addEventListener("resize", () => {
   const { height, scale } = visualViewport;
   const above = height * scale; // which is less too when the browser shows the page larger
   const inDialog = $("dialog").open;
-  covered = inDialog && above < TIGHT ? 0 : Math.max(Math.round(innerHeight - above), 0);
+  // Not innerHeight: Safari makes that less while it has scrolled the page up for a field.
+  covered = inDialog && above < TIGHT ? 0 : Math.max(Math.round(document.documentElement.clientHeight - above), 0);
   const isTyping = covered > 0 && document.activeElement === keys;
   const { style, classList } = document.documentElement;
   style.setProperty("--covered", `${covered}px`);

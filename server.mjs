@@ -55,6 +55,13 @@ function head(options) {
   addEventListener("paste", (e) => (window.pasted = [...e.clipboardData.types].map((type) => [type, e.clipboardData.getData(type).slice(0, 1500)]).concat([...e.clipboardData.files].map((f) => [f.name, f.type, f.size]))), true);
   for (const type of ["pagehide", "pageshow", "beforeunload", "visibilitychange", "focus", "blur", "beforeprint", "afterprint", "resize"])
     addEventListener(type, (e) => note(e, [e.persisted ?? "", document.visibilityState]));
+  // When the page asks for paper, and how long it keeps what it wants on it.
+  const { print } = window;
+  window.print = () => { note({ type: "print called", target: window }, []); print.call(window); note({ type: "print returned", target: window }, []); };
+  addEventListener("DOMContentLoaded", () => {
+    const paper = document.getElementById("print");
+    if (paper) new MutationObserver(() => note({ type: "on paper", target: paper }, [paper.childElementCount])).observe(paper, { childList: true });
+  });
   document.addEventListener("scroll", () => note({ type: "root scroll", target: document }, [scrollX, scrollY]));
   visualViewport?.addEventListener("resize", () => note({ type: "vv resize", target: window }, [visualViewport.width, visualViewport.height, visualViewport.scale]));
   visualViewport?.addEventListener("scroll", () => note({ type: "vv scroll", target: window }, [visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.pageTop]));

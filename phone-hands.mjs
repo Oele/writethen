@@ -11,7 +11,14 @@ export async function begin(device, options = {}) {
   const sim = await phone(device, out, options);
   const { hands, picture } = sim;
   const { there } = site;
-  const { step, ended } = stepper({ there, state, picture });
+  // A page that does not answer: what Safari says of it. Twice one went by itself, with no touch before it.
+  const why = async (f, ...args) => {
+    try { return await there(f, ...args); } catch (error) {
+      if (f === state && !options.silent) try { console.log(`   Safari's log: ${sim.log()}`); } catch { /* there is none */ }
+      throw error;
+    }
+  };
+  const { step, ended } = stepper({ there: why, state, picture });
   const text = () => there(() => window.writethen.session.text("export", 0));
   const zero = [0, 0];
   // The keyboard moves what is seen of the page, and two fingers make it larger. Where a page is scrolled up for the keyboard, the places of its elements know of that, and offsetTop says it once more.

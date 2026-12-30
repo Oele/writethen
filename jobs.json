@@ -1,3 +1,4 @@
 [
-{"name": "iphone-4", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-4.mjs \"iPhone 17\""}
+{"name": "iphone-74", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(KEEP=1 OUT=out/7 node ios-7.mjs \"iPhone 17\"; OUT=out/4 node ios-4.mjs \"iPhone 17\")"},
+{"name": "hand-builds", "on": "macos-26-intel", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(cd hand && xcodegen generate --quiet && xcodebuild build-for-testing -quiet -project Hand.xcodeproj -scheme Hand -derivedDataPath /tmp/derived -destination \"generic/platform=iOS Simulator\" ARCHS=x86_64 && echo built)"}
 ]
