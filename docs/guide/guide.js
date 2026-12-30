@@ -15,11 +15,14 @@ if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
 
 // A window of WriteThen's own has no menu and no buttons round it. These keys do what they do elsewhere.
 if (window.writethenHost) {
+  const tell = (ask) => fetch(`/host/${encodeURIComponent(JSON.stringify({ ask }))}`, { method: "POST" });
+  // What a document's page asks first: the program knows by it that this one has come up too.
+  tell("opened");
   addEventListener("keydown", (e) => {
     if (e.altKey && e.key === "ArrowLeft") history.back();
     const ask = e.key === "Escape" ? "close" : e.ctrlKey && { w: "close", q: "quit" }[e.key.toLowerCase()];
     if (!ask) return;
     e.preventDefault();
-    fetch(`/host/${encodeURIComponent(JSON.stringify({ ask }))}`, { method: "POST" });
+    tell(ask);
   });
 }

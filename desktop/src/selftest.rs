@@ -1918,6 +1918,8 @@ impl Test {
         self.press(&["F1"]).await;
         let guide = self.windows(2).await.pop().expect("a window");
         self.page(&guide, "F1 opens the guide", HEADING, json!("WriteThen Guide")).await;
+        // Or the program asks after a while whether to close a window that stays empty.
+        self.becomes("the program knows that it has come up", true, async || guide.has_come()).await;
         self.front(&guide).await;
         self.click(&guide, "Tables", "document.querySelector('nav a[href=\"tables.html\"]')").await;
         self.page(&guide, "its pages", HEADING, json!("Tables")).await;

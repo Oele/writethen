@@ -414,12 +414,7 @@ impl Window {
 
     /// Says so if the page has not come up by now, so that nobody types into nothing: whether to look again later.
     async fn stays_empty(self: Rc<Self>) -> bool {
-        // A document's page has asked something by now. The guide's does not.
-        let is_guide = async || {
-            let there = system::within(SOON, self.run("location.href")).await;
-            matches!(there, Some(Ok(Value::String(address))) if address.starts_with(page::GUIDE))
-        };
-        if self.gone.get() || self.asked.get() || self.guide && is_guide().await {
+        if self.gone.get() || self.has_come() {
             return false;
         }
         // An update came just as it opened.
@@ -438,11 +433,16 @@ impl Window {
         .await;
         match close {
             // It came up after all, behind the question.
-            true if self.asked.get() => self.ask_to_close(),
+            true if self.has_come() => self.ask_to_close(),
             true => self.close(),
             false => {}
         }
         !close
+    }
+
+    /// Whether its page has come up: it has asked something by then.
+    pub fn has_come(&self) -> bool {
+        self.asked.get()
     }
 
     /// The address it starts at.
