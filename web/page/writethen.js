@@ -232,6 +232,8 @@ function isOfStyles(shortcut) {
   return !!(dialog || list);
 }
 
+// With Control and Command a key is macOS's own: the emoji, the full screen, the dictionary.
+if (MAC) window.addEventListener("keydown", (e) => e.ctrlKey && e.metaKey && e.stopImmediatePropagation(), true);
 keys.addEventListener("keydown", (e) => {
   // Safari says that a composition is over before it gives the key that ended it, as number 229.
   if (e.isComposing || e.keyCode === 229) return;

@@ -108,6 +108,14 @@ pageTest("Modern's keys for the text on a Mac's keyboard", async (tab) => {
   const left = await tab.page.evaluate(() => ["h", "m"].map((key) => document.getElementById("keys").dispatchEvent(
     new KeyboardEvent("keydown", { key, metaKey: true, bubbles: true, cancelable: true }))));
   assert.deepEqual(left, [true, true], "Hide and Minimize");
+  // Those with Control beside it, which it does give to the page: the emoji and the full screen, also from Find's field.
+  const systems = () => tab.page.evaluate(() => [[" ", "Space"], ["f", "KeyF"]].map(([key, code]) => document.activeElement.dispatchEvent(
+    new KeyboardEvent("keydown", { key, code, metaKey: true, ctrlKey: true, bubbles: true, cancelable: true }))));
+  await tab.press("Meta+ArrowUp");
+  assert.deepEqual([await systems(), await tab.page.locator("#find").isVisible()], [[true, true], false]);
+  await tab.press("Meta+f");
+  await tab.type("bravo");
+  assert.deepEqual([await systems(), await tab.selected()], [[true, true], ""]);
 });
 
 /** What Undo and Redo say. */
