@@ -280,3 +280,34 @@ pageTest("Print in the browser's own menu prints the document too", async (tab) 
   await assert.rejects(print("3"), "no page too many");
   assert.equal(await page.locator("#print > *").count(), 0);
 }, { skip: !CHROMIUM });
+
+// iOS 27.2 leaves so much of a sheet white, whatever the page says of its margins, and printed an empty one after each page.
+pageTest("on an iPhone each page has one sheet of paper", async (tab) => {
+  const { page } = tab;
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
+    Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 });
+  });
+  await page.reload();
+  await tab.ready();
+  await tab.fill(Array.from({ length: 100 }, (_, k) => `line ${k}`).join("\n"));
+  await page.evaluate(() => window.addEventListener("beforeprint", () => {
+    const style = document.querySelector("#print style");
+    style.textContent = style.textContent.replace(/@page \{.*?\}/, "");
+  }));
+  for (const [width, height] of [[612, 792], [792, 612], [595, 842], [842, 595]]) {
+    const lines = await page.evaluate(([paperWidth, paperHeight]) => {
+      writethen.act((s) => s.setPageSetup({ ...s.pageSetup(), paperWidth, paperHeight }));
+      return writethen.session.json("print_json").pages.map((p) => p.lines.filter((l) => l.pieces.some(({ text }) => text?.trim())).length);
+    }, [width, height]);
+    assert.ok(lines.length > 2);
+    const [beside, above, below] = width < height ? [40.5, 47, 91] : [39, 44, 48];
+    const inch = (points) => `${points / 72}in`;
+    const print = (pageRanges) => page.pdf({
+      width: inch(width), height: inch(height), margin: { left: inch(beside), right: inch(beside), top: inch(above), bottom: inch(below) }, pageRanges,
+    });
+    for (const [n, count] of lines.entries())
+      assert.equal(new Set(texts(await print(`${n + 1}`)).map(({ y }) => Math.round(y))).size, count, `lines on sheet ${n + 1} of ${width} by ${height}`);
+    await assert.rejects(print(`${lines.length + 1}`), "no sheet too many");
+  }
+}, { skip: !CHROMIUM });
