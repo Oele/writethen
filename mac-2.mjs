@@ -1,5 +1,6 @@
 // Files, tabs that go and come back, a private window, printing, and Dutch.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { serve } from "./server.mjs";
 import { begin } from "./page-hands.mjs";
@@ -90,7 +91,8 @@ for (const name of ["one.wn", "two.docx", "three.rtf"]) await step(`opened by Sa
   if (name === "one.wn") picture("panel");
   await keys("cmd+shift+g");
   await pause(1500);
-  await mouse(`text ${DOWNLOADS}/${name}`);
+  run("pbcopy", [], { input: `${DOWNLOADS}/${name}` });
+  await keys("cmd+v");
   await pause(1000);
   await keys("Return");
   await pause(1500);
@@ -98,34 +100,29 @@ for (const name of ["one.wn", "two.docx", "three.rtf"]) await step(`opened by Sa
   await pause(2000);
   return { title: await there(() => document.title), pieces: await there(() => window.writethen.view.lines.flatMap((l) => l.pieces.map((p) => [p.text, p.style]))) };
 });
-await step("a file dropped from the Finder", async () => {
-  run("bash", ["-c", `rm -rf /tmp/drop && mkdir /tmp/drop && cp "${DOWNLOADS}/one.wn" /tmp/drop/dropped.wn && screencapture -x -R 0,0,300,150 /tmp/drop/shot.png`]);
+await step("files dropped from another program", async () => {
+  run("bash", ["-c", `rm -rf /tmp/drop && mkdir /tmp/drop && cp "${DOWNLOADS}/one.wn" /tmp/drop/dropped.wn && cp "${DOWNLOADS}/two.docx" /tmp/drop/dropped.docx && screencapture -x -R 0,0,300,150 /tmp/drop/shot.png`]);
+  run("swiftc", ["-O", "dragged.swift", "-o", "/tmp/dragged"], { timeout: 240_000 });
   script('tell application "Safari" to set bounds of front window to {0, 40, 760, 760}');
-  script('tell application "Finder"', "activate", 'set w to make new Finder window to (POSIX file "/tmp/drop" as alias)', "set bounds of w to {770, 60, 1020, 500}", "set current view of w to icon view", "set toolbar visible of w to false", "set arrangement of icon view options of w to not arranged", "end tell");
+  const names = ["shot.png", "dropped.wn", "dropped.docx"];
+  const source = spawn("/tmp/dragged", ["900", "200", ...names.map((name) => `/tmp/drop/${name}`)]);
+  let ended = "";
+  source.stdout.on("data", (text) => (ended += text));
   await pause(2500);
-  // The middle of an icon counts from the window's, below its title.
-  const where = (name) => {
-    const n = name === "shot.png" ? 0 : 1;
-    return safe(() => script('tell application "Finder"', `set position of item "${name}" of front window to {${100}, ${90 + 140 * n}}`, "set b to bounds of front window", `return ((item 1 of b) + 100) & " " & ((item 2 of b) + ${90 + 140 * n + 28}) as text`, "end tell").trim());
-  };
   const said = [];
-  for (const name of ["shot.png", "dropped.wn"]) {
-    script('tell application "Finder" to activate');
-    await pause(700);
-    const at = where(name).replaceAll(",", " ").replace(/\s+/g, " ");
-    said.push(`${name} at ${at}`);
-    await pause(700);
-    picture(`finder ${name}`);
-    if (!/^\d+ \d+$/.test(at)) continue;
+  for (const [n, name] of names.entries()) {
     const to = await toScreen([300, 300]);
-    await mouse(`move ${at}`, "wait 300", "down", "wait 500", `drag ${to[0] + 60} ${to[1] + 40} 25`, "wait 700", `drag ${to[0]} ${to[1]} 10`, "wait 500");
+    await mouse(`move 940 ${240 + 90 * n}`, "wait 300", "down", "wait 200", `drag ${to[0] + 60} ${to[1] + 40} 25`, "wait 700", `drag ${to[0]} ${to[1]} 10`, "wait 500");
     picture(`over ${name}`);
     await mouse("up");
     await pause(2500);
-    said.push(await there(() => ({ title: document.title, dialog: document.querySelector("#dialog[open]")?.textContent, text: window.writethen.session.text("export", 0).slice(0, 80), pictures: window.writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic).length })));
-    if (await there(() => document.getElementById("dialog").open)) await press("#dialog .buttons button", "Don’t Save");
-    await pause(1000);
+    said.push([name, ended.trim(), await there(() => ({ title: document.title, dialog: document.querySelector("#dialog[open]")?.textContent, text: window.writethen.session.text("export", 0).slice(0, 80), pictures: window.writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic || p.picture || !p.text).length }))]);
+    ended = "";
+    picture(`dropped ${name}`);
+    if (await there(() => document.getElementById("dialog").open)) { await press("#dialog .buttons button", "Don’t Save"); await pause(1000); said.push(await there(() => [document.title, window.writethen.session.text("export", 0).slice(0, 80)])); }
+    await pause(500);
   }
+  source.kill();
   script('tell application "Safari" to activate');
   await pause(1000);
   return said;

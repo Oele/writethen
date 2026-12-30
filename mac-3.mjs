@@ -75,38 +75,30 @@ await step("from TextEdit, by ⌘V", async () => {
   await pause(1500);
   return { had, given: await there(() => window.pasted), pieces: await pieces() };
 });
-await step("the same by the menu", async () => {
+// Safari asks with a bubble of its own at the pointer, and the page stands still until it is answered.
+await step("the same by the menu, and Safari's own Paste pressed", async () => {
   await anew(0);
   await menu("Edit", "Paste");
   await pause(1500);
   picture("asks");
-  await press("body", undefined).catch(() => {});
-  await pause(500);
-  return { pieces: await pieces() };
-});
-await step("the menu, and Safari's own Paste pressed", async () => {
-  await front("Safari");
-  await anew(0);
-  await menu("Edit", "Paste");
-  await pause(1200);
-  await mouse("move 700 400", "wait 200");
-  picture("asks again");
-  const at = await there(() => heard.filter(([, type]) => type === "pointerdown").at(-1));
-  await click(at[3] + 25, at[4] + 12);
+  await mouse("nudge 25 8", "wait 300", "down", "wait 60", "up");
   await pause(1500);
   return { pieces: await pieces() };
+});
+await step("by the menu, and pressed beside Safari's question", async () => {
+  await anew(0);
+  await menu("Edit", "Paste");
+  await pause(1500);
+  await mouse("nudge 200 200", "wait 300", "down", "wait 60", "up");
+  await pause(1500);
+  return { text: await text(), dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), focus: await there(() => document.activeElement.id) };
 });
 mkdirSync("other", { recursive: true });
 writeFileSync("other/index.html", '<!doctype html><meta charset="utf-8"><title>Elsewhere</title><h1>A heading</h1><p>Text with <b>bold</b>, a <a href="https://example.org/">link</a> and é</p><table><tr><td>a<td>b</table>');
 const other = await serve("other", { silent: true });
 await step("from another page in Safari", async () => {
-  await keys("cmd+t");
-  await pause(700);
-  await keys("cmd+l");
-  await mouse(`text ${other.address}`);
-  await keys("Return");
-  await pause(2000);
-  await mouse("move 700 600", "down", "up");
+  run("open", ["-a", "Safari", other.address]);
+  await pause(4000);
   await keys("cmd+a", "cmd+c");
   await pause(700);
   picture("other page");

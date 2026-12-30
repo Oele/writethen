@@ -295,7 +295,7 @@ keys.addEventListener("blur", () => {
   if (document.hasFocus()) session.call("end_typing");
 });
 // What is typed comes in through the field that a screen reader reads.
-const reader = buildReader(keys, $("said"), () => session, act, host?.mute);
+const reader = buildReader(keys, $("said"), () => session, act, { historyUndo: undo, historyRedo: () => commands.redo() }, host?.mute);
 window.addEventListener("pointerdown", reader.settle, true);
 keys.addEventListener("input", (e) => e.isComposing && draw());
 keys.addEventListener("compositionend", draw);
@@ -695,20 +695,26 @@ desk.addEventListener("gestureend", (e) => e.preventDefault());
 // After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());
 document.fonts.addEventListener("loadingdone", draw);
-// The keyboard on the screen of a telephone or a tablet lies over the page there, and leaves the window as high as it
-// was: the desk ends above it, and the line that is typed shows. What the browser itself shows larger covers nothing.
+// The keyboard on the screen of a telephone or a tablet lies over the page, and the browser may leave the window as high
+// as it was: the page ends above it (style.css), and the line that is typed shows.
 if (!host) visualViewport.addEventListener("resize", () => {
   const { height, scale } = visualViewport;
-  const covered = Math.max(Math.round(innerHeight - height * scale), 0);
-  const before = desk.clientHeight;
-  document.documentElement.style.setProperty("--covered", `${covered}px`);
-  if (desk.clientHeight >= before || document.activeElement !== keys) return;
+  const above = height * scale; // which is less too when the browser shows the page larger
+  const covered = Math.max(Math.round(innerHeight - above), 0);
+  const isTyping = covered > 0 && document.activeElement === keys;
+  const { style, classList } = document.documentElement;
+  style.setProperty("--covered", `${covered}px`);
+  classList.toggle("tight", isTyping && above < TIGHT);
+  if (!isTyping) return;
   refresh();
   const at = active();
   if (!at) return;
-  const [, bottom] = pages.toScreen(at.x, at.y + at.height);
-  desk.scrollTop += Math.max(bottom - desk.getBoundingClientRect().bottom, 0);
+  const [from, to] = [at.y, at.y + at.height].map((y) => pages.toScreen(at.x, y)[1]);
+  const { top, bottom } = desk.getBoundingClientRect();
+  desk.scrollTop += from < top ? from - top : Math.max(Math.ceil(to - bottom), 0);
 });
+/** With less room than this above the keyboard, in pixels, the menus and the ruler give theirs to the text. */
+const TIGHT = 200;
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 
@@ -1533,7 +1539,15 @@ window.addEventListener("pointerdown", (e) => {
   // The clipboard's corner makes it larger, and is the panel itself.
   if (control || e.target.closest(own) || e.target === $("clipboard")) return;
   leaveKeyboard(e);
-  if (document.activeElement !== keys && !document.activeElement.closest(own)) focusText();
+  if (document.activeElement === keys || document.activeElement.closest(own)) return;
+  if (e.pointerType === "touch") tapped = e.target;
+  else focusText();
+});
+// A finger that scrolls does not want the keyboard, which then comes on the screen: it is known when it goes up.
+let tapped = null;
+window.addEventListener("click", (e) => {
+  if (e.target === tapped) focusText();
+  tapped = null;
 });
 
 // Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window

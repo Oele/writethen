@@ -39,8 +39,9 @@ function anew(element, change = () => {}) {
 }
 
 /** `keys` is the field, `said` an element whose text is spoken when it changes. `session` gives the session,
-    and `act` does something with it and shows the result. `mute` is host.js's. */
-export function buildReader(keys, said, session, act, mute) {
+    and `act` does something with it and shows the result. `steps` has Undo and Redo, by the names that a browser has for
+    its own. `mute` is host.js's. */
+export function buildReader(keys, said, session, act, steps, mute) {
   let told = { text: "", start: 0, end: 0 }; // what the field was given last
   let composing = false;
   let moved = false; // whether it has just been said where the insertion point is
@@ -121,17 +122,32 @@ export function buildReader(keys, said, session, act, mute) {
   // How to go somewhere else is said once, and not each time that one comes back. As the window opens the first dialog
   // takes the keyboard, or the program does for a moment (focus_anew in desktop/src/windows/web.rs), before it is heard.
   keys.addEventListener("blur", () => performance.now() < OPENING || keys.removeAttribute("aria-describedby"));
-  // From an empty field elsewhere the browser's own Undo comes here, and takes letters out of the document that were
-  // typed long ago. The core has the steps.
-  keys.addEventListener("beforeinput", (e) => /^history/.test(e.inputType) && e.preventDefault());
+  // The browser's own Undo, from its menu or a tablet's keyboard, would take letters out of the document: the core has the
+  // steps. From an empty field elsewhere it comes here too, and is not for the text.
+  keys.addEventListener("beforeinput", (e) => {
+    if (!/^history/.test(e.inputType)) return;
+    e.preventDefault();
+    if (document.activeElement === keys) steps[e.inputType]();
+  });
 
   // The keys that move are the core's; this is somebody else, such as the reader or a braille display.
   document.addEventListener("selectionchange", () => {
     if (composing || document.activeElement !== keys || keys.value !== told.text) return;
     const [start, end] = [keys.selectionStart, keys.selectionEnd];
     if (start === told.start && end === told.end) return;
+    const now = performance.now();
+    if (now - left < 100) return select();
+    before = { ...told, now };
     const all = end > start && start === 0 && end === told.text.length;
     act((s) => (all ? s.say("key", "alt+a") : s.call("read_at", start, end, keys.selectionDirection === "backward" ? 1 : 0)));
+  });
+  // Safari forgets it too, just before the window loses the keyboard to its question whether the page may download: after
+  // the first Save one would type at the start of the document.
+  let before = { now: -1000 };
+  let left = -1000; // when the window lost the keyboard
+  window.addEventListener("blur", () => {
+    left = performance.now();
+    if (left - before.now < 100) act((s) => s.call("read_at", before.start, before.end, before.backward ? 1 : 0));
   });
 
   /** Says how letters look now, if that is not as before, where the insertion point has stayed. */

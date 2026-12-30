@@ -3,19 +3,21 @@
 import { begin } from "./phone-hands.mjs";
 
 const [device = "iPhone 17", system, mend = "try"] = process.argv.slice(2);
-const { site, there, hands, picture, step, text, tap, drag, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, find } = await begin(device, { system });
+const { site, there, hands, picture, step, text, tap, drag, on, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, find } = await begin(device, { system });
 const inText = () => there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [Math.round((left + right) / 2), Math.round(top + 130)]; });
 const shown = async () => ({ keyboard: (await keyboard()).length > 0, focus: await there(() => document.activeElement.id || document.activeElement.localName) });
+/** The key on the keyboard that takes it away, by its place: the hand gets stuck in looking for it. */
 const hide = async () => {
-  const done = await hands("find", { label: "Hide keyboard" });
-  if (done.length) await hands("touch", { label: "Hide keyboard" });
-  else {
-    const other = await hands("find", { label: "done", kind: "button" });
-    if (!other.length) return "no key to hide it";
-    await hands("touch", { label: "done", kind: "button" });
+  if (!(await keyboard()).length) return shown();
+  for (const label of ["Hide keyboard", "done", "Done"]) {
+    const [one] = await hands("find", { label });
+    if (!one) continue;
+    const [x, y, wide, high] = one.at;
+    await hands("tap", { x: x + wide / 2, y: y + high / 2 });
+    await pause(1500);
+    return { by: label, ...(await shown()) };
   }
-  await pause(1200);
-  return shown();
+  return "no key to hide it";
 };
 /** Whether the insertion point's line is in what is seen of the page. */
 const inSight = () => there(() => {
@@ -109,6 +111,16 @@ await step("scrolling then", async () => {
   await pause(1800);
   return { ...(await shown()), scrolled: await there(() => document.getElementById("desk").scrollTop) };
 });
+await step("and a tap brings it", async () => { await tap(...(await inText())); await pause(1500); return { ...(await shown()), sight: await inSight() }; });
+await step("a tap low in the window, with the keyboard away", async () => {
+  await hide();
+  const at = await there(() => { const { left, right, bottom } = document.getElementById("desk").getBoundingClientRect(); return [Math.round((left + right) / 2), Math.round(bottom - 90)]; });
+  await tap(...at);
+  await pause(1800);
+  return { ...(await shown()), sight: await inSight(), desk: await there(() => document.getElementById("desk").clientHeight) };
+});
+await step("a word pressed twice", async () => { await scrollTo(0); const at = await word("letter"); await tap(...at, { count: 2 }); await pause(1200); return { ...(await shown()), selected: await there(() => [document.getElementById("keys").selectionStart, document.getElementById("keys").selectionEnd]) }; });
+await step("pressed long", async () => { const at = await word("letter"); await hands("press", { ...(await on(...at)), for: 1.2 }); await pause(1200); return shown(); });
 await step("pulled down from the top", async () => {
   await hide();
   await scrollTo(0);
@@ -139,12 +151,14 @@ await step("two fingers on the menus and the ruler", async () => {
 await step("turned, with the keyboard", async () => {
   await tap(...(await inText()));
   await pause(1000);
+  await there(() => window.writethen.pages.zoomTo(100));
   await hands("turn", { label: "left" });
   await pause(3000);
   picture("turned");
   return { ...(await shown()), sight: await inSight() };
 });
-await step("typed there", async () => { await keysOf("turned"); await pause(700); return inSight(); });
+await step("typed there", async () => { await keysOf("turned"); await pause(700); return { sight: await inSight(), tight: await there(() => document.documentElement.className) }; });
+await step("a menu there", async () => { await hide(); await press("#menus .menu > button", "File"); await pause(1000); picture("menu on its side"); await press("#menus .open > button"); await pause(500); return shown(); });
 await step("and back", async () => { await hands("turn", { label: "portrait" }); await pause(3000); return { ...(await shown()), sight: await inSight() }; });
 await step("the ruler's button for the middle", async () => { await press("#ruler .buttons button:nth-child(3)"); await pause(1500); return { ...(await shown()), is: await there(() => window.writethen.session.json("format_json").ruler.alignment) }; });
 await step("a menu and a command", async () => {
@@ -157,4 +171,35 @@ await step("a menu and a command", async () => {
   return { open, then: await shown() };
 });
 await step("typing in its place", async () => { await keysOf("new"); await pause(500); return (await text()).slice(0, 60); });
+await step("the menu that is longest, with the keyboard", async () => {
+  await tap(...(await inText()));
+  await pause(1000);
+  await press("#menus .menu > button", "Style");
+  await pause(1000);
+  const box = () => there(() => { const l = document.querySelector("#menus .open .items"); const { top, bottom } = l.getBoundingClientRect(); return { top, bottom, scrolled: l.scrollTop, of: l.scrollHeight, seen: visualViewport.height }; });
+  const before = await box();
+  picture("Style");
+  if (before.of > before.bottom - before.top + 2) await drag([200, before.bottom - 30], [200, before.top + 40]);
+  await pause(1200);
+  const after = await box();
+  await press("#menus .open > button");
+  return { before, after, ...(await shown()) };
+});
+await step("reloaded by Safari's button, a second after the last key", async () => {
+  await tap(...(await inText()));
+  await pause(800);
+  await fill(3);
+  await pause(4000);
+  await keysOf("last words");
+  await pause(500);
+  await hide();
+  const [one] = await hands("find", { label: "reload", like: true, kind: "button" });
+  if (!one) return "no button to reload";
+  const [x, y, wide, high] = one.at;
+  await hands("tap", { x: x + wide / 2, y: y + high / 2 });
+  await pause(5000);
+  await ready();
+  await pause(1500);
+  return { dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
+});
 await finish();

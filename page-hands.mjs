@@ -21,7 +21,8 @@ export async function begin(options = {}) {
   const click = async (x, y, count = 1) => {
     const [a, b] = await toScreen([x, y]);
     await mouse(`move ${a} ${b}`);
-    for (let k = 1; k <= count; k++) await mouse(`down ${k}`, `up ${k}`);
+    // As a hand does it: with nothing between them Safari takes the end of one press and the start of the next for none.
+    for (let k = 1; k <= count; k++) await mouse(`down ${k}`, "wait 60", `up ${k}`, "wait 70");
     await pause(150);
   };
   const press = async (selector, label) => click(...(await becomes(label ?? selector, () => middle(selector, label), (at) => at !== null)));

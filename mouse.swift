@@ -55,6 +55,7 @@ while let line = readLine() {
   let n = { (k: Int, usual: Double) in parts.count > k ? Double(parts[k]) ?? usual : usual }
   switch parts.first {
   case "move": go(n(1, 0), n(2, 0), 5)
+  case "nudge": go(at.x + n(1, 0), at.y + n(2, 0), 6) // from where it is
   case "down": isDown = true; mouse(.leftMouseDown, .left, Int(n(1, 1)))
   case "drag": go(n(1, 0), n(2, 0), Int(n(3, 12)))
   case "up": isDown = false; mouse(.leftMouseUp, .left, Int(n(1, 1)))

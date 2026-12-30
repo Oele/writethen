@@ -10,9 +10,11 @@
   font: 14px/1.4 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-/* `--covered`: what the keyboard on the screen lies over (writethen.js). */
+/* The page ends above the keyboard on a telephone's or a tablet's screen (writethen.js). On a telephone on its side there
+   is no room there for more than the text. */
 body { margin: 0; height: calc(100dvh - var(--covered, 0px)); display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
 body > *, #window > * { grid-column: 1; }
+.tight :is(header, #title, #ruler) { display: none !important; }
 header { background: var(--bar); border-bottom: 1px solid var(--line); }
 #menus { display: flex; flex-wrap: wrap; align-items: center; user-select: none; }
 /* At the right the document's name, which gives way first, and the pop-ups. */
@@ -36,7 +38,7 @@ header { background: var(--bar); border-bottom: 1px solid var(--line); }
 @media (max-width: 40rem) { .menu > button { padding-inline: .45rem; } #pop-ups .menu > button { padding-left: .3rem; } }
 button { font: inherit; color: inherit; background: none; border: 0; }
 .menu > button:hover, .menu.open > button { background: #e3e3de; }
-.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--top) - 4px); overflow: hidden auto;
+.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--covered, 0px) - var(--top) - 4px); overflow: hidden auto;
   padding: .3rem 0; background: #fff; border: 1px solid var(--line); border-radius: 0 0 6px 6px; box-shadow: 0 6px 18px #0003; --row: 1.9rem; }
 .menu:not(.open) > .items { display: none; }
 .items.long { overflow-y: scroll; } /* So the menu is wider by the scroll bar, which "auto" does not count. */
