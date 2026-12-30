@@ -9,16 +9,17 @@ import { preferences } from "./preferences.js";
 import { isStyleKey, keyLabel } from "./styles.js";
 import { element, say } from "./words.js";
 
-/** For a press of the pointer that leaves the keyboard where it is, and selects nothing. */
-export let leaveKeyboard = (e) => e.preventDefault();
-if (FIREFOX) {
-  // There the mouse could not drag a scroll bar any more. The press of the mouse that comes next is as good, but a
-  // dimmed button gets none.
-  let left;
-  leaveKeyboard = (e) => (e.target.closest(":disabled") ? e.preventDefault() : (left = true));
-  window.addEventListener("pointerdown", () => (left = false), true);
-  window.addEventListener("mousedown", (e) => left && e.preventDefault(), true);
+/** For a press of the pointer that leaves the keyboard where it is, and selects nothing. The press of the mouse that comes
+    next has a part in it too: Safari on an iPhone and an iPad sends one after a finger's all the same, and took the
+    keyboard away. In Firefox it is the only one, as the mouse could not drag a scroll bar any more, but a dimmed
+    button gets none. */
+export function leaveKeyboard(e) {
+  if (!FIREFOX || e.target.closest(":disabled")) e.preventDefault();
+  left = true;
 }
+let left = false;
+window.addEventListener("pointerdown", () => (left = false), true);
+window.addEventListener("mousedown", (e) => left && e.preventDefault(), true);
 
 // An item has a `label` in English, by which the core knows it too, or the `name` of a font, a style or a document. One
 // with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.

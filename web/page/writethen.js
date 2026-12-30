@@ -1519,7 +1519,15 @@ window.addEventListener("pointerdown", (e) => {
   // The clipboard's corner makes it larger, and is the panel itself.
   if (control || e.target.closest(own) || e.target === $("clipboard")) return;
   leaveKeyboard(e);
-  if (document.activeElement !== keys && !document.activeElement.closest(own)) focusText();
+  if (document.activeElement === keys || document.activeElement.closest(own)) return;
+  if (e.pointerType === "touch") tapped = e.target;
+  else focusText();
+});
+// A finger that scrolls does not want the keyboard, which then comes on the screen: it is known when it goes up.
+let tapped = null;
+window.addEventListener("click", (e) => {
+  if (e.target === tapped) focusText();
+  tapped = null;
 });
 
 // Without a mouse: F10 goes to the menus, as it does in other programs, and F6 to the next part of the window

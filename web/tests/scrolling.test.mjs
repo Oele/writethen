@@ -405,7 +405,38 @@ pageTest("a finger that scrolls leaves the insertion point where it is", async (
   await touch("line 14");
   await tab.type("|");
   assert.equal((await tab.text()).split("\n")[14], "|line 14");
+  // To whom only reads, the keyboard does not come on the screen.
+  const has = () => tab.page.evaluate(() => document.activeElement.id || document.activeElement.localName);
+  await tab.page.evaluate(() => document.activeElement.blur());
+  await touch("line 10", [0, -4], [1, -20], [1, -60], [2, -120]);
+  await becomes("scrolled", async () => (await tab.scrolled()) > 50, true);
+  assert.equal(await has(), "body");
+  await touch("line 12");
+  await becomes("the text has the keyboard", has, "keys");
 }, { skip: !CHROMIUM });
+
+// Safari on an iPhone and an iPad sends the mouse's events after a finger's, also where the page has prevented that: the
+// desk took the keyboard then, and it went from the screen at each tap in the text.
+pageTest("the press of the mouse that comes after a finger's leaves the keyboard to the text", async (tab) => {
+  await tab.type("Dear Ann");
+  const tap = (selector) => tab.page.evaluate((selector) => {
+    const element = document.querySelector(selector);
+    const { left, top } = element.getBoundingClientRect();
+    const at = { clientX: left + 100, clientY: top + 60, bubbles: true, cancelable: true, isPrimary: true };
+    const send = (event) => element.dispatchEvent(event);
+    element.setPointerCapture = () => {};
+    send(new PointerEvent("pointerdown", { ...at, pointerType: "touch", button: 0, buttons: 1 }));
+    send(new PointerEvent("pointerup", { ...at, pointerType: "touch", button: 0 }));
+    const isPrevented = !send(new MouseEvent("mousedown", at));
+    send(new MouseEvent("mouseup", at));
+    send(new MouseEvent("click", at));
+    return [isPrevented, document.activeElement.id];
+  }, selector);
+  assert.deepEqual(await tap("#view"), [true, "keys"], "in the text");
+  assert.deepEqual(await tap("#desk"), [true, "keys"], "beside it");
+  await tab.page.evaluate(() => document.activeElement.blur());
+  assert.deepEqual(await tap("#desk"), [true, "keys"], "when it had gone");
+});
 
 pageTest("two fingers choose nothing, and one of them does again after that", async (tab) => {
   await tab.fill(Array.from({ length: 30 }, (_, k) => `line ${k}`).join("\n"));
