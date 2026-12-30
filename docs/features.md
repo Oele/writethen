@@ -11,7 +11,7 @@ A status says what the code of that platform does today, not what is planned. Th
 
 The applications for Linux and Windows are the web page in windows of their own, so they have what the Web column has, and more because a program may do what a page may not: documents open from the desktop, each in a window; Save writes into the file without the browser's question; the merge finds the data document beside the letter; Paste in the menu keeps the formats of other programs too; the computer's fonts are there without a question; and they never need a network. GNOME and its relatives, and Windows, ask before they log out while something is not saved (Xfce does not). As a Flatpak the one for Linux sees only the files that the user chooses, opens or drops: it asks for the data document of a merge, and a file dropped from a file manager that knows nothing of Flatpaks has to be opened with Open….
 
-Safari has no column of its own: the Web column holds there too, as tried in Safari 27.2 (every change on macOS 15, twice on macOS 26), but for the keys that it keeps for itself (see the notes). Save puts a copy into the Downloads folder without a question. On Apple's processors Safari's own engine can crash, as it did soon after the opening in one of 1,112 pages; Safari then loads the page anew, and what was not saved comes back.
+Safari has no column of its own: the Web column holds there too, as tried in Safari 27.2 (every change on macOS 15, twice on macOS 26), but for the keys that it keeps for itself (see the notes). Save puts a copy into the Downloads folder without a question. On Apple's processors Safari's own engine can crash, as it did soon after the opening in one of 1,112 pages; Safari then loads the page anew, and what was not saved comes back. On an iPhone and an iPad (iOS 27.2, in the simulator) the page works by finger and with the keyboard on the screen.
 
 A `yes` counts as one and a `part` as a half in the percentage. Whoever changes a feature changes its row in the same commit. Every table has the same six columns, and every `part`, `no` and `-` has a note; a note about one platform starts with its name.
 
@@ -46,8 +46,8 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Undo and Redo, with the name of the step | yes | yes | yes | yes | In Modern step by step, at least a thousand. In Classic one step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. |
 | Cut, Copy and Paste | yes | yes | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | yes | yes | Web: between its tabs in one browser. |
-| Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. Firefox spoils it for other programs, which get the text alone from there. |
-| Pasting text from other programs, with its formats | yes | yes | yes | part | Web: with ⌘V, as far as the browser passes RTF on; Paste in the menu gets the text alone. |
+| Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. Safari does not, and Firefox spoils it: other programs get the text alone from there. |
+| Pasting text from other programs, with its formats | yes | yes | yes | part | Web: with ⌘V, as far as the browser passes RTF on, which Safari does not; Paste in the menu gets the text alone. |
 | Clear and Select All | yes | yes | yes | yes | |
 | Show Clipboard | yes | yes | yes | yes | It stays in front of the document. Web: what another program copied shows when the browser lets the page look. |
 | Count… and Count Selection… | yes | yes | yes | yes | |
@@ -106,7 +106,7 @@ The commands for styles are under Styles.
 | Hide Graphics | yes | yes | yes | yes | |
 | Go to Page… and Go to Selection | yes | yes | yes | yes | |
 | Scrolling along with the typing | yes | yes | yes | yes | In Classic from a third of the window down, as WriteNow; in Modern where the line would leave the window. |
-| Zoom: 50 to 400 % and Fit Width, by a pop-up, commands, keys, the wheel with Control (⌘) and two fingers on a trackpad | yes | yes | yes | yes | WriteNow has none. On a touch screen by the pop-up at the top right. In Modern by ⌘+, ⌘- and ⌘0, in Classic by keys that WriteNow does not have. |
+| Zoom: 50 to 400 % and Fit Width, by a pop-up, commands, keys, the wheel with Control (⌘) and two fingers on a trackpad | yes | yes | yes | yes | WriteNow has none. On a touch screen by the pop-up at the top right, in Safari also with two fingers. In Modern by ⌘+, ⌘- and ⌘0, in Classic by keys that WriteNow does not have. |
 | Clean Up Windows… | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may place its windows, and the command is dimmed. Web: a page has one document. |
 | Send Window Behind | yes | part | yes | - | Mac: in the Window menu. Linux: under X11; under Wayland no program may do it, and the command is dimmed. Web: a page has one document. |
 | Save Window Locations (a preference) | yes | part | yes | - | Mac and Windows: always, for the last hundred files. Linux: the same under X11; under Wayland a file's window is as large as it was, but where it opens is the desktop's choice. Web: the browser has the windows. |
