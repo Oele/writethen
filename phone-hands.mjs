@@ -29,6 +29,7 @@ export async function begin(device, options = {}) {
       const [a, b] = [e, list].map((x) => x.getBoundingClientRect());
       if (a.bottom > b.bottom || a.top < b.top) list.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
     }
+    if (e.closest("#dialog")) e.scrollIntoView({ block: "nearest" });
     const { x, y, width, height } = e.getBoundingClientRect();
     return width ? [x + width / 2, y + height / 2] : null;
   }, selector, label);
@@ -65,6 +66,19 @@ export async function begin(device, options = {}) {
     await pause(300);
   };
   const ready = (patience = 60_000) => becomes("the page", () => there(() => !!window.writethen).catch(() => false), true, patience);
+  /** The key that takes the keyboard away, by its place: the hand gets stuck in looking for it. */
+  const hide = async () => {
+    if (!(await keyboard()).length) return "it was away";
+    for (const label of ["Hide keyboard", "done", "Done"]) {
+      const [one] = await hands("find", { label });
+      if (!one) continue;
+      const [x, y, wide, high] = one.at;
+      await hands("tap", { x: x + wide / 2, y: y + high / 2 });
+      await pause(1500);
+      return label;
+    }
+    return "no key to hide it";
+  };
   /** The dialog that is there says OK, such as the one about what was brought back. */
   const agree = async () => {
     if (!(await there(() => document.getElementById("dialog").open))) return "";
@@ -89,5 +103,5 @@ export async function begin(device, options = {}) {
     await sim.end();
     process.exit(0);
   };
-  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, agree, finish, zero, becomes, pause };
+  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, agree, hide, finish, zero, becomes, pause };
 }

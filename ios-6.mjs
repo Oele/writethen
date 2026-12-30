@@ -3,7 +3,7 @@
 import { begin } from "./phone-hands.mjs";
 
 const [device = "iPhone 17", system] = process.argv.slice(2);
-const { there, hands, picture, step, press, menu, drag, ready, open, fill, finish, pause, agree } = await begin(device, { system });
+const { there, hands, picture, step, press, menu, drag, ready, open, fill, finish, pause, agree, hide } = await begin(device, { system });
 await step("the page", open);
 const WAYS = {
   "as it is": "",
@@ -24,8 +24,10 @@ const pull = (name, way) => step(`pulled down from the top, ${name}`, async () =
     desk.addEventListener("touchstart", (e) => (from = e.touches[0].clientY), { passive: true });
     desk.addEventListener("touchmove", (e) => desk.scrollTop <= 0 && e.touches[0].clientY > from && e.cancelable && e.preventDefault(), { passive: false });
   }, way, name);
+  await hide();
   const [x, y, high] = await there(() => { const { left, right, top, bottom } = document.getElementById("desk").getBoundingClientRect(); return [Math.round((left + right) / 2), Math.round(top + 40), Math.round(bottom - top)]; });
   await drag([x, y], [x, y + high * 0.75], { speed: 700, hold: 0.3 });
+  picture(`pulled, ${name}`);
   await pause(3500);
   await ready();
   const stayed = await there(() => !!window.stays);
@@ -49,6 +51,8 @@ await step("scrolling with none on all of them", async () => {
   return there(() => document.getElementById("desk").scrollTop);
 });
 const sizes = () => there(() => [window.writethen.pages.zoom, visualViewport.scale, visualViewport.pageLeft, visualViewport.pageTop]);
+const on = { label: "letter that goes on", like: true }; // the text, and not what Safari has beside the page
+const together = (name) => step(name, async () => { const said = await hands("pinch", { ...on, scale: 0.5, speed: -1.2 }); await pause(1200); return [said, await sizes()]; });
 await step("two fingers apart on a dialog", async () => {
   await menu("File", "About WriteThen…");
   await pause(800);
@@ -56,15 +60,12 @@ await step("two fingers apart on a dialog", async () => {
   await pause(1000);
   return sizes();
 });
-await step("the dialog is shut", async () => { await press("#dialog .buttons button.default"); await pause(1200); return sizes(); });
-await step("two fingers together on the text, as it was", async () => {
-  await there(() => { window.old = (e) => e.preventDefault(); window.addEventListener("gesturestart", window.old, true); });
-  await hands("pinch", { scale: 0.5, speed: -1.2 });
-  await pause(1200);
-  const said = await sizes();
-  await there(() => window.removeEventListener("gesturestart", window.old, true));
-  return said;
-});
-await step("two fingers together on the text, with the mend", async () => { await hands("pinch", { scale: 0.5, speed: -1.2 }); await pause(1200); return sizes(); });
-await step("and once more", async () => { await hands("pinch", { scale: 0.5, speed: -1.2 }); await pause(1200); return sizes(); });
+await step("the dialog is shut", async () => { await there(() => document.querySelector("#dialog .buttons button.default").click()); await pause(1200); return [await hide(), await sizes()]; });
+await there(() => { window.old = (e) => e.preventDefault(); window.addEventListener("gesturestart", window.old, true); });
+await together("two fingers together on the text, as it was");
+await together("and again, as it was");
+await there(() => window.removeEventListener("gesturestart", window.old, true));
+await together("two fingers together on the text, with the mend");
+await together("and once more");
+await step("two fingers apart on the text then", async () => { await hands("pinch", { ...on, scale: 1.8, speed: 1.2 }); await pause(1200); return sizes(); });
 await finish();

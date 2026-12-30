@@ -3,12 +3,14 @@
 // in IndexedDB, for each tab its own. It never leaves the computer. It may not disturb the work either:
 // where nothing can be kept, nothing is, and nobody is told.
 
+import { IOS } from "./core.js";
 import { host } from "./host.js";
 
-/** A copy is made when nothing has changed for this long, in milliseconds. */
-const QUIET = 3_000;
+/** A copy is made when nothing has changed for this long, in milliseconds. On an iPhone and an iPad the browser never asks
+    whether the page may go, and a finger easily lets it: there is less time in which something is lost. */
+const QUIET = IOS ? 1_000 : 3_000;
 /** While someone goes on typing there is one this often. */
-const LONGEST = 30_000;
+const LONGEST = IOS ? 5_000 : 30_000;
 /** What a copy looks like. Whoever changes that takes the next number, and still reads the older ones: that of a Word
     document is another, as those that know the first one only would save WriteNow's file in its place. */
 export const [FORMAT, OF_WORD] = [1, 2];

@@ -698,15 +698,18 @@ desk.addEventListener("gestureend", (e) => fingers && e.preventDefault());
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());
 document.fonts.addEventListener("loadingdone", draw);
 // The keyboard on the screen of a telephone or a tablet lies over the page, and the browser may leave the window as high
-// as it was: the page ends above it (style.css), and the line that is typed shows.
+// as it was: the page and a dialog end above it (style.css), and the line or the field that is typed in shows.
+let covered = 0;
 if (!host) visualViewport.addEventListener("resize", () => {
   const { height, scale } = visualViewport;
   const above = height * scale; // which is less too when the browser shows the page larger
-  const covered = Math.max(Math.round(innerHeight - above), 0);
+  const inDialog = $("dialog").open;
+  covered = inDialog && above < TIGHT ? 0 : Math.max(Math.round(innerHeight - above), 0);
   const isTyping = covered > 0 && document.activeElement === keys;
   const { style, classList } = document.documentElement;
   style.setProperty("--covered", `${covered}px`);
   classList.toggle("tight", isTyping && above < TIGHT);
+  if (covered && inDialog) document.activeElement.scrollIntoView({ block: "nearest" });
   if (!isTyping) return;
   refresh();
   const at = active();
@@ -715,13 +718,14 @@ if (!host) visualViewport.addEventListener("resize", () => {
   const { top, bottom } = desk.getBoundingClientRect();
   desk.scrollTop += from < top ? from - top : Math.max(Math.ceil(to - bottom), 0);
 });
-/** With less room than this above the keyboard, in pixels, the menus and the ruler give theirs to the text. */
+/** With less room than this above the keyboard, in pixels, the menus and the ruler give theirs to the text. A dialog has too
+    little there, and the browser scrolls to its field. */
 const TIGHT = 200;
 // All of it is above the keyboard, but Safari has scrolled it up for the field before it was, or a finger does.
 let settling;
 document.addEventListener("scroll", () => {
   clearTimeout(settling);
-  settling = setTimeout(() => $("dialog").open || scrollTo(0, 0), 200);
+  settling = setTimeout(() => ($("dialog").open && !covered) || scrollTo(0, 0), 200);
 });
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);

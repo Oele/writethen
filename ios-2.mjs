@@ -20,6 +20,22 @@ await step("Page Setup by finger, a number typed", async () => {
   await pause(1500);
   return { keyboard: await keyboard(), dialog: await there(() => { const { left, top, right, bottom } = document.getElementById("dialog").getBoundingClientRect(); return [left, top, right, bottom].map(Math.round); }), field: await there(() => [document.activeElement.className, document.activeElement.value]) };
 });
+await step("a field low in it, and the dialog scrolled by finger", async () => {
+  await press("#dialog .buttons button", "Cancel").catch(() => {});
+  await menu("File", "Page Setup…");
+  await pause(700);
+  const box = () => there(() => { const d = document.getElementById("dialog"); const { top, bottom } = d.getBoundingClientRect(); const f = document.activeElement.getBoundingClientRect(); return { top, bottom, scrolled: d.scrollTop, of: d.scrollHeight, field: [document.activeElement.localName, f.top, f.bottom], seen: [visualViewport.offsetTop, visualViewport.height, scrollY] }; });
+  const first = await box();
+  await drag([200, 500], [200, 200]);
+  await pause(1500);
+  const scrolled = await box();
+  picture("dialog scrolled");
+  const low = await there(() => { const all = [...document.querySelectorAll("#dialog input.number:enabled")]; const { x, y, width, height } = all.at(-1).getBoundingClientRect(); return [x + width / 2, y + height / 2]; });
+  await tap(...low);
+  await pause(2000);
+  picture("low field");
+  return { first, scrolled, typing: await box() };
+});
 await step("Cancel", async () => { await press("#dialog .buttons button", "Cancel"); await pause(1000); return keyboard(); });
 await step("Space Between Paragraphs", async () => { await menu("Format", "Space Between Paragraphs…"); await pause(700); picture("space"); await press("#dialog .buttons button", "Cancel"); await pause(500); });
 await step("Color", async () => { await menu("Style", "Color…"); await pause(700); picture("colour"); await press("#dialog .swatches button:nth-child(10)"); await pause(500); });
@@ -112,6 +128,9 @@ await step("Save As", async () => {
   await menu("File", "Save As…");
   await pause(1500);
   picture("save as");
+  await press("#dialog input:not([type=radio])");
+  await pause(1500);
+  picture("save as, a name typed");
   await press("#dialog .buttons button", "Save");
   await pause(3000);
   picture("saving");
