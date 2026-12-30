@@ -440,3 +440,22 @@ pageTest("two fingers choose nothing, and one of them does again after that", as
   await send("touchEnd");
   await becomes("one finger alone", async () => (await tab.selected()).startsWith("line"), true);
 }, { skip: WEBKIT });
+
+// Chrome on a telephone scrolls the field that has the keyboard above the one on its screen, and nothing beside it: of a
+// field of one pixel, only the top of the line showed.
+pageTest("the field for the keys is as high as the line it is on, and no higher than what shows of that", async (tab) => {
+  await tab.fill(Array.from({ length: 60 }, (_, k) => `line ${k}`).join("\n"));
+  const field = () => tab.page.evaluate(() => {
+    const { view: { caret }, pages } = window.writethen;
+    const { top, bottom } = document.getElementById("keys").getBoundingClientRect();
+    const [, y] = pages.toScreen(caret.x, caret.y);
+    return [top - y, bottom - y - caret.height * pages.zoom, bottom - document.getElementById("desk").getBoundingClientRect().bottom].map(Math.round);
+  });
+  await tab.press("⌘Home", "ArrowDown");
+  assert.deepEqual((await field()).slice(0, 2), [0, 0]);
+  await tab.sizes("200%");
+  assert.deepEqual((await field()).slice(0, 2), [0, 0], "at 200%");
+  await tab.press("⌘End");
+  await tab.scrollTo(0);
+  await becomes("below the window", async () => (await field())[2], 0);
+});

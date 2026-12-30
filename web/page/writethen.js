@@ -139,6 +139,8 @@ function followCaret() {
   const within = (n, from, to) => Math.min(Math.max(n, from), to);
   keys.style.left = `${within(x, left, right - 1)}px`;
   keys.style.top = `${within(y, top, bottom - 1)}px`;
+  // As high as the line: a telephone keeps no more than this field in sight above the keyboard on its screen.
+  if (!host) keys.style.height = `${within(at.height * pages.zoom, 1, Math.max(bottom - y, 1))}px`;
 }
 
 /** Where the insertion point is, or the end of the selection that moves. */
