@@ -1,6 +1,6 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
-import { FIREFOX, IOS, base64, bytesOf, loadCore } from "./core.js";
+import { FIREFOX, base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
@@ -681,19 +681,16 @@ desk.addEventListener("wheel", (e) => {
   zoomAt(e, Math.exp(-Math.min(Math.max(by, -12), 12) / 100));
 }, { passive: false });
 // Safari tells of the fingers themselves.
-if (IOS) $("view").style.touchAction = "pan-y pinch-zoom";
 let fingers = 1;
 desk.addEventListener("gesturestart", (e) => {
-  // Beside the text, as on a dialog, they make the whole page larger. Here they make that undone first.
-  fingers = visualViewport.scale > 1.01 ? 0 : 1;
-  if (fingers) e.preventDefault();
+  e.preventDefault();
+  fingers = 1;
 });
 desk.addEventListener("gesturechange", (e) => {
-  if (!fingers) return;
   zoomAt(e, e.scale / fingers);
   fingers = e.scale;
 });
-desk.addEventListener("gestureend", (e) => fingers && e.preventDefault());
+desk.addEventListener("gestureend", (e) => e.preventDefault());
 
 // After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());

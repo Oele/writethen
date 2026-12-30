@@ -1,3 +1,3 @@
 [
-{"name": "iphone-8", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-8.mjs \"iPhone 17\""}
+{"name": "iphone-9", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(cp page-old/* web/; KEEP=1 OUT=out/old node ios-9.mjs \"iPhone 17\" count; cp page/* web/; OUT=out/new node ios-9.mjs \"iPhone 17\")"}
 ]
