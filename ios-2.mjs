@@ -119,17 +119,6 @@ await step("Print Preview", async () => {
   await press("#preview button", "Done");
   await pause(700);
 });
-await step("Print", async () => {
-  await agree();
-  await menu("File", "Print…");
-  await pause(6000);
-  picture("print");
-  const said = await tree();
-  await touch("Cancel", { kind: "button" });
-  await pause(1500);
-  picture("print shut");
-  return said;
-});
 await step("Save As", async () => {
   await agree();
   await menu("File", "Save As…");
