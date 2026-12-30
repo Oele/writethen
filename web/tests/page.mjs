@@ -85,6 +85,15 @@ export class Tab {
     this.page.off("dialog", accept);
     await this.ready();
   }
+  /** The window has another size for a moment, for which the page shows its document anew. */
+  async shownAnew() {
+    const { width, height } = this.page.viewportSize();
+    for (const less of [100, 0]) {
+      await this.page.evaluate(() => (window.before = window.writethen.view));
+      await this.page.setViewportSize({ width: width - less, height: height - less });
+      await becomes("shown anew", () => this.page.evaluate(() => window.writethen.view !== window.before), true);
+    }
+  }
   ready() {
     return this.page.waitForFunction(() => window.writethen);
   }

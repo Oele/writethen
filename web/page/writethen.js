@@ -22,7 +22,7 @@ import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences, usualUnit } from "./preferences.js";
 import { closeDocument, preview, printDocument, showPages } from "./print.js";
 import { buildReader, buildVoice } from "./reader.js";
-import { OF_WORD, buildRecovery, isKnown } from "./recover.js";
+import { OF_WORD, buildRecovery, isKnown, onUser } from "./recover.js";
 import { buildRuler } from "./ruler.js";
 import { buildSpelling } from "./spelling.js";
 import { buildStyleBar, buildStyles, isStyleKey } from "./styles.js";
@@ -73,7 +73,6 @@ still.addEventListener("change", () => refresh());
 function refresh() {
   // A core that has stopped has nothing to show any more, also where the window becomes another size meanwhile.
   if (over) return;
-  givenUp = false;
   setClock(session);
   view = pages.show();
   // It takes its room from the pages.
@@ -194,6 +193,7 @@ function draw() {
 
 /** Runs one of the core's commands and shows the result. */
 function act(f) {
+  givenUp = false;
   f(session);
   refresh();
   if ($("styles").hidden) focusText();
@@ -1627,6 +1627,7 @@ async function close(quits) {
   recovery.forget();
   host.close();
 }
+onUser(() => (givenUp = false));
 /** Before any window closes for Quit: whether this one may. The document stays as it is, for another may say no. */
 async function mayClose() {
   if (over || !changed()) return true;

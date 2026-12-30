@@ -14,6 +14,12 @@ const LONGEST = 30_000;
 export const [FORMAT, OF_WORD] = [1, 2];
 export const isKnown = (format) => format === FORMAT || format === OF_WORD;
 
+/** Calls `f` before anything that the user does in the page. That the page shows its document anew says nothing of that:
+    it does so by itself in a window of another size, and until the next page has come after it was let go. */
+export function onUser(f) {
+  for (const kind of ["keydown", "beforeinput", "pointerdown", "click", "cut", "paste", "drop"]) window.addEventListener(kind, f, true);
+}
+
 const formatOf = ({ word }) => (word ? OF_WORD : FORMAT);
 
 const STORE = "copies";
@@ -252,11 +258,8 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
       asked = !over && changed() && !offered;
       stays = false;
     });
-    // Who does something here stayed. That the page shows its document anew says nothing: one that was let go still does,
-    // until the next one has come.
-    for (const kind of ["keydown", "beforeinput", "pointerdown", "cut", "paste", "drop"]) {
-      window.addEventListener(kind, () => (asked = false), true);
-    }
+    // Who does something here stayed.
+    onUser(() => (asked = false));
     window.addEventListener("pagehide", (e) => {
       if (over || !browser.id || (changed() && !asked)) return;
       try {

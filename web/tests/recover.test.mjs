@@ -39,14 +39,6 @@ const released = (tab, alive = 0) => elsewhere(tab, "the copies that a tab has",
 const broughtBack = (tab, name) => becomes("the message", async () =>
   (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?,/, " at TIME,") ?? null,
 `“${name}” was brought back as it was at TIME, before it could be saved.`);
-/** The window gets another size, and the page shows its document anew. */
-async function shownAnew({ page }) {
-  const { width, height } = page.viewportSize();
-  await page.evaluate(() => (window.before = window.writethen.view));
-  await page.setViewportSize({ width: width - 100, height: height - 100 });
-  await becomes("shown anew", () => page.evaluate(() => window.writethen.view !== window.before), true);
-  await page.setViewportSize({ width, height });
-}
 const changed = ({ page }) => page.evaluate(() => window.writethen.session.call("changed"));
 
 pageTest("a crash of the tab", async (tab, open) => {
@@ -169,13 +161,14 @@ pageTest("in a program Quit asks in each window before any closes", async (tab) 
   assert.equal(await quits("Don’t Save"), true);
   await tab.shows("Dear Di");
   assert.deepEqual([closes(), await changed(tab)], [0, 1], "it waits for the other windows");
-  // Something was done since: that is asked about again.
-  await tab.type("!");
+  // Something was done since: that is asked about again, whether by the user's hand or by one of the page's commands.
+  await tab.page.evaluate(() => window.writethen.act((s) => s.say("type", "!")));
   await close();
   await tab.answer("Cancel");
   await tab.shows("Dear Di!");
   assert.equal(closes(), 0);
   assert.equal(await quits("Don’t Save"), true);
+  await tab.shownAnew();
   await close();
   await becomes("closed without another question", closes, 1);
   // Its own Close asks, whatever was said to Quit.
@@ -394,7 +387,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await next.ready();
   const strange = "A copy of “Plan” was kept by another version of WriteThen, and this one cannot read it.";
   await next.asked(strange);
-  await shownAnew(next);
+  await next.shownAnew();
   await next.answer("OK");
   await kept(next, "Plan");
   await next.type("Another");
@@ -451,7 +444,7 @@ pageTest("a document that stops the page", async (tab, open) => {
   for (const answer of ["Cancel", "Try Again"]) {
     const other = await open();
     await other.asked(question);
-    await shownAnew(other);
+    await other.shownAnew();
     await other.answer(answer);
     if (answer === "Cancel") {
       await other.shows("");
