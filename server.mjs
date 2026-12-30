@@ -38,6 +38,8 @@ function head(options) {
   };
   for (const type of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture", "click", "dblclick", "contextmenu", "gesturestart", "gesturechange", "gestureend"])
     addEventListener(type, (e) => note(e, [Math.round(e.clientX), Math.round(e.clientY), e.pointerType ?? "", e.scale ?? "", e.button, e.detail]), { capture: true, passive: true });
+  // For a page that cannot prevent the press of the mouse. It comes before the page's own listeners.
+  addEventListener("mousedown", (e) => window.deaf && Object.defineProperty(e, "preventDefault", { value: () => {} }), true);
   // What the browser makes of a touch besides, and whether the page prevented it.
   for (const type of ["mousedown", "mouseup", "mousemove"]) addEventListener(type, (e) => (type !== "mousemove" || e.target !== heard.over) && (heard.over = e.target, note(e, [Math.round(e.clientX), Math.round(e.clientY), e.defaultPrevented ? "prevented" : "not prevented"])));
   document.addEventListener("selectionchange", () => note({ type: "selectionchange", target: document.activeElement ?? document }, [document.activeElement?.selectionStart, document.activeElement?.selectionEnd]));

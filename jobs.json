@@ -1,4 +1,4 @@
 [
-{"name": "iphone-74", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(KEEP=1 OUT=out/7 node ios-7.mjs \"iPhone 17\"; OUT=out/4 node ios-4.mjs \"iPhone 17\")"},
-{"name": "ipad-72", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(KEEP=1 OUT=out/7 node ios-7.mjs \"iPad (A16)\"; OUT=out/2 node ios-2.mjs \"iPad (A16)\")"}
+{"name": "mac-6-always", "on": "macos-26-intel", "run": "node mac-6.mjs Always"},
+{"name": "mac-6-overlay", "on": "macos-26-intel", "run": "node mac-6.mjs WhenScrolling"}
 ]

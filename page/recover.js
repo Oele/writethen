@@ -16,6 +16,12 @@ const LONGEST = IOS ? 5_000 : 30_000;
 export const [FORMAT, OF_WORD] = [1, 2];
 export const isKnown = (format) => format === FORMAT || format === OF_WORD;
 
+/** Calls `f` before anything that the user does in the page. That the page shows its document anew says nothing of that:
+    it does so by itself in a window of another size, and until the next page has come after it was let go. */
+export function onUser(f) {
+  for (const kind of ["keydown", "beforeinput", "pointerdown", "click", "cut", "paste", "drop"]) window.addEventListener(kind, f, true);
+}
+
 const formatOf = ({ word }) => (word ? OF_WORD : FORMAT);
 
 const STORE = "copies";
@@ -159,7 +165,7 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
   let busy = false;
   let last = Promise.resolve();
   let offered = false; // the user has not answered yet whether to keep what was brought back
-  let asked = false; // the browser has asked whether the page may go, and nothing was done since
+  let asked = false; // the browser has asked whether the page may go, and the user did nothing since
   let stays = false; // and is there after all
   let made = null; // when the copy that is there was made
   let over = false;
@@ -176,7 +182,7 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
       return wait(QUIET);
     }
     since = null;
-    if (!changed()) return forget();
+    if (!changed()) return clean();
     const bytes = copy();
     if (!bytes) return;
     [there, busy] = [true, true];
@@ -192,12 +198,15 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
 
   /** Something may have changed, or been saved. */
   function touched() {
-    asked = false;
-    if (!changed()) return forget();
+    if (!changed()) return clean();
     const now = performance.now();
     since ??= now;
     wait(Math.max(0, Math.min(QUIET, since + LONGEST - now)));
   }
+
+  /** There is nothing to save. But while the user is asked about a copy, that is of the empty document behind the
+      question, which is shown anew when the window gets another size: the copy is still the only one there is. */
+  const clean = () => offered || forget();
 
   /** The document was saved or given up. */
   function forget() {
@@ -251,6 +260,8 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
       asked = !over && changed() && !offered;
       stays = false;
     });
+    // Who does something here stayed.
+    onUser(() => (asked = false));
     window.addEventListener("pagehide", (e) => {
       if (over || !browser.id || (changed() && !asked)) return;
       try {
