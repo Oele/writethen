@@ -459,3 +459,22 @@ pageTest("the field for the keys is as high as the line it is on, and no higher 
   await tab.scrollTo(0);
   await becomes("below the window", async () => (await field())[2], 0);
 });
+
+pageTest("what Find finds shows above the keyboard on a telephone's screen", async (tab) => {
+  await tab.fill(Array.from({ length: 60 }, (_, k) => `line ${k}.`).join("\n"));
+  await tab.press("⌘Home", "⌘f");
+  // Its browser shows the lower part of the window then, with the panel, or the upper.
+  for (const [offsetTop, height] of [[310, 474], [0, 330]]) {
+    await tab.page.evaluate((shown) => Object.defineProperty(window, "visualViewport", { value: shown, configurable: true }), { offsetTop, height });
+    for (const n of [35, 50, 14, 22, 58]) {
+      await tab.page.locator("#find input").first().fill(`line ${n}.`);
+      await tab.press("Enter");
+      await becomes("found", () => tab.selected(), `line ${n}.`);
+      const [from, to] = await tab.page.evaluate(() => {
+        const { view: { highlight: [at] }, pages } = window.writethen;
+        return [at.y, at.y + at.height].map((y) => Math.round(pages.toScreen(at.x, y)[1]));
+      });
+      assert.ok(from >= offsetTop && to <= offsetTop + height, `line ${n} from ${from} to ${to}, shown ${offsetTop} to ${offsetTop + height}`);
+    }
+  }
+}, { width: 412, height: 784 });

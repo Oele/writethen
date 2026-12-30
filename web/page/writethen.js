@@ -160,7 +160,15 @@ function showCaret() {
   const isSame = line?.top === went.line;
   went = { x: at.x, y: at.y, line: line?.top };
   if (dragging) return; // That scrolls by itself.
-  const { left } = desk.getBoundingClientRect();
+  const { left, top, bottom } = desk.getBoundingClientRect();
+  if (document.activeElement !== keys) {
+    // The keyboard on a screen covers a part of the window, and the browser shows the field of the panel that has it:
+    // what was found is to show in what is left.
+    const { offsetTop, height } = visualViewport;
+    const [from, to] = [at.y, at.y + at.height].map((y) => pages.toScreen(at.x, y)[1]);
+    if (from >= top && from < offsetTop) desk.scrollTop -= offsetTop - from;
+    else if (to <= bottom && to > offsetTop + height) desk.scrollTop += to - offsetTop - height;
+  }
   const [start, x] = [line?.pieces[0]?.x ?? at.x, at.x].map((x) => pages.toScreen(x, at.y)[0] - left);
   const shows = (x) => x >= 0 && x + 2 <= desk.clientWidth;
   if (shows(x) && (isSame || shows(start) || x + AHEAD - start > desk.clientWidth)) return;
