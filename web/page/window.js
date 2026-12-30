@@ -4,6 +4,7 @@
 // width, or goes down to the desk's end. And the panels that look like windows are dragged by their title too.
 
 import { keep, kept } from "./host.js";
+import { element, inEnglish } from "./words.js";
 
 const [KEPT, KEPT_PANELS] = ["writethen.window", "writethen.panels"];
 const [LEAST_WIDTH, LEAST_HEIGHT] = [320, 224];
@@ -88,8 +89,7 @@ export function buildWindow(frame, title, zoomBox, sizeBox, menus) {
     time. It stays whole on the desk, also when that gets smaller, and what was opened or pressed last is in front. */
 export function buildPanels(bars, loose, menus) {
   for (const bar of bars) {
-    const title = { className: "title", textContent: bar.ariaLabel, ariaHidden: "true" };
-    bar.prepend(Object.assign(document.createElement("div"), title));
+    bar.prepend(element("div", { className: "title", textContent: inEnglish(bar).ariaLabel, ariaHidden: "true" }));
   }
   const panels = [...bars, ...loose];
   let places = {}; // left and top, by the panel's name

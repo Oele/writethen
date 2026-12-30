@@ -44,6 +44,9 @@ export function dress(e, { context, ...texts }) {
   return e;
 }
 
+/** What `dress` gave an element, in English: for another that is to say the same. */
+export const inEnglish = (e) => english.get(e);
+
 /** An element with `props`, of which the page's own texts are said in the language; its children are as given. */
 export function element(tag, props = {}, ...children) {
   const own = ([name]) => name === "context" || TEXTS.includes(name);

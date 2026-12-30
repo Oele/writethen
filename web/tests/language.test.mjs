@@ -161,6 +161,9 @@ pageTest("the language is chosen in the preferences, at once and for the next ti
   assert.equal(await tab.page.locator("#menus .name").evaluate((e) => e.innerText.replaceAll("\n", "")), "Naamloos – Bewerkt");
   assert.deepEqual(await wrong(tab), [], "what was open too");
   assert.equal(await tab.page.locator("#find .default").textContent(), "Zoeken");
+  // Classic's panels have a title bar, which shows there only.
+  const titles = () => tab.page.locator(".title").allTextContents();
+  assert.deepEqual(await titles(), ["Zoeken en vervangen", "Spelling controleren", "Samenvoeghulp"]);
   assert.equal(await tab.page.locator("#ruler select").evaluate((s) => s.selectedOptions[0].textContent), "Flexibel");
   await tab.menu("Bewerken", "Typen ongedaan maken");
   await tab.shows("");
@@ -183,6 +186,7 @@ pageTest("the language is chosen in the preferences, at once and for the next ti
   assert.deepEqual(await bar(tab), ENGLISH);
   assert.equal(await speaks(tab), "en");
   assert.equal(await tab.page.locator("#find input").first().evaluate((input) => input.ariaLabel), "Find text:");
+  assert.deepEqual(await titles(), ["Find and replace", "Check Spelling", "Merge Helper"]);
 });
 
 pageTest("as the computer has it: the first of its languages that there is, with a Mac's words on a Mac", async (tab) => {
