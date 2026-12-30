@@ -253,6 +253,9 @@ impl Test {
             json!(title)
         );
         self.click(window, title, &find).await;
+        // On a busy computer the next key can come to the page before the click does.
+        let open = "document.querySelector('.menu.open > button')?.textContent ?? null";
+        self.becomes("the menu is open", json!(title), async || Self::told_by(window, open).await).await;
     }
 
     /// Waits for a question of the page and gives an answer.
