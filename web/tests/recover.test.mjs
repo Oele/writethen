@@ -213,6 +213,29 @@ pageTest("while someone goes on typing", async (tab, open) => {
   await next.shows("aaaaaaaaaaaaaab");
 });
 
+// There the browser asks nothing before the page goes.
+pageTest("on an iPhone there is a copy sooner", async (tab) => {
+  const { clock } = tab.page;
+  await tab.page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
+    Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 });
+  });
+  await clock.install();
+  await tab.page.reload();
+  await tab.ready();
+  await clock.pauseAt(await tab.page.evaluate(() => Date.now() + 500));
+  await tab.type("a");
+  await clock.runFor(1_100);
+  await kept(tab, "Untitled");
+  await tab.press("⌘z");
+  await kept(tab);
+  for (let k = 0; k < 11; k++) {
+    await tab.type("a");
+    await clock.runFor(500);
+  }
+  await kept(tab, "Untitled");
+});
+
 pageTest("what is brought back only goes after the usual question", async (tab, open) => {
   await tab.type("Nothing much");
   await kept(tab, "Untitled");
