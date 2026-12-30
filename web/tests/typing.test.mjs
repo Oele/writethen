@@ -454,6 +454,30 @@ pageTest("what an input method composes shows where it goes", async (tab) => {
   await becomes("given up", isInked, false);
 }, { skip: !CHROMIUM });
 
+pageTest("what is composed stands on the baseline of its line", async (tab) => {
+  const rows = await tab.page.evaluate(async () => {
+    const { drawView } = await import("./draw.js");
+    window.writethen.act((s) => {
+      s.say("font", "Times");
+      s.call("size", 48);
+      s.say("type", "H");
+    });
+    const { view } = window.writethen;
+    const composed = { text: "H", font: "Times", size: 48, style: 0 };
+    const [height, width] = [200, 612];
+    const canvas = document.createElement("canvas");
+    drawView(canvas, { ...view, composed }, { top: 0, width, height }, false, null);
+    const dots = canvas.width / width;
+    /** Where the stem of the H begins that stands at x, from the top. */
+    const top = (x) => {
+      const { data } = canvas.getContext("2d").getImageData(Math.round(x * dots), 0, Math.round(16 * dots), canvas.height);
+      return data.findIndex((n, k) => k % 4 === 0 && n < 100) / 4 / Math.round(16 * dots) | 0;
+    };
+    return [view.lines[0].pieces[0].x, view.caret.x + 1].map(top);
+  });
+  assert(rows[0] > 0 && Math.abs(rows[0] - rows[1]) <= 1, `${rows}`);
+});
+
 // Chromium on a computer ends it before the page hears of the mouse, and not for a finger, nor on a telephone.
 pageTest("a press ends what is being composed, in its place", async (tab) => {
   await tab.type("first\nsecond ");

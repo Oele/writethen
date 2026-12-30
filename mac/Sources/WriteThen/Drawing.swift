@@ -43,8 +43,9 @@ struct Drawing {
         for guide in view.guides where visible(guide.rect.cg) {
             if guide.kind == .edge { drawDotted(guide.rect) } else { guide.dots.forEach { context.fill(sharp($0.cg)) } }
         }
+        // Letters can reach beyond their line, as those of a font that stands in for another do.
         for line in view.lines + view.decorations
-        where visible(CGRect(x: 0, y: line.top - 8, width: 1, height: line.height + 16)) {
+        where visible(CGRect(x: 0, y: line.top, width: 1, height: line.height).insetBy(dx: 0, dy: -8 - line.height / 2)) {
             draw(line)
         }
         if let highlight { shadeSelectedPictures(view, highlight) }

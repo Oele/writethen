@@ -84,7 +84,9 @@ export function drawView(canvas, view, { left = 0, top, width, height, zoom = 1 
   c.fillStyle = SIGNS;
   for (const guide of view.guides) if (visible(guide.rect)) drawGuide(c, guide);
   for (const line of [...view.lines, ...view.decorations]) {
-    if (visible({ y: line.top - 8, height: line.height + 16 })) drawLine(c, line, pictures);
+    // Letters can reach beyond their line, as those of a font that stands in for another do.
+    const beyond = 8 + line.height / 2;
+    if (visible({ y: line.top - beyond, height: line.height + 2 * beyond })) drawLine(c, line, pictures);
   }
   if (shade) shadeSelected(c, view, shade);
   c.fillStyle = "#000";
@@ -95,15 +97,18 @@ export function drawView(canvas, view, { left = 0, top, width, height, zoom = 1 
   if (view.caret && caretOn) fill(view.caret);
   // What is typed takes the place of what is selected.
   const at = view.caret ?? view.highlight[0];
-  if (view.composed && at) drawComposed(c, view.composed, at);
+  if (view.composed && at) drawComposed(c, view.composed, at, view.lines.find((l) => near(l.top, at.y) && near(l.height, at.height)));
 }
+const near = (a, b) => Math.abs(a - b) < 0.5;
 const box = (c, r) => c.fillRect(r.x, r.y, r.width, r.height);
 
-/** What is being composed with an input method or a dead key, over the text from the insertion point on, underlined. */
-function drawComposed(c, { text, font, size, style }, { x, y, height }) {
+/** What is being composed with an input method or a dead key, over the text from the insertion point on, underlined and
+    on the baseline of its line. */
+function drawComposed(c, { text, font, size, style }, { x, y, height }, line) {
   c.font = textFont(font, size, style & 3);
   c.letterSpacing = "0px";
-  const { width, fontBoundingBoxAscent: above } = c.measureText(text);
+  const { width, fontBoundingBoxAscent } = c.measureText(text);
+  const above = line?.baseline ?? fontBoundingBoxAscent;
   c.fillStyle = "#fff";
   box(c, sharp({ x, y, width: width + 1, height }));
   c.fillStyle = "#000";

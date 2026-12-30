@@ -125,17 +125,18 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// The insertion point, or the first line of what is selected: what is typed takes its place.
     private var typingPlace: Rect? { controller?.shown.caret ?? controller?.shown.highlight.first }
 
-    /// What is being composed, over the text from the insertion point on, underlined.
+    /// What is being composed, over the text from the insertion point on, underlined and on the baseline of its line.
     private func drawComposed(at caret: Rect, in context: CGContext) {
         let format = controller?.format
         let key = FontKey(name: format?.font ?? "Geneva", size: format?.size ?? 12, style: [])
         let line = Fonts.shared.line(composed, key)
-        let reach = Fonts.shared.reach(of: key)
+        let isHere = { (l: Line) in abs(l.top - caret.y) < 0.5 && abs(l.height - caret.height) < 0.5 }
+        let above = controller?.shown.lines.first(where: isHere)?.baseline ?? Fonts.shared.reach(of: key).above
         context.setFillColor(CGColor(gray: 1, alpha: 1))
         context.fill(CGRect(x: caret.x, y: caret.y, width: line.width + 1, height: caret.height))
-        line.draw(in: context, at: CGPoint(x: caret.x, y: caret.y + reach.above), CGColor(gray: 0, alpha: 1))
+        line.draw(in: context, at: CGPoint(x: caret.x, y: caret.y + above), CGColor(gray: 0, alpha: 1))
         context.setFillColor(CGColor(gray: 0, alpha: 1))
-        context.fill(CGRect(x: caret.x, y: caret.y + reach.above + 2, width: line.width, height: 1))
+        context.fill(CGRect(x: caret.x, y: caret.y + above + 2, width: line.width, height: 1))
     }
 
     private var hasKeyboard: Bool { window?.isKeyWindow == true && window?.firstResponder === self }
