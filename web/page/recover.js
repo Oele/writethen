@@ -174,7 +174,7 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
       return wait(QUIET);
     }
     since = null;
-    if (!changed()) return forget();
+    if (!changed()) return clean();
     const bytes = copy();
     if (!bytes) return;
     [there, busy] = [true, true];
@@ -190,11 +190,15 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
 
   /** Something may have changed, or been saved. */
   function touched() {
-    if (!changed()) return forget();
+    if (!changed()) return clean();
     const now = performance.now();
     since ??= now;
     wait(Math.max(0, Math.min(QUIET, since + LONGEST - now)));
   }
+
+  /** There is nothing to save. But while the user is asked about a copy, that is of the empty document behind the
+      question, which is shown anew when the window gets another size: the copy is still the only one there is. */
+  const clean = () => offered || forget();
 
   /** The document was saved or given up. */
   function forget() {

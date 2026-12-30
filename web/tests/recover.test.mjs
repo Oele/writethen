@@ -39,6 +39,14 @@ const released = (tab, alive = 0) => elsewhere(tab, "the copies that a tab has",
 const broughtBack = (tab, name) => becomes("the message", async () =>
   (await tab.asks())?.replace(/ at \d\d?:\d\d( [AP]M)?,/, " at TIME,") ?? null,
 `“${name}” was brought back as it was at TIME, before it could be saved.`);
+/** The window gets another size, and the page shows its document anew. */
+async function shownAnew({ page }) {
+  const { width, height } = page.viewportSize();
+  await page.evaluate(() => (window.before = window.writethen.view));
+  await page.setViewportSize({ width: width - 100, height: height - 100 });
+  await becomes("shown anew", () => page.evaluate(() => window.writethen.view !== window.before), true);
+  await page.setViewportSize({ width, height });
+}
 const changed = ({ page }) => page.evaluate(() => window.writethen.session.call("changed"));
 
 pageTest("a crash of the tab", async (tab, open) => {
@@ -386,7 +394,9 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await next.ready();
   const strange = "A copy of “Plan” was kept by another version of WriteThen, and this one cannot read it.";
   await next.asked(strange);
+  await shownAnew(next);
   await next.answer("OK");
+  await kept(next, "Plan");
   await next.type("Another");
   await kept(next, "Plan", "Untitled");
   await next.press("⌘z");
@@ -441,6 +451,7 @@ pageTest("a document that stops the page", async (tab, open) => {
   for (const answer of ["Cancel", "Try Again"]) {
     const other = await open();
     await other.asked(question);
+    await shownAnew(other);
     await other.answer(answer);
     if (answer === "Cancel") {
       await other.shows("");
