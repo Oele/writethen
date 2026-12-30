@@ -467,6 +467,9 @@ function clip(event, key) {
   const put = copy(key);
   if (put) write(put).catch(() => {});
 }
+/** Firefox gives other programs two bytes for each sign of RTF, and LibreOffice puts all its codes in the text then: they
+    get the text alone there. */
+const FIREFOX = /\bFirefox\//.test(navigator.userAgent);
 for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
   // Chromium and Safari: the command works though nothing is selected in the text field.
   keys.addEventListener(`before${event}`, (e) => e.preventDefault());
@@ -475,7 +478,7 @@ for (const [event, key] of [["copy", "alt+c"], ["cut", "alt+x"]]) {
     const put = copy(key);
     if (!put) return;
     e.clipboardData.setData("text/plain", put.text);
-    e.clipboardData.setData("text/rtf", session.text("clipboard_text", 1));
+    if (!FIREFOX) e.clipboardData.setData("text/rtf", session.text("clipboard_text", 1));
     e.clipboardData.setData(CLIP, put.all);
     if (put.image) {
       e.clipboardData.setData("text/html", pictureHtml(put));

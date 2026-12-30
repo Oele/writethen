@@ -46,7 +46,7 @@ A `yes` counts as one and a `part` as a half in the percentage. Whoever changes 
 | Undo and Redo, with the name of the step | yes | yes | yes | yes | In Modern step by step, at least a thousand. In Classic one step, as in WriteNow; Copy is one too, and Undo then gives back what was on the clipboard. |
 | Cut, Copy and Paste | yes | yes | yes | yes | |
 | Copying with formats to another WriteThen document | yes | yes | yes | yes | Web: between its tabs in one browser. |
-| Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. |
+| Copying with formats to other programs | yes | yes | yes | part | Web: RTF, as far as the browser passes it on. Firefox spoils it for other programs, which get the text alone from there. |
 | Pasting text from other programs, with its formats | yes | yes | yes | part | Web: with ⌘V, as far as the browser passes RTF on; Paste in the menu gets the text alone. |
 | Clear and Select All | yes | yes | yes | yes | |
 | Show Clipboard | yes | yes | yes | yes | It stays in front of the document. Web: what another program copied shows when the browser lets the page look. |

@@ -24,6 +24,29 @@ pageTest("copying and pasting with the keys", async (tab) => {
   await pasted(tab, ["Alpha bravo/1"]);
 });
 
+// Firefox 159 reads RTF well, and writes it for other programs with two bytes for each sign (DataTransfer.cpp and
+// nsPrimitiveHelpers.cpp): LibreOffice pasted "rtf1 b" and so on as text.
+pageTest("other programs get the formats as RTF, but from Firefox the text alone", async (tab) => {
+  const copied = async () => {
+    await tab.type("Alpha");
+    await tab.press("⌘a", "⌘b");
+    return tab.page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      document.getElementById("keys").dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true }));
+      return ["text/plain", "text/rtf", "application/x-writethen"].map((type) => clipboardData.getData(type));
+    });
+  };
+  const [text, rtf, all] = await copied();
+  assert.ok(text === "Alpha" && rtf.startsWith("{\\rtf1") && all, rtf.slice(0, 40));
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "userAgent", {
+    value: "Mozilla/5.0 (X11; Linux x86_64; rv:159.0) Gecko/20100101 Firefox/159.0" }));
+  await tab.menu("File", "New");
+  await tab.answer("Don’t Save");
+  await tab.reload();
+  const [alone, none, own] = await copied();
+  assert.deepEqual([alone, none, !!own], ["Alpha", "", true]);
+});
+
 pageTest("Undo gives back what was on the clipboard before Copy and Cut", async (tab) => {
   await tab.type("Alpha bravo");
   await tab.press("⌘a", "⌘b", "⌘c");
