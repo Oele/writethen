@@ -17,7 +17,7 @@ A build is known by its number, the number of commits up to it: `git rev-list --
    git push origin release-$build
    ```
 
-`release.yml` does the rest, in some minutes. It builds nothing: it takes the five files from `preview`, and waits for those that `main` is still making. It signs the application for the Mac with the key of the updates, makes the lists from which the applications know of the new version, puts everything in a draft of the release, and publishes that when it is whole. Then it has the site published with the lists beside the page (`site.yml`), and ends when they are there. From then on a Mac finds the new version within a day, and Linux when it next looks for updates.
+`release.yml` does the rest, in some minutes. It builds nothing: it takes the five files from `preview`, and waits for those that `main` is still making. It signs the application for the Mac with the key of the updates, makes the lists from which the applications know of the new version, takes the Flatpak that knows where newer ones are (the one in `preview` does not), puts everything in a draft of the release, and publishes that when it is whole. Then it has the site published with the lists beside the page (`site.yml`), and ends when they are there. From then on a Mac finds the new version within a day, and Linux when it next looks for updates.
 
 It refuses a tag that is not on `main` or has another number than its commit, a build that is no longer in `preview`, one that Apple has not approved, one that is older than a release that is there, and a `new.md` that says the same as the last time. Then nothing has happened yet: `git push --delete origin release-N` takes the tag away.
 

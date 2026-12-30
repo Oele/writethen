@@ -74,6 +74,8 @@ list() {
   unset UPDATE_KEY
   # The sources for apt and Flatpak.
   bash desktop/source.sh "$OUT/WriteThen-amd64.deb" "$OUT/WriteThen.flatpak" target/site/linux
+  # The release has the one that knows where newer ones come from: nobody who took the other would get any.
+  cp target/site/linux/WriteThen.flatpak "$OUT/"
   tar -czf "$OUT/site.tar.gz" -C target/site .
 }
 
