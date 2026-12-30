@@ -301,7 +301,7 @@ pageTest("on an iPhone each page has one sheet of paper", async (tab) => {
       return writethen.session.json("print_json").pages.map((p) => p.lines.filter((l) => l.pieces.some(({ text }) => text?.trim())).length);
     }, [width, height]);
     assert.ok(lines.length > 2);
-    const [beside, above, below] = width < height ? [40.5, 47, 91] : [39, 44, 48];
+    const [beside, above, below] = width < height ? [40, 40, 98] : [40, 40, 52];
     const inch = (points) => `${points / 72}in`;
     const print = (pageRanges) => page.pdf({
       width: inch(width), height: inch(height), margin: { left: inch(beside), right: inch(beside), top: inch(above), bottom: inch(below) }, pageRanges,
