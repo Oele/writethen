@@ -64,6 +64,8 @@ export class Tab {
     const known = /ResizeObserver loop completed|(english|dutch)\.txt due to access control checks|Context is stopped|A ServiceWorker intercepted the request|NetworkError when attempting to fetch/;
     const fault = (text) => known.test(text) || this.faults.push(text);
     page.on("pageerror", (error) => fault(error.stack || String(error)));
+    // Without this the system's own dialog comes over Firefox's window for a moment, which draws nothing behind it.
+    if (FIREFOX) page.on("filechooser", () => {});
     page.on("console", (message) => message.type() === "error" && fault(message.text()));
     // What the page asks the program round it (web/page/host.js), until it has the answer.
     this.questions = new Set();
