@@ -89,7 +89,7 @@ await step("files dropped from another program", async () => {
   return said;
 });
 await step("the window made small", async () => {
-  script('tell application "Safari" to set bounds of front window to {100, 60, 700, 500}');
+  script('tell application "System Events" to tell process "Safari" to set size of window 1 to {600, 440}');
   await pause(1500);
   return there(() => [innerWidth, innerHeight, document.getElementById("desk").getBoundingClientRect().height]);
 });

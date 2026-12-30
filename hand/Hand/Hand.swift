@@ -68,8 +68,8 @@ final class Hand: XCTestCase {
       let to = point(number("toX", 0), number("toY", 0))
       at.press(forDuration: number("for", 0.05), thenDragTo: to, withVelocity: XCUIGestureVelocity(CGFloat(number("speed", 400))), thenHoldForDuration: number("hold", 0))
     case "pinch":
-      let on = app.webViews.firstMatch
-      guard on.exists else { return "no web view" }
+      let on = label.isEmpty ? app.webViews.firstMatch : found().firstMatch // The fingers begin in its corners.
+      guard on.exists else { return "nothing to pinch" }
       on.pinch(withScale: CGFloat(number("scale", 2)), velocity: CGFloat(number("speed", 1)))
     case "turn":
       XCUIDevice.shared.orientation = ["portrait": .portrait, "left": .landscapeLeft, "right": .landscapeRight][label] ?? .portrait

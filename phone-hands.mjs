@@ -13,8 +13,8 @@ export async function begin(device, options = {}) {
   const { step, ended } = stepper({ there, state, picture });
   const text = () => there(() => window.writethen.session.text("export", 0));
   const zero = [0, 0];
-  // The keyboard moves what is seen of the page, and two fingers make it larger.
-  const seen = () => there(() => [visualViewport.offsetLeft, visualViewport.offsetTop, visualViewport.scale]);
+  // The keyboard moves what is seen of the page, and two fingers make it larger. Where a page is scrolled up for the keyboard, the places of its elements know of that, and offsetTop says it once more.
+  const seen = () => there(() => [visualViewport.pageLeft - scrollX, visualViewport.pageTop - scrollY, visualViewport.scale]);
   const on = async (x, y) => { const [left, top, scale] = await seen(); return { x: (x - left) * scale + zero[0], y: (y - top) * scale + zero[1] }; };
   const tap = async (x, y, more = {}) => hands("tap", { ...(await on(x, y)), ...more });
   const drag = async (from, to, more = {}) => {
@@ -24,6 +24,11 @@ export async function begin(device, options = {}) {
   const middle = (selector, label) => there((selector, label) => {
     const e = [...document.querySelectorAll(selector)].find((e) => !label || (e.querySelector("span") ?? e).textContent.trim() === label);
     if (!e) return null;
+    const list = e.closest(".items"); // a menu that is longer than its room
+    if (list) {
+      const [a, b] = [e, list].map((x) => x.getBoundingClientRect());
+      if (a.bottom > b.bottom || a.top < b.top) list.scrollTop += (a.top + a.bottom - b.top - b.bottom) / 2;
+    }
     const { x, y, width, height } = e.getBoundingClientRect();
     return width ? [x + width / 2, y + height / 2] : null;
   }, selector, label);
@@ -60,6 +65,14 @@ export async function begin(device, options = {}) {
     await pause(300);
   };
   const ready = (patience = 60_000) => becomes("the page", () => there(() => !!window.writethen).catch(() => false), true, patience);
+  /** The dialog that is there says OK, such as the one about what was brought back. */
+  const agree = async () => {
+    if (!(await there(() => document.getElementById("dialog").open))) return "";
+    const said = await there(() => document.getElementById("dialog").textContent);
+    await press("#dialog .buttons button.default");
+    await pause(700);
+    return said;
+  };
   const open = async (address = site.address) => {
     await hands("open");
     sim.go(address);
@@ -76,5 +89,5 @@ export async function begin(device, options = {}) {
     await sim.end();
     process.exit(0);
   };
-  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, zero, becomes, pause };
+  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, agree, finish, zero, becomes, pause };
 }

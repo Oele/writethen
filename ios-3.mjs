@@ -3,7 +3,7 @@
 import { begin } from "./phone-hands.mjs";
 
 const [device = "iPhone 17", system, mend = "try"] = process.argv.slice(2);
-const { site, there, hands, picture, step, text, tap, drag, on, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, find } = await begin(device, { system });
+const { site, there, hands, picture, step, text, tap, drag, on, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, find, agree } = await begin(device, { system });
 const inText = () => there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [Math.round((left + right) / 2), Math.round(top + 130)]; });
 const shown = async () => ({ keyboard: (await keyboard()).length > 0, focus: await there(() => document.activeElement.id || document.activeElement.localName) });
 /** The key on the keyboard that takes it away, by its place: the hand gets stuck in looking for it. */
@@ -130,17 +130,18 @@ await step("pulled down from the top", async () => {
   picture("pulled");
   await pause(3500);
   await ready();
-  return { stayed: await there(() => !!window.stays), ...(await shown()) };
+  const stayed = await there(() => !!window.stays);
+  return { stayed, said: await agree(), ...(await shown()) };
 });
 await step("two fingers apart", async () => {
   await hide();
   await scrollTo(200);
-  await hands("pinch", { scale: 1.8, speed: 1.2 });
+  await hands("pinch", { label: "Document", scale: 1.8, speed: 1.2 });
   await pause(1000);
   return there(() => [window.writethen.pages.zoom, visualViewport.scale]);
 });
 await step("two fingers together", async () => {
-  await hands("pinch", { scale: 0.5, speed: -1.2 });
+  await hands("pinch", { label: "Document", scale: 0.5, speed: -1.2 });
   await pause(1000);
   return there(() => [window.writethen.pages.zoom, visualViewport.scale]);
 });
@@ -191,8 +192,7 @@ await step("reloaded by Safari's button, a second after the last key", async () 
   await fill(3);
   await pause(4000);
   await keysOf("last words");
-  await pause(500);
-  await hide();
+  const typed = await text();
   const [one] = await hands("find", { label: "reload", like: true, kind: "button" });
   if (!one) return "no button to reload";
   const [x, y, wide, high] = one.at;
@@ -200,6 +200,6 @@ await step("reloaded by Safari's button, a second after the last key", async () 
   await pause(5000);
   await ready();
   await pause(1500);
-  return { dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
+  return { typed, dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
 });
 await finish();

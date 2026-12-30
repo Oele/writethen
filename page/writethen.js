@@ -683,14 +683,16 @@ desk.addEventListener("wheel", (e) => {
 // Safari tells of the fingers themselves.
 let fingers = 1;
 desk.addEventListener("gesturestart", (e) => {
-  e.preventDefault();
-  fingers = 1;
+  // Beside the text, as on a dialog, they make the whole page larger. Here they make that undone first.
+  fingers = visualViewport.scale > 1.01 ? 0 : 1;
+  if (fingers) e.preventDefault();
 });
 desk.addEventListener("gesturechange", (e) => {
+  if (!fingers) return;
   zoomAt(e, e.scale / fingers);
   fingers = e.scale;
 });
-desk.addEventListener("gestureend", (e) => e.preventDefault());
+desk.addEventListener("gestureend", (e) => fingers && e.preventDefault());
 
 // After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());
@@ -715,6 +717,12 @@ if (!host) visualViewport.addEventListener("resize", () => {
 });
 /** With less room than this above the keyboard, in pixels, the menus and the ruler give theirs to the text. */
 const TIGHT = 200;
+// All of it is above the keyboard, but Safari has scrolled it up for the field before it was, or a finger does.
+let settling;
+document.addEventListener("scroll", () => {
+  clearTimeout(settling);
+  settling = setTimeout(() => $("dialog").open || scrollTo(0, 0), 200);
+});
 keys.addEventListener("focus", draw);
 keys.addEventListener("blur", draw);
 

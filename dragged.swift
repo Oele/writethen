@@ -10,7 +10,7 @@ final class Square: NSView, NSDraggingSource {
     override func draw(_ dirty: NSRect) { NSColor.red.setFill(); bounds.fill(); (file.lastPathComponent as NSString).draw(at: NSPoint(x: 4, y: 30)) }
     override func mouseDown(with event: NSEvent) {
         let item = NSDraggingItem(pasteboardWriter: file as NSURL)
-        item.setDraggingFrame(bounds, contents: NSWorkspace.shared.icon(forFile: file.path))
+        item.setDraggingFrame(bounds, contents: NSImage(size: NSSize(width: 80, height: 80), flipped: false) { NSColor.orange.setFill(); $0.fill(); return true })
         beginDraggingSession(with: [item], event: event, source: self)
     }
     func draggingSession(_: NSDraggingSession, sourceOperationMaskFor _: NSDraggingContext) -> NSDragOperation { [.copy, .link, .generic] }
