@@ -74,6 +74,26 @@ pageTest("what is done to the field is done to the document", async (tab) => {
   assert.equal(await read(tab), "The quick brown| fox");
 });
 
+// Safari does so as it asks whether the page may download: what was typed after the first Save came at the start.
+pageTest("a browser that forgets where the field was as a document is saved moves nothing", async (tab) => {
+  await tab.type("Dear Ann");
+  await tab.press("ArrowLeft", "Shift+ArrowLeft");
+  await tab.saved(async () => {
+    await tab.press("⌘s");
+    await tab.answer("Save");
+  });
+  const where = () => field(tab).evaluate((f) => [f.selectionStart, f.selectionEnd, f.selectionDirection]);
+  for (const time of ["once", "and again"]) {
+    await field(tab).evaluate((f) => new Promise((resolve) => {
+      document.addEventListener("selectionchange", () => setTimeout(resolve), { once: true });
+      f.setSelectionRange(0, 0);
+    }));
+    await becomes(time, where, [6, 7, "backward"]);
+  }
+  await tab.type("m");
+  await tab.shows("Dear Amn");
+});
+
 pageTest("what an input method makes of some keys comes when it is done", async (tab) => {
   await tab.type("The quick brown fox");
   await tab.press("ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft");
