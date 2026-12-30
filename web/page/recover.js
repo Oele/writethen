@@ -157,7 +157,7 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
   let busy = false;
   let last = Promise.resolve();
   let offered = false; // the user has not answered yet whether to keep what was brought back
-  let asked = false; // the browser has asked whether the page may go, and nothing was done since
+  let asked = false; // the browser has asked whether the page may go, and the user did nothing since
   let stays = false; // and is there after all
   let made = null; // when the copy that is there was made
   let over = false;
@@ -190,7 +190,6 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
 
   /** Something may have changed, or been saved. */
   function touched() {
-    asked = false;
     if (!changed()) return forget();
     const now = performance.now();
     since ??= now;
@@ -249,6 +248,11 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
       asked = !over && changed() && !offered;
       stays = false;
     });
+    // Who does something here stayed. That the page shows its document anew says nothing: one that was let go still does,
+    // until the next one has come.
+    for (const kind of ["keydown", "beforeinput", "pointerdown", "cut", "paste", "drop"]) {
+      window.addEventListener(kind, () => (asked = false), true);
+    }
     window.addEventListener("pagehide", (e) => {
       if (over || !browser.id || (changed() && !asked)) return;
       try {

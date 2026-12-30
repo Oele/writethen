@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
 import { SAVE, WEBKIT, becomes, browserTest, crash, pageTest } from "./page.mjs";
+import { held } from "./site.mjs";
 
 /** The copies that are kept, as the page stores them: their names and formats. */
 const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
@@ -289,6 +290,47 @@ pageTest("a tab that was closed does not come back", async (tab, open) => {
   await next.shows("");
   await kept(next);
   assert.equal(await next.asks(), null);
+});
+
+pageTest("what was given up stays away, however long the next page takes to come", async (tab) => {
+  const { page } = tab;
+  await tab.type("Given up");
+  await kept(tab, "Untitled");
+  // Until then the page goes on in Chrome and Firefox, and shows its document anew when something was fetched, or has
+  // another size. WebKit's stands still.
+  let come;
+  const drawn = new Promise((resolve) => (come = resolve));
+  held.set("guide/index.html", () => come(true));
+  held.set("index.html", () => Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, WEBKIT ? 500 : 15_000))]).then(() => {}));
+  await page.evaluate(() => window.addEventListener("beforeunload", () => {
+    const { view } = window.writethen;
+    const look = setInterval(() => {
+      document.getElementById("desk").style.width = "500px";
+      if (window.writethen.view === view) return;
+      clearInterval(look);
+      fetch("guide/index.html");
+    }, 50);
+  }));
+  await tab.reload();
+  if (!WEBKIT) assert.equal(await Promise.race([drawn, false]), true, "it was shown anew");
+  await tab.shows("");
+  assert.equal(await tab.asks(), null);
+  await kept(tab);
+}, { worker: "block" });
+
+pageTest("who stayed and goes on writing has a copy when the page goes without a question", async (tab) => {
+  const { page } = tab;
+  await tab.type("Dear");
+  await kept(tab, "Untitled");
+  // As it is told on a telephone.
+  const goes = () => page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    return Object.keys(localStorage).filter((name) => name.startsWith("writethen.closed.")).length;
+  });
+  await Promise.all([page.waitForEvent("dialog").then((dialog) => dialog.dismiss()), page.close({ runBeforeUnload: true })]);
+  await tab.type(" Eve");
+  await tab.shows("Dear Eve");
+  assert.equal(await goes(), 0);
 });
 
 pageTest("several tabs, each with its own", async (tab, open) => {
