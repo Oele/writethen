@@ -1,5 +1,6 @@
 // The menu bar, with WriteNow's menus and items.
 
+import { FIREFOX } from "./core.js";
 import { CLASSIC, more, others, showNames } from "./fonts.js";
 import { ZOOMS } from "./desk.js";
 import { host } from "./host.js";
@@ -7,6 +8,17 @@ import { MAC } from "./keys.js";
 import { preferences } from "./preferences.js";
 import { isStyleKey, keyLabel } from "./styles.js";
 import { element, say } from "./words.js";
+
+/** For a press of the pointer that leaves the keyboard where it is, and selects nothing. */
+export let leaveKeyboard = (e) => e.preventDefault();
+if (FIREFOX) {
+  // There the mouse could not drag a scroll bar any more. The press of the mouse that comes next is as good, but a
+  // dimmed button gets none.
+  let left;
+  leaveKeyboard = (e) => (e.target.closest(":disabled") ? e.preventDefault() : (left = true));
+  window.addEventListener("pointerdown", () => (left = false), true);
+  window.addEventListener("mousedown", (e) => left && e.preventDefault(), true);
+}
 
 // An item has a `label` in English, by which the core knows it too, or the `name` of a font, a style or a document. One
 // with `checked` is one of several, of which one is; with `toggles` too it is on or off by itself.
@@ -422,7 +434,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     const menu = element("div", { className: "menu", role: "none" }, title, element("div", { className: "items", role: "menu", ariaLabel: name }));
     // The text keeps the keyboard while a menu is used with the mouse.
     menu.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
+      leaveKeyboard(e);
       pointer = e.pointerType;
     });
     title.addEventListener("pointerdown", ({ pointerType, button, clientX: x, clientY: y }) => {
@@ -498,7 +510,7 @@ export function buildMenus(bar, session, commands, pages, focus, mac) {
     e.stopPropagation();
   });
   context.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
+    leaveKeyboard(e);
     e.stopPropagation();
   });
   context.addEventListener("contextmenu", (e) => e.preventDefault());

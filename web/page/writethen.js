@@ -16,7 +16,7 @@ import { buildFind } from "./find.js";
 import { findOthers } from "./fonts.js";
 import { Unreadable, contents, host } from "./host.js";
 import { MAC, MOVED, OF_STYLES, keyOf, moveOf, signOf } from "./keys.js";
-import { TOOLS, buildMenus } from "./menus.js";
+import { TOOLS, buildMenus, leaveKeyboard } from "./menus.js";
 import { buildMerging } from "./merge.js";
 import { givePngs, pngOf } from "./png.js";
 import { applyPreferences, isLookChosen, keepPreferences, lookIsChosen, preferences, readPreferences, usualUnit } from "./preferences.js";
@@ -1518,7 +1518,7 @@ window.addEventListener("pointerdown", (e) => {
   popUp = control?.matches("#ruler select, #style-bar select, #spelling select, #merge select") ? control : null;
   // The clipboard's corner makes it larger, and is the panel itself.
   if (control || e.target.closest(own) || e.target === $("clipboard")) return;
-  e.preventDefault();
+  leaveKeyboard(e);
   if (document.activeElement !== keys && !document.activeElement.closest(own)) focusText();
 });
 

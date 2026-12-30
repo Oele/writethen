@@ -183,3 +183,22 @@ pageTest("Undo and Redo are the document's with the keyboard on the ruler, and a
   assert.equal(await tab.page.evaluate(() => document.activeElement.value), "", "what was typed in the field");
   assert.deepEqual([await isCentered(), await tab.text()], ["false", "Some words"], "and nothing of the document");
 });
+
+// A press that is prevented leaves nothing for the scroll bar in Firefox: the thumb could not be dragged there. The
+// test above has a real one, if it runs in Firefox.
+pageTest("in Firefox a press beside the text leaves the scroll bar to the mouse, and the keyboard to the text", async (tab) => {
+  const pressed = (where) => tab.page.evaluate((where) => {
+    const element = document.querySelector(where);
+    return [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"]]
+      .map(([Kind, name]) => !element.dispatchEvent(new Kind(name, { bubbles: true, cancelable: true, isPrimary: true })));
+  }, where);
+  assert.equal((await pressed("#desk"))[0], true);
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Gecko/20100101 Firefox/159.0" }));
+  await tab.reload();
+  for (const where of ["#desk", ".menu .items"]) assert.deepEqual(await pressed(where), [false, true], where);
+  // It has no press of the mouse on a dimmed button.
+  await tab.page.evaluate(() => document.getElementById("ruler").append(Object.assign(document.createElement("button"), { disabled: true })));
+  assert.equal((await pressed("#ruler button:disabled"))[0], true);
+  assert.deepEqual(await pressed("#menus .menu > button"), [false, true]);
+  assert.equal((await pressed("#ruler select"))[1], false, "a control gets its press");
+});
