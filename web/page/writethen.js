@@ -421,7 +421,9 @@ async function onClipboard(guess = true) {
   const text = isAddress(own, await (await read("text/uri-list"))?.text()) && item.types.includes("image/png") ? "" : own;
   const image = text ? null : await read("image/png");
   if (image && (await isOurs(image))) return [latest.all, ""];
-  return [!image && (!text || text === latest.text) ? latest.all ?? null : null, text, image];
+  // Windows has other line ends. What is there without a text was copied elsewhere, unless ours had none either.
+  const isSame = !items || (!image && (text ?? "").replaceAll("\r\n", "\n") === latest.text);
+  return [isSame ? latest.all ?? null : null, text, image];
 }
 const clipboard = buildClipboard($("clipboard"), async (known) => {
   const [all, text, found, rtf, files] = known ? [known.all] : await onClipboard();

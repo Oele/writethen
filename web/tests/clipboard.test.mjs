@@ -130,6 +130,29 @@ pageTest("Show Clipboard", async (tab, open) => {
   assert.equal(await panel.isVisible(), false);
 });
 
+pageTest("Paste in the menu goes by what is on the clipboard now", async (tab) => {
+  await tab.type("Alpha");
+  await tab.press("Enter");
+  await tab.type("bravo");
+  await tab.press("⌘a", "⌘b", "⌘c", "ArrowRight", "⌘b", "Enter");
+  await becomes("the system's clipboard", () => system(tab), "Alpha\nbravo");
+  // In Windows Chrome puts a text there with other line ends, and gives it back with those.
+  const there = (kinds) => tab.page.evaluate((kinds) => {
+    const item = { types: Object.keys(kinds), getType: async (type) => new Blob([kinds[type]], { type }) };
+    navigator.clipboard.read = async () => [item];
+  }, kinds);
+  await there({ "text/plain": "Alpha\r\nbravo" });
+  await tab.menu("Edit", "Paste");
+  await pasted(tab, ["Alpha/1", "bravo/1", "Alpha/1", "bravo/1"]);
+  // A file, or a part of a page without a text.
+  await tab.press("Enter");
+  await there({ "text/html": "<hr>" });
+  await tab.menu("Edit", "Paste");
+  await tab.menu("Edit", "Show Clipboard");
+  await becomes("the Clipboard window", () => tab.page.evaluate(() => (window.writethen.clipboard.view?.lines ?? []).flatMap((l) => l.pieces)), []);
+  await tab.shows("Alpha\nbravo\nAlpha\nbravo\n");
+});
+
 pageTest("Paste in the menu, where the browser keeps the clipboard to itself", async (tab) => {
   await tab.type("Alpha");
   await tab.press("⌘a", "⌘c", "ArrowRight", "Enter");
