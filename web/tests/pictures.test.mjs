@@ -149,6 +149,24 @@ pageTest("a picture that is dragged shows its place in the text, and goes there"
   assert.deepEqual(lines, ["Alpha", "bravo[]!", "charlie"]);
 });
 
+pageTest("pictures that are dropped together all go in, and of documents the first opens", async (tab) => {
+  await tab.type("Alpha");
+  const together = (...files) => tab.page.evaluate((files) => {
+    const dataTransfer = new DataTransfer();
+    for (const [name, type, bytes] of files) dataTransfer.items.add(new File([new Uint8Array(bytes)], name, { type }));
+    document.getElementById("view").dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  }, files);
+  const letter = (name) => [`${name}.rtf`, "application/rtf", [...Buffer.from(`{\\rtf1 ${name}}`)]];
+  const photo = (width) => ["photo.png", "image/png", [...png(width, 20)]];
+  await together(photo(40), letter("one"), photo(50), photo(60));
+  await becomes("their sizes", () => sizes(tab), [[40, 20], [50, 20], [60, 20]]);
+  await tab.press("⌘a", "Backspace");
+  await together(letter("one"), photo(40), letter("two"));
+  await tab.answer("Don’t Save");
+  await tab.shows("one");
+  assert.deepEqual([await tab.title(), await sizes(tab)], ["one – WriteThen", []]);
+});
+
 pageTest("a picture of another program is pasted; text beside it goes first", async (tab) => {
   const copy = (types) => tab.page.evaluate((types) => navigator.clipboard.write([new ClipboardItem(Object.fromEntries(
     types.map(([type, bytes]) => [type, new Blob([new Uint8Array(bytes)], { type })])))]), types.map(([type, data]) => [type, [...Buffer.from(data)]]));

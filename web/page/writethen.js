@@ -886,7 +886,9 @@ window.addEventListener("drop", async (e) => {
   // The first one's, for Save: the browser gives it at once or not at all.
   const item = writes() && [...e.dataTransfer.items].find(({ kind }) => kind === "file");
   const handle = item && item.getAsFileSystemHandle?.().catch(() => null);
-  for (const dropped of host ? await host.dropped(e.dataTransfer.files) : [...e.dataTransfer.files].slice(0, 1)) {
+  // Of documents a tab opens the first; of pictures all go in.
+  const inTab = (file, k, [first]) => !k || (isPicture(first) && isPicture(file));
+  for (const dropped of host ? await host.dropped(e.dataTransfer.files) : [...e.dataTransfer.files].filter(inTab)) {
     if (!isPicture(dropped)) {
       await (host ? inWindow(dropped) : open(dropped, await handle));
       continue;
