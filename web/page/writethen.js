@@ -1412,7 +1412,8 @@ const commands = {
   guess: (word) => act((s) => s.say("put_guess", word)),
   clipboard: () => openly("clipboard", () => {
     session.call("end_typing");
-    return clipboard.toggle();
+    // The browser may ask first whether the page may see what is copied, and the panel is there already.
+    clipboard.toggle();
   }),
   key: (k) => command((s) => s.say("key", k)),
   call: (f, ...args) => command((s) => s.call(f, ...args)),

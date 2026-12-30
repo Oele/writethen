@@ -249,6 +249,12 @@ pageTest("the preview and the clipboard have names", async (tab) => {
   assert.equal(await focused(tab), text);
 });
 
+pageTest("the clipboard's panel is said while the browser still asks whether the page may see what is copied", async (tab) => {
+  await tab.page.evaluate(() => (navigator.clipboard.read = () => new Promise(() => {})));
+  await tab.menu("Edit", "Show Clipboard");
+  await becomes("what is said", () => said(tab), "Clipboard");
+});
+
 pageTest("a panel that opens is said, as the text keeps the keyboard", async (tab) => {
   assert.equal(await field(tab).getAttribute("aria-describedby"), "ways", "how to go somewhere else");
   await tab.type("Alpha");

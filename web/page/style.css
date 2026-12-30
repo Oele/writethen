@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 .items button:disabled { color: #a3a39d; }
 /* The name of a font, which gets its own letters when it is in sight, in the room that it has (fonts.js). There may be a
    thousand: after the first ones they stand in blocks, and the browser lays out those in sight only. */
-.items .font { height: var(--row); }
+.items .font { height: var(--row); overflow: clip; } /* High letters would give the menu a scroll bar in Firefox. */
 .items .font span { position: relative; flex: none; width: var(--names); }
 .items .block { content-visibility: auto; contain-intrinsic-height: calc(var(--rows) * var(--row)); }
 /* The menu of a right click, where the pointer was. */

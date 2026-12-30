@@ -26,6 +26,11 @@ const FONTS = {
   "Zapf Dingbats": '"Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif',
   Times: 'Times, "Times New Roman", "Liberation Serif", serif',
 };
+// For these names a Linux computer may give fonts whose lines are a third higher in Firefox than their size, and only
+// there: the ones that Chrome takes come first.
+if (FIREFOX && /Linux/.test(navigator.platform)) {
+  for (const name of ["Courier", "Helvetica", "Times"]) FONTS[name] = FONTS[name].replace(/^(\w+), (.*), /, "$2, $1, ");
+}
 
 export function cssFont(font, size, style) {
   const family = FONTS[font] ?? `"${font.replaceAll('"', "")}", sans-serif`;
