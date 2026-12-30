@@ -214,17 +214,30 @@ impl Window {
         let smallest = (SMALLEST.0 * scale, SMALLEST.1 * scale);
         let frames = arrangement.frames(&widths, (room.width, room.height), smallest, self.title_height());
         let mut before: Option<&Rc<Window>> = None;
+        let mut placed = Vec::new();
         for (window, frame) in windows.iter().zip(frames) {
             window.restore().await;
             if window.is_gone() {
                 continue;
             }
-            window.put(Rect { x: room.x + frame.x, y: room.y + frame.y, ..frame });
+            let place = Rect { x: room.x + frame.x, y: room.y + frame.y, ..frame };
+            window.put(place);
+            placed.push((window, place));
             // Windows puts one that was maximized before the others.
             if let Some(before) = before.filter(|before| !before.is_gone()) {
                 window.go_behind(before);
             }
             before = Some(window);
+        }
+        // Under X11 the desktop may still have been at work on one that was maximized, and what its title and border take
+        // was not known yet.
+        for _ in 0..20 {
+            system::pause(Duration::from_millis(50)).await;
+            placed.retain(|(window, place)| !window.is_gone() && !is_near(window.outline(), *place));
+            if placed.is_empty() {
+                break;
+            }
+            placed.iter().for_each(|(window, place)| window.put(*place));
         }
     }
 
@@ -258,6 +271,11 @@ impl Window {
 }
 
 const QUICK: Duration = Duration::from_secs(1);
+
+/// Whether two places are the same, but for what a screen rounds.
+fn is_near(a: Rect, b: Rect) -> bool {
+    [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height].iter().all(|by| by.abs() < 2.)
+}
 
 #[cfg(test)]
 mod tests {
