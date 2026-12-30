@@ -1614,7 +1614,9 @@ function takeKept() {
   readPreferences();
   inLanguage();
   spelling.learned(session);
-  act(applyPreferences);
+  applyPreferences(session);
+  refresh();
+  focusTextAgain();
 }
 if (host) {
   host.onclose(close);

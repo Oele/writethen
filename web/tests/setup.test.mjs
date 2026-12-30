@@ -302,3 +302,26 @@ pageTest("what is chosen in one tab counts in the others, and is not undone ther
   await tab.shows('"b"');
   assert.equal(await tab.page.evaluate(() => JSON.parse(localStorage["writethen.preferences"]).straight), true);
 });
+
+pageTest("what is chosen in one tab leaves the keyboard of the others where it is", async (tab, open) => {
+  await tab.type("Alpha beta");
+  await tab.press("⌘f");
+  await tab.type("be"); // In the panel's field.
+  const other = await open();
+  const choose = async (label) => {
+    await other.menu("File", "WriteThen Preferences…");
+    await other.dialog.getByLabel("Quotation marks").selectOption({ label });
+    await other.answer("OK");
+    const straight = label.startsWith("Straight");
+    await becomes("told", () => tab.page.evaluate(async () => (await import("./preferences.js")).preferences().straight), straight);
+  };
+  await choose('Straight: " "');
+  await tab.type("ta");
+  assert.deepEqual([await tab.text(), await tab.page.locator("#find input").first().inputValue()], ["Alpha beta", "beta"]);
+  await tab.press("Escape");
+  await tab.menu("File", "Print Preview");
+  await tab.page.locator(".sheets canvas").waitFor();
+  await choose("Curly: “ ”");
+  await tab.type("x");
+  assert.equal(await tab.text(), "Alpha beta", "under the preview");
+});
