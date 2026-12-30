@@ -1,7 +1,7 @@
 // The page without a network, and as an application of the computer.
 
 import assert from "node:assert/strict";
-import { pageTest } from "./page.mjs";
+import { WEBKIT, pageTest } from "./page.mjs";
 import { held } from "./site.mjs";
 
 pageTest("without a network", async (tab) => {
@@ -30,6 +30,15 @@ pageTest("while its server is in trouble the page is what it was the last time",
   await tab.shows("All the same");
   assert.equal(await tab.page.evaluate(async () => (await fetch("guide/")).ok), true);
 });
+
+pageTest("where the browser can keep nothing the page opens from the network", async (tab) => {
+  await tab.kept();
+  const [worker] = tab.page.context().serviceWorkers();
+  await worker.evaluate(() => (caches.open = () => Promise.reject(new DOMException("Unexpected internal error.", "UnknownError"))));
+  await tab.reload();
+  await tab.type("All the same");
+  await tab.shows("All the same");
+}, { skip: WEBKIT }); // Playwright does not reach its worker.
 
 pageTest("the description for installing it", async (tab) => {
   const { page } = tab;
