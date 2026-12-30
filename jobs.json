@@ -1,4 +1,3 @@
 [
-{"name": "mac-6-always", "on": "macos-26-intel", "run": "node mac-6.mjs Always"},
 {"name": "mac-6-overlay", "on": "macos-26-intel", "run": "node mac-6.mjs WhenScrolling"}
 ]

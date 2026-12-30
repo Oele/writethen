@@ -11,6 +11,12 @@ const to = (x, y) => there((x, y) => Object.assign(document.getElementById("desk
 const presses = () => there(() => heard.filter(([, type]) => /^(pointerdown|mousedown|mouseup|focusin|focusout)$/.test(type)).map((h) => h.slice(1).join(" ")));
 const has = () => there(() => document.activeElement.id || document.activeElement.localName);
 
+/** A bar that lies over the text is only there while that scrolls, and as long as the mouse is on it. */
+const shown = async (b) => {
+  if (b.width) return;
+  await mouse(`move ${(await toScreen([b.right - 300, b.top + 200])).join(" ")}`, "wheel -1", "wheel -1", "wait 150");
+  await mouse(`move ${(await toScreen([b.right - 5, b.top + 30])).join(" ")}`, "wait 150");
+};
 await step("the page", open);
 await anew(150);
 for (const [name, deaf] of [["as it is", false], ["as it is, again", false], ["as it was", true]]) {
@@ -18,14 +24,17 @@ for (const [name, deaf] of [["as it is", false], ["as it is, again", false], ["a
   await step(`the thumb dragged down, ${name}`, async () => {
     await to(0, 0);
     await pause(400);
+    await shown(await bar());
     const b = await bar();
     const x = b.right - Math.max(b.width, 8) / 2;
+    if (!b.width) picture("a bar over the text");
     await there(() => heard.splice(0));
-    await drag([x, b.top + 20], [x, b.top + 220], { hold: 200 });
+    await drag([x, b.top + 40], [x, b.top + 240], { hold: 200 });
     await pause(400);
     return { bar: [b.width, b.high], from: b.y, to: (await bar()).y, has: await has(), presses: await presses() };
   });
   await step(`and up again, ${name}`, async () => {
+    await shown(await bar());
     const b = await bar();
     const x = b.right - Math.max(b.width, 8) / 2;
     const thumb = b.top + ((b.y + (b.bottom - b.top) / 2) / b.of) * (b.bottom - b.top);
@@ -39,7 +48,7 @@ for (const [name, deaf] of [["as it is", false], ["as it is, again", false], ["a
     const b = await bar();
     const x = b.right - Math.max(b.width, 8) / 2;
     const at = [];
-    for (let k = 0; k < 2; k++) { await click(x, b.bottom - 40); await pause(700); at.push((await bar()).y); }
+    for (let k = 0; k < 2; k++) { await shown(b); await click(x, b.bottom - 40); await pause(700); at.push((await bar()).y); }
     await click(x, b.top + 6);
     await pause(700);
     at.push((await bar()).y);
