@@ -17,6 +17,16 @@ const at = async (label, more = {}) => {
 };
 const shown = async () => ({ focus: await there(() => document.activeElement.id || document.activeElement.localName), mode: await there(() => [matchMedia("(display-mode: standalone)").matches, navigator.standalone]), window: await there(() => [innerWidth, innerHeight, visualViewport.height]) });
 
+/** Touches WriteThen's icon, on whichever of the screens it is. */
+const icons = async () => {
+  for (let n = 0; n < 4; n++) {
+    const [one] = await hands("find", { label: "WriteThen", app: BOARD });
+    if (one && one.at[0] >= 0 && one.at[0] < 390) return at("WriteThen", { app: BOARD });
+    await hands("drag", { x: 340, y: 500, toX: 60, toY: 500, for: 0.02, speed: 900, app: BOARD });
+    await pause(1200);
+  }
+  return "no icon";
+};
 await step("the page", open);
 await step("a long document: from a letter to the next picture", async () => {
   await tap(200, 300);
@@ -62,10 +72,8 @@ await step("Add to Home Screen", async () => {
   return { said, asked, added };
 });
 await step("opened from there", async () => {
-  await hands("home");
-  await pause(2500);
-  picture("home");
-  const icon = await at("WriteThen", { app: BOARD });
+  picture("home"); // Safari has gone there itself.
+  const icon = await icons();
   await pause(6000);
   picture("app");
   await ready(20_000);
@@ -108,7 +116,7 @@ await step("typed, left at once and ended, and opened again", async () => {
   await pause(2500);
   await hands("end app", { app: APP });
   await pause(1500);
-  await at("WriteThen", { app: BOARD });
+  await icons();
   await pause(6000);
   await ready(20_000);
   await pause(1500);

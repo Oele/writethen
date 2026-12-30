@@ -1,7 +1,3 @@
 [
-{"name": "iphone-6", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-6.mjs \"iPhone 17\""},
-{"name": "ipad-6", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-6.mjs \"iPad (A16)\""},
-{"name": "iphone-2", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-2.mjs \"iPhone 17\""},
-{"name": "ipad-2", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-2.mjs \"iPad (A16)\""},
-{"name": "iphone-3", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-3.mjs \"iPhone 17\" \"\" none"}
+{"name": "iphone-4", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-4.mjs \"iPhone 17\""}
 ]
