@@ -298,7 +298,7 @@ html:not([data-appearance=classic]) #find .wrap { display: none; }
 }
 @media print {
   body { display: block; height: auto; }
-  body > * { display: none !important; }
+  body > *, body::after { display: none !important; }
   /* Its colours stay as they are, where a browser would save ink. */
   body > #print { display: block !important; print-color-adjust: exact; }
   #print > :not(style) { display: block; break-after: page; }
