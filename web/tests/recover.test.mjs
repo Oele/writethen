@@ -256,6 +256,19 @@ pageTest("what Undo took back has a copy again when Redo brings it back", async 
   await kept(tab, "Untitled");
 });
 
+pageTest("who is asked while the tab closes, and stays, has a copy all the same", async (tab, open) => {
+  await tab.type("Dear Dan");
+  const { page } = tab;
+  await Promise.all([page.waitForEvent("dialog").then((dialog) => dialog.dismiss()), page.close({ runBeforeUnload: true })]);
+  await kept(tab, "Untitled");
+  await crash(page);
+  await released(tab);
+  const next = await open();
+  await broughtBack(next, "Untitled");
+  await next.answer("OK");
+  await next.shows("Dear Dan");
+});
+
 pageTest("a tab that was closed does not come back", async (tab, open) => {
   await tab.type("Given up");
   await kept(tab, "Untitled");

@@ -158,6 +158,7 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
   let last = Promise.resolve();
   let offered = false; // the user has not answered yet whether to keep what was brought back
   let asked = false; // the browser has asked whether the page may go, and nothing was done since
+  let stays = false; // and is there after all
   let made = null; // when the copy that is there was made
   let over = false;
 
@@ -166,7 +167,12 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
 
   function make() {
     if (over || since === null || place.broken) return;
-    if (busy || asked) return wait(QUIET);
+    if (busy) return wait(QUIET);
+    // One that goes makes none; when it is still there a while after the question, the user stays.
+    if (asked && !stays) {
+      stays = true;
+      return wait(QUIET);
+    }
     since = null;
     if (!changed()) return forget();
     const bytes = copy();
@@ -239,7 +245,10 @@ export function buildRecovery({ changed, copy, about, untouched, show }) {
   // It may be the last that is heard of a page on a telephone.
   document.addEventListener("visibilitychange", () => document.hidden && make());
   if (!host) {
-    window.addEventListener("beforeunload", () => (asked = !over && changed() && !offered));
+    window.addEventListener("beforeunload", () => {
+      asked = !over && changed() && !offered;
+      stays = false;
+    });
     window.addEventListener("pagehide", (e) => {
       if (over || !browser.id || (changed() && !asked)) return;
       try {
