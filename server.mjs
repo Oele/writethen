@@ -38,11 +38,15 @@ function head(options) {
   };
   for (const type of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture", "click", "dblclick", "contextmenu", "gesturestart", "gesturechange", "gestureend"])
     addEventListener(type, (e) => note(e, [Math.round(e.clientX), Math.round(e.clientY), e.pointerType ?? "", e.scale ?? "", e.button, e.detail]), { capture: true, passive: true });
+  // What the browser makes of a touch besides, and whether the page prevented it.
+  for (const type of ["mousedown", "mouseup", "mousemove"]) addEventListener(type, (e) => (type !== "mousemove" || e.target !== heard.over) && (heard.over = e.target, note(e, [Math.round(e.clientX), Math.round(e.clientY), e.defaultPrevented ? "prevented" : "not prevented"])));
+  document.addEventListener("selectionchange", () => note({ type: "selectionchange", target: document.activeElement ?? document }, [document.activeElement?.selectionStart, document.activeElement?.selectionEnd]));
   let moves = 0;
   addEventListener("pointermove", (e) => (moves++ % 8 ? 0 : note(e, [Math.round(e.clientX), Math.round(e.clientY), e.buttons])), { capture: true, passive: true });
   for (const type of ["keydown", "keyup"]) addEventListener(type, (e) => note(e, [e.key, e.code, e.keyCode, e.isComposing]), true);
   for (const type of ["beforeinput", "input"]) addEventListener(type, (e) => note(e, [e.inputType, e.data, e.isComposing]), true);
   for (const type of ["compositionstart", "compositionupdate", "compositionend", "focusin", "focusout", "copy", "cut", "paste", "beforecopy"]) addEventListener(type, (e) => note(e, [e.data ?? ""]), true);
+  addEventListener("paste", (e) => (window.pasted = [...e.clipboardData.types].map((type) => [type, e.clipboardData.getData(type).slice(0, 1500)]).concat([...e.clipboardData.files].map((f) => [f.name, f.type, f.size]))), true);
   for (const type of ["pagehide", "pageshow", "beforeunload", "visibilitychange", "focus", "blur", "beforeprint", "afterprint", "resize"])
     addEventListener(type, (e) => note(e, [e.persisted ?? "", document.visibilityState]));
   document.addEventListener("scroll", () => note({ type: "root scroll", target: document }, [scrollX, scrollY]));
@@ -87,7 +91,7 @@ export async function serve(folder, options = { chosen: true }) {
           if (waiting.includes(page)) waiting.splice(waiting.indexOf(page), 1);
           if (!response.writableEnded) response.writeHead(204).end();
         }, 20_000);
-        request.socket.on("close", () => waiting.includes(page) && waiting.splice(waiting.indexOf(page), 1));
+        response.on("close", () => waiting.includes(page) && waiting.splice(waiting.indexOf(page), 1));
         return give();
       }
       if (pathname === "/said") answers.get(Number(search.slice(1)))?.(JSON.parse(sent));

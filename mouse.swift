@@ -30,13 +30,24 @@ func go(_ x: Double, _ y: Double, _ steps: Int) {
     mouse(isDown ? .leftMouseDragged : .mouseMoved)
   }
 }
-func key(_ code: Int, _ with: CGEventFlags, hold: UInt32 = 20_000) {
-  for down in [true, false] {
+/// Held, it comes again and again, as from a keyboard: that is what brings the accents.
+func key(_ code: Int, _ with: CGEventFlags, hold: Int = 20) {
+  let post = { (down: Bool, again: Bool) in
     let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: down)!
     event.flags = with.union(held)
+    if again { event.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
     event.post(tap: .cghidEventTap)
-    usleep(down ? hold : 20_000)
   }
+  post(true, false)
+  var gone = min(hold, 400)
+  usleep(UInt32(gone) * 1000)
+  while gone < hold {
+    post(true, true)
+    usleep(60_000)
+    gone += 60
+  }
+  post(false, false)
+  usleep(20_000)
 }
 print("may post events: \(CGPreflightPostEventAccess()), screen \(NSScreen.main?.frame.size ?? .zero)")
 while let line = readLine() {
@@ -64,7 +75,7 @@ while let line = readLine() {
       usleep(12_000)
     }
   case "key": key(Int(n(1, 0)), flags(parts.count > 2 ? parts[2] : nil))
-  case "hold": key(Int(n(1, 0)), [], hold: UInt32(n(2, 500)) * 1000)
+  case "hold": key(Int(n(1, 0)), [], hold: Int(n(2, 500)))
   case "text":
     for c in line.dropFirst(5) {
       let units = Array(String(c).utf16)

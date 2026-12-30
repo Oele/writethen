@@ -1,5 +1,6 @@
 // An iPhone or iPad of the simulator with Safari in it, and a hand (hand/) that touches it.
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { pause } from "./server.mjs";
 
@@ -24,8 +25,18 @@ export async function phone(name, out, { system, language } = {}) {
   }
   run("defaults", ["write", "com.apple.iphonesimulator", "ConnectHardwareKeyboard", "-bool", "false"]);
   const start = Date.now();
+  // The hand is built while the device starts, which takes minutes both.
+  const here = new URL("./hand/", import.meta.url).pathname;
+  if (!existsSync(`${here}Hand.xcodeproj`)) run("xcodegen", ["generate", "--quiet"], { cwd: here });
+  const project = ["-project", "Hand.xcodeproj", "-scheme", "Hand", "-derivedDataPath", "/tmp/derived"];
+  const building = new Promise((resolve, reject) => {
+    let said = "";
+    const build = spawn("xcodebuild", ["build-for-testing", "-quiet", ...project, "-destination", "generic/platform=iOS Simulator", `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`], { cwd: here });
+    for (const from of [build.stdout, build.stderr]) from.on("data", (text) => (said += text));
+    build.on("exit", (code) => (code ? reject(new Error(said.slice(-3000))) : resolve()));
+  });
   simctl("boot", udid);
-  simctl("bootstatus", udid, "-b");
+  await promisify(execFile)("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 600_000, maxBuffer: 1 << 26 });
   console.log(`booted in ${Math.round((Date.now() - start) / 1000)} s`);
   // The keyboard explains itself the first time, over the keys.
   for (const key of ["DidShowContinuousPathIntroduction", "DidShowGestureKeyboardIntroduction"])
@@ -33,10 +44,8 @@ export async function phone(name, out, { system, language } = {}) {
 
   rmSync(HAND, { recursive: true, force: true });
   mkdirSync(HAND, { recursive: true });
-  const here = new URL("./hand/", import.meta.url).pathname;
-  const to = ["-project", "Hand.xcodeproj", "-scheme", "Hand", "-destination", `platform=iOS Simulator,id=${udid}`, "-derivedDataPath", "/tmp/derived"];
-  if (!existsSync(`${here}Hand.xcodeproj`)) run("xcodegen", ["generate", "--quiet"], { cwd: here });
-  run("xcodebuild", ["build-for-testing", "-quiet", ...to], { cwd: here, timeout: 600_000 });
+  const to = [...project, "-destination", `platform=iOS Simulator,id=${udid}`];
+  await building;
   console.log(`the hand is built, ${Math.round((Date.now() - start) / 1000)} s`);
   let hand;
   let n = 0;

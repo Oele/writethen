@@ -32,7 +32,7 @@ export async function mac(out) {
   };
   let pictures = 0;
   const picture = (what) => {
-    try { run("screencapture", ["-x", "-C", `${out}/${String(++pictures).padStart(2, "0")}-${what.replace(/\W+/g, "-")}.png`]); } catch (error) { console.log(`no picture: ${error.message}`); }
+    try { run("screencapture", ["-x", "-C", `${out}/${String(++pictures).padStart(2, "0")}-${what.replace(/\W+/g, "-").slice(0, 60)}.png`]); } catch (error) { console.log(`no picture: ${error.message}`); }
   };
   const quit = async () => {
     try { script('if application "Safari" is running then tell application "Safari" to quit'); } catch (error) { console.log(error.message.slice(0, 200)); }

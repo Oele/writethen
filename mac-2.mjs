@@ -11,7 +11,8 @@ const safe = (f) => { try { return f(); } catch (error) { return `(${error.messa
 const button = (name, program = "Safari") => safe(() => script(`with timeout of 40 seconds
   tell application "System Events" to tell process "${program}"
     repeat with one in windows
-      repeat with part in (entire contents of one)
+      set parts to entire contents of (contents of one)
+      repeat with part in parts
         try
           if role of part is "AXButton" and name of part is "${name}" then
             click part
@@ -25,12 +26,33 @@ const button = (name, program = "Safari") => safe(() => script(`with timeout of 
 end timeout`));
 const address = async (to) => { await keys("cmd+l"); await pause(300); await mouse(`text ${to}`); await keys("Return"); };
 const other = await serve("other", { silent: true });
+const quiet = await serve("web", { chosen: true, silent: true });
 // A page elsewhere.
 mkdirSync("other", { recursive: true });
 run("bash", ["-c", "echo '<!doctype html><title>Elsewhere</title><p>Elsewhere' > other/index.html"]);
 
 await quit();
 await step("the page", async () => { await open(); });
+const caret = () => there(() => { const k = document.getElementById("keys"); return [k.selectionStart, k.selectionEnd, k.value.length, document.activeElement.id]; });
+await step("the insertion point after dialogs", async () => {
+  await mouse("text Some words here");
+  const said = [["typed", await caret()]];
+  for (const [title, item, answer] of [["File", "Page Setup…", "Escape"], ["File", "Page Setup…", "Return"], ["Format", "Insert Table…", "Escape"], ["File", "Save As…", "Escape"], ["File", "WriteThen Preferences…", "Return"]]) {
+    await menu(title, item);
+    await pause(700);
+    await keys(answer);
+    await pause(700);
+    said.push([item, answer, await caret()]);
+  }
+  await menu("File", "Save As…");
+  await pause(500);
+  await mouse("text nought");
+  await keys("Escape");
+  await pause(700);
+  said.push(["typed in Save As, and Escape", await caret()]);
+  await anew(0);
+  return said;
+});
 const save = async (name, kind) => {
   await menu("File", "Save As…");
   await pause(400);
@@ -168,6 +190,42 @@ await step("to elsewhere and back, with what was saved", async () => {
   await mouse("text more");
   await pause(500);
   return { title: await there(() => document.title), text: await text() };
+});
+await step("a page that nothing asks: to elsewhere and back, with what was not saved and what was", async () => {
+  await keys("cmd+t");
+  await pause(1000);
+  await address(quiet.address);
+  await pause(4000);
+  await mouse("text Quiet");
+  await pause(4500);
+  await address(other.address);
+  await pause(1500);
+  await keys("Return");
+  await pause(2500);
+  await keys("cmd+[");
+  await pause(3000);
+  picture("quiet back");
+  await mouse("text and on");
+  await pause(1000);
+  picture("quiet typed on");
+  await address(other.address);
+  await pause(1500);
+  await keys("Escape");
+  await pause(1500);
+  picture("quiet stays");
+  await address(quiet.address + "guide/");
+  await pause(1500);
+  await keys("Return");
+  await pause(3000);
+  picture("quiet guide");
+  await keys("cmd+[");
+  await pause(3000);
+  picture("quiet back from the guide");
+  await keys("cmd+w");
+  await pause(1000);
+  await keys("Return");
+  await pause(1000);
+  return quiet.told;
 });
 await step("the tab is closed with what is not saved, and opened again", async () => {
   await pause(4000);
