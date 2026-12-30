@@ -493,12 +493,20 @@ const handleAt = (x, y) => view.chosen && handlesOf(view.chosen, pages.zoom).fin
 let grip = [0, 0];
 const held = (e) => place(e).map((n, k) => n - grip[k]);
 let dragging = false;
+let first = 0; // the pointer that does so
 canvas.addEventListener("pointerdown", (e) => {
   // With Control a Mac's one button is the right one.
   if (e.button !== 0 || (MAC && e.ctrlKey && !preferences().classic)) return;
   e.preventDefault();
   if (!$("styles").hidden) return;
+  // Two fingers are no press, and choose no text: the first is let go when another comes down.
+  if (!e.isPrimary) {
+    for (const id of [first, e.pointerId]) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    if (dragging && !finger) act((s) => s.call("release"));
+    return letGo();
+  }
   canvas.setPointerCapture(e.pointerId);
+  first = e.pointerId;
   dragging = true;
   if (e.pointerType === "touch" && !handleAt(...place(e))) finger = e;
   else press(e);
@@ -553,11 +561,12 @@ canvas.addEventListener("pointermove", (e) => {
 /** So many pixels at a time. */
 const ASIDE = 36;
 let following = 0;
-canvas.addEventListener("lostpointercapture", () => {
+function letGo() {
   dragging = false;
   finger = null;
   clearInterval(following);
-});
+}
+canvas.addEventListener("lostpointercapture", letGo);
 canvas.addEventListener("pointerup", () => {
   if (finger) press(finger);
   if (dragging) act((s) => s.call("release"));

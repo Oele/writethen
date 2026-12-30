@@ -406,3 +406,37 @@ pageTest("a finger that scrolls leaves the insertion point where it is", async (
   await tab.type("|");
   assert.equal((await tab.text()).split("\n")[14], "|line 14");
 }, { skip: WEBKIT });
+
+pageTest("two fingers choose nothing, and one of them does again after that", async (tab) => {
+  await tab.fill(Array.from({ length: 30 }, (_, k) => `line ${k}`).join("\n"));
+  await tab.press("⌘Home");
+  const cdp = await tab.page.context().newCDPSession(tab.page);
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  const [x, y] = await tab.page.evaluate(() => {
+    const { view: { lines }, pages } = window.writethen;
+    return pages.toScreen(lines[4].pieces[0].x, lines[4].top + 5);
+  });
+  const send = (type, ...places) => cdp.send("Input.dispatchTouchEvent", { type,
+    touchPoints: places.map(([across, down], id) => ({ x: x + across, y: y + down, id })) });
+  /** One finger, which may choose something first, then another beside it, and both go apart. Gives what was chosen. */
+  const pinch = async (across) => {
+    await send("touchStart", [0, 50]);
+    if (across) await send("touchMove", [across, 50]);
+    const before = await tab.selected();
+    await send("touchStart", [across, 50], [140, 60]);
+    for (const by of [10, 30, 60]) await send("touchMove", [across + by / 2, 50 - by], [140 + by, 60 + by]);
+    await send("touchEnd", [across, 50]);
+    await send("touchEnd");
+    return [before, await tab.selected()];
+  };
+  assert.deepEqual(await pinch(0), ["", ""]);
+  await tab.type("|");
+  assert.equal((await tab.lines())[0], "|line 0", "the insertion point stayed");
+  const [before, after] = await pinch(30);
+  assert.ok(before && after === before, `${JSON.stringify(before)}, then ${JSON.stringify(after)}`);
+  await send("touchStart", [0, 0]);
+  await send("touchMove", [20, 1]);
+  await send("touchMove", [45, 2]);
+  await send("touchEnd");
+  await becomes("one finger alone", async () => (await tab.selected()).startsWith("line"), true);
+}, { skip: WEBKIT });
