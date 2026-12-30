@@ -1,5 +1,6 @@
 // File ▸ Print… and Print Preview: the core's printed pages, drawn page by page.
 
+import { IOS } from "./core.js";
 import { drawPrinted } from "./draw.js";
 import { host } from "./host.js";
 import { Paper } from "./paper.js";
@@ -106,8 +107,12 @@ function onPaper([width, height]) {
   const style = document.createElement("style");
   // Each page is a little shorter than the paper, and what is left out of it is white: WebKit counts the pixels of a
   // sheet in whole numbers, and puts what is over on a sheet of its own.
+  // On an iPhone and an iPad the user chooses the paper, and its edges stay white, most of all above and below: as wide as
+  // what is left a page was too high, and an empty sheet came after each. 93 % still fits, on A4 across.
+  const size = IOS ? "width: 92%; height: auto; margin-inline: auto"
+    : `width: ${width}pt; height: calc(${height}pt - 2px); object-fit: cover; object-position: top`;
   style.textContent = `@page { size: ${width}pt ${height}pt; margin: 0 }
-    #print > * { width: ${width}pt; height: calc(${height}pt - 2px); object-fit: cover; object-position: top }`;
+    #print > * { ${size} }`;
   return style;
 }
 

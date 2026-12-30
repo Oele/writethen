@@ -1,5 +1,5 @@
 // Paper on iOS: which part of a sheet a page may print on, and how wide one of WriteThen's pages can be there without an empty
-// sheet after it. `count` only counts, for a page of before. Look at the pictures too: a page that is cut has the right count.
+// sheet after it. `count` only counts, for a page of before; `mended` takes the page as it is, on each paper. Look at the pictures too: a page that is cut has the right count.
 import { begin } from "./phone-hands.mjs";
 
 const [device = "iPhone 17", what = "all"] = process.argv.slice(2);
@@ -29,7 +29,8 @@ const print = async () => {
   await agree();
   await menu("File", "Print…");
   const start = Date.now();
-  while (!(await sheets()).length && Date.now() - start < 200_000) await pause(500);
+  // From the second time on Safari asks whether the page may.
+  while (!(await sheets()).length && Date.now() - start < 200_000) { await touch("Allow", { kind: "button", wait: 0 }); await pause(500); }
   await pause(3000);
   return [Date.now() - start, await sheets()];
 };
@@ -71,5 +72,19 @@ if (what === "all") {
     await turn("Landscape"); picture(`across ${wide}`);
     return { upright, across: await sheets() };
   });
+}
+if (what === "mended") {
+  await step("the sheet is shut", back);
+  for (const [name, across] of [["A4", false], ["US Letter", true], ["A4", true]]) {
+    await step(`${name}${across ? ", across" : ""}`, async () => {
+      const said = [await setUp(name, across), await print()];
+      const chosen = await paper(name);
+      await turn(across ? "Landscape" : "Portrait");
+      picture(`${name} ${across ? "across" : "upright"}`);
+      const pages = await there(() => window.writethen.session.json("print_json").pages.length);
+      return { said, chosen, pages, sheets: await sheets() };
+    });
+    await step("shut", back);
+  }
 }
 await finish();
