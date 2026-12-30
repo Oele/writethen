@@ -1,6 +1,6 @@
 // WriteThen in a web page: menus, keys, mouse and dialogs round the core.
 
-import { FIREFOX, base64, bytesOf, loadCore } from "./core.js";
+import { FIREFOX, IOS, base64, bytesOf, loadCore } from "./core.js";
 import { ZOOMS, buildDesk } from "./desk.js";
 import { drawView, handlesOf } from "./draw.js";
 import {
@@ -680,17 +680,20 @@ desk.addEventListener("wheel", (e) => {
   const by = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
   zoomAt(e, Math.exp(-Math.min(Math.max(by, -12), 12) / 100));
 }, { passive: false });
-// Safari tells of the fingers themselves.
+// Safari tells of the fingers themselves. Beside the text, as on a dialog, they make the whole page larger on an iPhone and
+// an iPad. On the text they make that undone first, for which Safari must be let.
+if (IOS) canvas.style.touchAction = "pan-y pinch-zoom";
 let fingers = 1;
 desk.addEventListener("gesturestart", (e) => {
-  e.preventDefault();
-  fingers = 1;
+  fingers = visualViewport.scale > 1.01 ? 0 : 1;
+  if (fingers) e.preventDefault();
 });
 desk.addEventListener("gesturechange", (e) => {
+  if (!fingers) return;
   zoomAt(e, e.scale / fingers);
   fingers = e.scale;
 });
-desk.addEventListener("gestureend", (e) => e.preventDefault());
+desk.addEventListener("gestureend", (e) => fingers && e.preventDefault());
 
 // After the menus and the ruler are there. Windows gives a minimized window no size: what shows then stays as it is.
 const resized = new ResizeObserver(() => desk.clientWidth && refresh());

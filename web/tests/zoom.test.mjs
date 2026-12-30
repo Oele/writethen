@@ -322,15 +322,28 @@ pageTest("two fingers in Safari", async (tab) => {
   const { left, top } = await deskIs(tab);
   const at = [left + 300, top + 150];
   const under = await fromScreen(tab, ...at);
-  const taken = await tab.page.evaluate(([clientX, clientY]) => {
+  const spread = () => tab.page.evaluate(([clientX, clientY]) => {
     const tell = (type, scale) => !document.getElementById("view").dispatchEvent(
       Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY }));
     return [tell("gesturestart", 1), tell("gesturechange", 1.2), tell("gesturechange", 1.5), tell("gestureend", 1.5)];
   }, at);
-  assert.deepEqual(taken, [true, true, true, true], "Safari does not make the whole page larger");
+  assert.deepEqual(await spread(), [true, true, true, true], "Safari does not make the whole page larger");
   assert.equal(await zoom(tab), 150);
   const now = await fromScreen(tab, ...at);
   assert.ok(now.every((n, k) => Math.abs(n - under[k]) <= 3), `${now}, not ${under}`);
+  // On a dialog they do, and nothing in the page made it smaller again.
+  await tab.page.evaluate(() => Object.defineProperty(VisualViewport.prototype, "scale", { get: () => 1.6 }));
+  assert.deepEqual(await spread(), [false, false, false, false], "the whole page is Safari's until it is as it was");
+  assert.equal(await zoom(tab), 150);
+  const lets = () => tab.page.evaluate(() => getComputedStyle(document.getElementById("view")).touchAction);
+  assert.equal(await lets(), "pan-y");
+  await tab.page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
+    Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 });
+  });
+  await tab.page.reload();
+  await tab.ready();
+  assert.equal(await lets(), "pan-y pinch-zoom", "on an iPhone");
 }, { width: 500 });
 
 pageTest("Fit Width goes along with the window", async (tab) => {
