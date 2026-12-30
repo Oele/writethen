@@ -14,11 +14,18 @@ export { becomes };
 
 // Playwright from WRITETHEN_PLAYWRIGHT, the folder of the package, or as any module; the browser from
 // WRITETHEN_BROWSER, a program, or the Chrome that is installed. Playwright's own WebKit, which is close to
-// Safari, has "webkit" in its path.
+// Safari, has "webkit" in its path, and its Firefox "firefox".
 const playwright = createRequire(import.meta.url)(process.env.WRITETHEN_PLAYWRIGHT || "playwright-core");
 const program = process.env.WRITETHEN_BROWSER;
-export const WEBKIT = /webkit/i.test(program ?? "");
-const [engine, started] = [WEBKIT ? playwright.webkit : playwright.chromium, program ? { executablePath: program } : { channel: "chrome" }];
+export const [WEBKIT, FIREFOX] = [/webkit/i, /firefox/i].map((name) => name.test(program ?? ""));
+/** Some things Playwright can only do there: fingers, input methods, printing, all that asks for its own session. */
+export const CHROMIUM = !WEBKIT && !FIREFOX;
+const engine = WEBKIT ? playwright.webkit : FIREFOX ? playwright.firefox : playwright.chromium;
+const started = {
+  ...(program ? { executablePath: program } : { channel: "chrome" }),
+  // Without a window Firefox has no scroll bars, and only text on its clipboard. On Linux they take room, as on Windows.
+  ...(FIREFOX && { headless: false, firefoxUserPrefs: { "widget.gtk.overlay-scrollbars.enabled": false } }),
+};
 
 let site, browser;
 before(async () => {
@@ -34,10 +41,10 @@ const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** A label, with the shortcut that may follow it. */
 const labelled = (label) => new RegExp(`^\\s*${escaped(label)}\\s*((Ctrl\\+|⇧|⌘|F\\d).*)?$`);
 
-/** Kills the program that shows a page, without a word to the page. WebKit's has no public way. */
+/** Kills the program that shows a page, without a word to the page. Only Chromium's has a public way. */
 export async function crash(page) {
   const crashed = page.waitForEvent("crash");
-  const session = WEBKIT ? inside(page).delegate._session : await page.context().newCDPSession(page);
+  const session = CHROMIUM ? await page.context().newCDPSession(page) : inside(page).delegate._session;
   session.send("Page.crash").catch(() => {}); // Nobody is left to answer.
   await crashed;
 }
@@ -53,8 +60,8 @@ export class Tab {
     page.setDefaultTimeout(PATIENCE);
     // Not faults: what a ResizeObserver did gave something it watches another size, which it hears of in the next
     // frame; and WebKit's page went away while it fetched the words for a menu that nobody has opened yet, or
-    // while its worker kept a file.
-    const known = /ResizeObserver loop completed|(english|dutch)\.txt due to access control checks|Context is stopped/;
+    // while its worker kept a file; or Firefox's, while anything was on its way.
+    const known = /ResizeObserver loop completed|(english|dutch)\.txt due to access control checks|Context is stopped|A ServiceWorker intercepted the request|NetworkError when attempting to fetch/;
     const fault = (text) => known.test(text) || this.faults.push(text);
     page.on("pageerror", (error) => fault(error.stack || String(error)));
     page.on("console", (message) => message.type() === "error" && fault(message.text()));
@@ -235,6 +242,13 @@ export function png(width, height) {
 
 /** In the page, before it begins: the user has chosen a look at another time. */
 const chooseLook = () => location.protocol === "http:" && localStorage.setItem("writethen.look-chosen", "1");
+/** The same: Firefox makes no event with a clipboard that one gives it. */
+const takeClipboard = () => {
+  const Made = window.ClipboardEvent;
+  window.ClipboardEvent = function (kind, { clipboardData, ...rest }) {
+    return Object.defineProperty(new Made(kind, rest), "clipboardData", { value: clipboardData });
+  };
+};
 /** The same: the page cannot write in the user's files, as in Safari and Firefox. */
 const noFiles = () => ["showOpenFilePicker", "showSaveFilePicker"].forEach((name) => delete window[name]);
 
@@ -256,12 +270,13 @@ export function pageTest(name, body, {
       ...(bars && { ignoreDefaultArgs: ["--hide-scrollbars"] }), ...(dots && { args: [`--force-device-scale-factor=${dots}`] }),
       ...(speaks && { env: { ...process.env, LANGUAGE: speaks } }),
     };
-    const own = Object.keys(others).length && !WEBKIT ? await engine.launch({ ...started, ...others }) : null;
+    const own = Object.keys(others).length && CHROMIUM ? await engine.launch({ ...started, ...others }) : null;
     const context = await (own ?? browser).newContext({
       ...(dots ? { viewport: null } : { viewport: { width, height }, deviceScaleFactor: scale }), serviceWorkers: worker, locale, timezoneId,
-      permissions: WEBKIT ? ["clipboard-read"] : ["clipboard-read", "clipboard-write"],
+      permissions: CHROMIUM ? ["clipboard-read", "clipboard-write"] : WEBKIT ? ["clipboard-read"] : [],
     });
     await context.addInitScript(files);
+    if (FIREFOX) await context.addInitScript(takeClipboard);
     if (chosen) await context.addInitScript(chooseLook);
     if (classic) await context.addInitScript(() => {
       if (location.protocol === "http:") localStorage["writethen.preferences"] ??= JSON.stringify({ classic: true });

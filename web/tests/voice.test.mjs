@@ -1,6 +1,6 @@
 // What a screen reader finds, and WriteThen by the keys alone.
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, becomes, pageTest } from "./page.mjs";
 
 /** The field that a screen reader reads, by the name it has for one. */
 const field = (tab) => tab.page.getByRole("textbox", { name: "Document text" });
@@ -83,7 +83,7 @@ pageTest("what an input method makes of some keys comes when it is done", async 
   assert.equal(await tab.text(), "The quick brown fox");
   await cdp.send("Input.insertText", { text: "日本" });
   await becomes("composed", () => tab.text(), "The quick brown日本 fox");
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 pageTest("how letters look is said when a command changes it", async (tab) => {
   await tab.type("Alpha ");

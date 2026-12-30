@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { SAVE, WEBKIT, becomes, crash, drop, pageTest } from "./page.mjs";
+import { CHROMIUM, SAVE, becomes, crash, drop, pageTest } from "./page.mjs";
 
 /** In the page, before it begins: those dialogs. `disk` tells what they were asked, and has the answers. */
 const files = () => {
@@ -139,7 +139,7 @@ class Disk {
   }
 }
 const fileTest = (name, body, options) => pageTest(name, (tab, open) => body(tab, new Disk(tab), open), {
-  files, skip: WEBKIT && "Safari has no such files", ...options,
+  files, skip: !CHROMIUM && "Safari and Firefox have no such files", ...options,
 });
 
 const letter = await readFile(new URL("../../core/tests/files/edited.docx", import.meta.url));

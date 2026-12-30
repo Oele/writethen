@@ -1,6 +1,6 @@
 // The text keeps the keyboard while the mouse is busy round it, as in WriteNow, where no other window takes the keys then.
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { FIREFOX, WEBKIT, becomes, pageTest } from "./page.mjs";
 
 /** What has the keyboard: the text, or what else. */
 const holder = (tab) => tab.page.evaluate(() => (document.activeElement.id === "keys" ? "the text" : document.activeElement.outerHTML.slice(0, 80)));
@@ -192,7 +192,7 @@ pageTest("in Firefox a press beside the text leaves the scroll bar to the mouse,
     return [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"]]
       .map(([Kind, name]) => !element.dispatchEvent(new Kind(name, { bubbles: true, cancelable: true, isPrimary: true })));
   }, where);
-  assert.equal((await pressed("#desk"))[0], true);
+  assert.equal((await pressed("#desk"))[0], !FIREFOX);
   await tab.page.addInitScript(() => Object.defineProperty(navigator, "userAgent", { value: "Gecko/20100101 Firefox/159.0" }));
   await tab.reload();
   for (const where of ["#desk", ".menu .items"]) assert.deepEqual(await pressed(where), [false, true], where);

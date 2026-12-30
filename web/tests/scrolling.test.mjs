@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, FIREFOX, becomes, pageTest } from "./page.mjs";
 
 const PAGE = 802; // From the top of a page to the next one's: Letter, and the band between.
 
@@ -128,7 +128,7 @@ pageTest("a drag held still below the window, and above it", async (tab) => {
   await tab.page.waitForTimeout(200);
   assert.equal(await top(), 300, "let go of, it stops");
   assert.match(await tab.selected(), /^first\n{40,}(last)?$/);
-});
+}, { skip: FIREFOX && "Playwright's mouse stays in the window there" });
 
 pageTest("nothing to scroll where the window is higher than the document", async (tab) => {
   await tab.page.setViewportSize({ width: 1200, height: 1300 });
@@ -405,7 +405,7 @@ pageTest("a finger that scrolls leaves the insertion point where it is", async (
   await touch("line 14");
   await tab.type("|");
   assert.equal((await tab.text()).split("\n")[14], "|line 14");
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 pageTest("two fingers choose nothing, and one of them does again after that", async (tab) => {
   await tab.fill(Array.from({ length: 30 }, (_, k) => `line ${k}`).join("\n"));
@@ -439,7 +439,7 @@ pageTest("two fingers choose nothing, and one of them does again after that", as
   await send("touchMove", [45, 2]);
   await send("touchEnd");
   await becomes("one finger alone", async () => (await tab.selected()).startsWith("line"), true);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 // Chrome on a telephone scrolls the field that has the keyboard above the one on its screen, and nothing beside it: of a
 // field of one pixel, only the top of the line showed.

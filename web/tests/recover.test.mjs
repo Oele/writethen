@@ -2,19 +2,20 @@
 
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
-import { SAVE, WEBKIT, becomes, browserTest, crash, pageTest } from "./page.mjs";
+import { CHROMIUM, SAVE, WEBKIT, becomes, browserTest, crash, pageTest } from "./page.mjs";
 import { held } from "./site.mjs";
 
-/** The copies that are kept, as the page stores them: their names and formats. */
-const copies = (tab) => tab.page.evaluate(() => new Promise((resolve, reject) => {
+/** The copies that are kept, as the page stores them: their names and formats, and whether they have `text`. */
+const copies = (tab, text = "") => tab.page.evaluate((text) => new Promise((resolve, reject) => {
   const asked = indexedDB.open("writethen", 1);
   asked.onupgradeneeded = () => asked.result.createObjectStore("copies", { keyPath: "id" });
   asked.onerror = () => reject(asked.error);
   asked.onsuccess = () => {
     const all = asked.result.transaction("copies").objectStore("copies").getAll();
-    all.onsuccess = () => (asked.result.close(), resolve(all.result.map(({ name, format }) => [name, format])));
+    const has = (bytes) => new TextDecoder("latin1").decode(bytes).includes(text);
+    all.onsuccess = () => (asked.result.close(), resolve(all.result.map(({ name, format, bytes }) => [name, format, has(bytes)])));
   };
-}));
+}), text);
 const kept = (tab, ...names) => becomes("the copies", async () => (await copies(tab)).map(([name]) => name).sort(), names);
 /** Closes a tab as a user does, who tells the browser that it may go. */
 async function shut({ page }, asks = true) {
@@ -389,7 +390,7 @@ pageTest("a copy of another version stays as it is", async (tab, open) => {
   await next.type("Another");
   await kept(next, "Plan", "Untitled");
   await next.press("⌘z");
-  await becomes("the copies", () => copies(next), [["Plan", 9]]);
+  await becomes("the copies", () => copies(next), [["Plan", 9, true]]);
   await next.page.reload();
   await next.ready();
   await next.asked(strange);
@@ -416,7 +417,8 @@ for (const [what, without] of [
 
 pageTest("a document that stops the page", async (tab, open) => {
   await tab.type("Trouble");
-  await kept(tab, "Untitled");
+  // A slow computer makes one already while this is typed.
+  await becomes("the copy of all of it", async () => (await copies(tab, "Trouble")).map(([, , all]) => all), [true]);
   await crash(tab.page);
   await released(tab);
   // The page dies while it shows the document.
@@ -424,11 +426,14 @@ pageTest("a document that stops the page", async (tab, open) => {
   await dying.addInitScript(() => {
     const put = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text, ...at) {
-      if (text.includes("Trouble")) throw new Error("no more");
+      // Where the browser rounds how wide letters are, each is drawn by itself.
+      if (text.startsWith("T")) throw new Error("no more");
       return put.call(this, text, ...at);
     };
   });
   await dying.goto(tab.page.url());
+  // Firefox shows nothing in a window that is behind another.
+  await becomes("its own mark", () => dying.evaluate(words), ["tried"]);
   await elsewhere(tab, "the mark", words, ["tried"]);
   await dying.close();
   await released(tab);
@@ -458,7 +463,7 @@ pageTest("copies are kept again after the browser has thrown away what it kept",
   await becomes("it is gone", () => copies(tab).catch(() => null), []);
   await tab.type(", dear Bob");
   await kept(tab, "Untitled");
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 pageTest("without anything that a browser keeps for a page it is there all the same, as in Firefox without cookies", async (tab) => {
   await tab.page.addInitScript(() => {

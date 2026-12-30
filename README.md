@@ -58,7 +58,7 @@ npm install --prefix ~/playwright playwright-core@1.65.1
 WRITETHEN_PLAYWRIGHT=~/playwright/node_modules/playwright-core web/test.sh
 ```
 
-The same tests run in Playwright's WebKit, which is close to Safari (`web/test.sh` says how), and on a Mac `web/tests/safari.mjs` tries the page out in Safari itself, which it quits and starts anew.
+The same tests run in Playwright's WebKit, which is close to Safari, and in its Firefox (`web/test.sh` says how), and on a Mac `web/tests/safari.mjs` tries the page out in Safari itself, which it quits and starts anew.
 
 `desktop/test.sh` types and clicks through the Linux application on a screen that nobody sees; its first lines say what it needs. `desktop/flatpak.sh` makes the Flatpak of the package, and `desktop/flatpak-test.sh` tries that out. `desktop/source.sh` makes the source for updates of both, and `desktop/source-test.sh` has apt and Flatpak go from one version to the next with it. On Windows, `desktop/windows/build.sh` makes the program, a zip with it, an installer and a package for Microsoft's Store, where WriteThen is not yet ([docs/store.md](docs/store.md)); its first lines say what it needs. `target/release/writethen.exe --selftest FOLDER` tries the program out, for which it takes over the keyboard, the mouse and the screen for some minutes, and `desktop/windows/test-setup.ps1` the installer.
 

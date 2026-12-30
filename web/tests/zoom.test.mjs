@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { asMac, pageMenus, pageSizes } from "./menus.mjs";
-import { becomes, pageTest, png } from "./page.mjs";
+import { FIREFOX, becomes, pageTest, png } from "./page.mjs";
 
 const SIZES = [50, 75, 100, 125, 150, 200, 300, 400];
 const zoom = (tab) => tab.page.evaluate(() => Math.round(window.writethen.pages.zoom * 100));
@@ -514,7 +514,7 @@ pageTest("a drag past the side of the window goes on there", async (tab) => {
   await mouse.move(left - 4, from[1]);
   await becomes("and to the left", async () => (await deskIs(tab)).scrolled, 0);
   await mouse.up();
-}, { bars: true }); // Without them Chromium scrolls less far than it says, by the room of one.
+}, { bars: true, skip: FIREFOX && "Playwright's mouse stays in the window there" }); // Without them Chromium scrolls less far than it says, by the room of one.
 
 pageTest("a picture's handles are for the hand at every zoom", async (tab) => {
   await tab.choose("#insert-file", "red.png", png(100, 60));

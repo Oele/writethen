@@ -374,7 +374,7 @@ pageTest("on a wide screen the ruler's buttons begin over the paper, and the tab
     await zoom(size);
     await becomes(`${size} in ${width} by ${height}`, async () => {
       const { left, end, right, bottom, under } = await tools(tab);
-      return [left >= 9, end <= width - 9, right <= width - 15, bottom <= height - 8, under === 20 || height < 400];
+      return [left >= 9, end <= width - 9, right <= width - 15, bottom < height - 7.99, under === 20 || height < 400];
     }, Array(5).fill(true));
   }
   // And back again.

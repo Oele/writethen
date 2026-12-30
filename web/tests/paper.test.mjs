@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { asProgram } from "./menus.mjs";
-import { WEBKIT, becomes, pageTest, png } from "./page.mjs";
+import { CHROMIUM, WEBKIT, becomes, pageTest, png } from "./page.mjs";
 import { texts } from "./pdf.mjs";
 import { held } from "./site.mjs";
 
@@ -171,7 +171,7 @@ pageTest("a browser prints text as text, each word where it belongs", async (tab
   await assert.rejects(print(`${wanted.length + 1}`), "no page too many");
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await page.locator("#print > *").count(), 0);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 pageTest("where the screen rounds how wide letters are, each has its place on paper", async (tab) => {
   const { page } = tab;
@@ -279,4 +279,4 @@ pageTest("Print in the browser's own menu prints the document too", async (tab) 
   }
   await assert.rejects(print("3"), "no page too many");
   assert.equal(await page.locator("#print > *").count(), 0);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });

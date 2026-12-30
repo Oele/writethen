@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, becomes, pageTest } from "./page.mjs";
 import { texts } from "./pdf.mjs";
 
 /** The page in a program that prints one sheet at a time (web/page/host.js). `print` prints with the key for it: `use`
@@ -64,4 +64,4 @@ pageTest("a program prints sheets with text as text, each where it belongs", asy
       }
     });
   }
-}, { skip: WEBKIT, worker: "block" });
+}, { skip: !CHROMIUM, worker: "block" });

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, becomes, pageTest } from "./page.mjs";
 
 pageTest("typing with sizes, styles and underlines", async (tab) => {
   await tab.type("WriteThen in a web page");
@@ -452,7 +452,7 @@ pageTest("what an input method composes shows where it goes", async (tab) => {
   assert.equal(await tab.text(), "Alpha ", "the document does not have it yet");
   await compose(tab, "");
   await becomes("given up", isInked, false);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 // Chromium on a computer ends it before the page hears of the mouse, and not for a finger, nor on a telephone.
 pageTest("a press ends what is being composed, in its place", async (tab) => {
@@ -467,4 +467,4 @@ pageTest("a press ends what is being composed, in its place", async (tab) => {
   await tab.shows("The 안first\nsecond 녕");
   await tab.type("b");
   await becomes("the command was for what comes next", async () => (await tab.told("format_json")).style & 1, 1);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });

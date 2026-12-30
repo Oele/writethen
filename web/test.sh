@@ -3,7 +3,8 @@
 # them. It needs Node 22 or later, Chrome, or the program WRITETHEN_BROWSER names, and the package
 # playwright-core: where Node finds it, or in the folder WRITETHEN_PLAYWRIGHT names. The program may be
 # Playwright's own WebKit, which is close to Safari: `cli.js install webkit` in that folder fetches it, and
-# its pw_run.sh is the program. With WRITETHEN_LAB it also opens a document that WriteNow saved.
+# its pw_run.sh is the program. Its Firefox needs a screen, or `xvfb-run -a -s "-screen 0 2700x1600x24"`.
+# With WRITETHEN_LAB it also opens a document that WriteNow saved.
 # web/tests/safari.mjs tries the page out in Safari itself, on a Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,4 +17,6 @@ for name in "$@"; do tests+=("web/tests/$name.test.mjs"); done
 # Without the user's bus Chrome does not leave for a scope of its own.
 limit=(systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 env DBUS_SESSION_BUS_ADDRESS=disabled:)
 "${limit[@]}" true 2> /dev/null || limit=()
-exec "${limit[@]}" node --test --test-reporter=spec --test-concurrency=4 --test-timeout=180000 "${tests[@]}"
+# Firefox draws nothing in a window that is behind another.
+case ${WRITETHEN_BROWSER:-} in *firefox*) many=1 ;; *) many=4 ;; esac
+exec "${limit[@]}" node --test --test-reporter=spec --test-concurrency=$many --test-timeout=180000 "${tests[@]}"

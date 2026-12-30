@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { asMac } from "./menus.mjs";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, becomes, pageTest } from "./page.mjs";
 
 const TEXT = "Alpha bravo charlie\nDelta echo foxtrot\nGolf hotel";
 /** The paragraph where the insertion point is after these keys, with a sign there. */
@@ -265,4 +265,4 @@ pageTest("the keys of commands on a Russian, a Turkish and a French keyboard", a
   await find.locator(".close").click();
   await strike(tab, "ы", "KeyS");
   assert.equal(await tab.dialog.locator("input:not([type=radio])").count(), 1, "Save");
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });

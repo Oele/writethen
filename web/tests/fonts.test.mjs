@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, becomes, pageTest } from "./page.mjs";
 
 const CLASSIC = ["Chicago", "Courier", "Geneva", "Helvetica", "Monaco", "New York", "Palatino", "Symbol", "Times"];
 // Safari tells a page nothing of the computer's fonts.
-const MORE = WEBKIT ? [] : ["This Computer’s Fonts…"];
+const MORE = CHROMIUM ? ["This Computer’s Fonts…"] : [];
 /** The items of the Font menu, which `open` opens. */
 const items = (tab) => tab.page.locator("#menus .open .items button").allTextContents();
 const open = (tab) => tab.page.locator("#menus .menu > button", { hasText: /^Font$/ }).click();
@@ -35,7 +35,7 @@ pageTest("the computer's fonts are in the Font menu once the user asks for them"
     await tab.press("Escape");
     return shown.slice(9).sort();
   }, others);
-}, { skip: WEBKIT });
+}, { skip: !CHROMIUM });
 
 pageTest("a font that only the document has is in the Font menu", async (tab) => {
   await tab.type("Alpha");

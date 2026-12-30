@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { becomes, pageTest } from "./page.mjs";
+import { FIREFOX, becomes, pageTest } from "./page.mjs";
 
 const EDGE = 12; // The desk that shows round the window.
 
@@ -215,7 +215,7 @@ for (const [look, ids] of [["Classic", ["find", "spelling", "clipboard", "styles
       await becomes(`${id} on the large one`, () => place(tab, `#${id}`), places[id]);
       await tab.press("Escape");
     }
-  }, { width: 1400, height: 900 });
+  }, { width: 1400, height: 900, skip: FIREFOX && "Playwright's mouse stays in the window there" });
 }
 
 pageTest("a panel that is dragged leaves the keyboard where it is, and its room to the document", async (tab) => {

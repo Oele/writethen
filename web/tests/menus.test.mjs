@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { asProgram, pageMenus } from "./menus.mjs";
-import { WEBKIT, becomes, pageTest } from "./page.mjs";
+import { CHROMIUM, WEBKIT, becomes, pageTest } from "./page.mjs";
 import { answers } from "./site.mjs";
 
 /** The items of a menu that are dimmed, and those that are ticked. */
@@ -178,7 +178,7 @@ pageTest("a pop-up at the window's edge brings no scroll bars for the whole page
     assert.deepEqual(await bars(), [0, 0], `in a window of ${width}`);
     await button.click();
   }
-}, { bars: true, dots: 1.5, skip: WEBKIT });
+}, { bars: true, dots: 1.5, skip: !CHROMIUM });
 
 pageTest("in a program the View menu ends with the documents' windows", async (tab) => {
   const { page } = tab;
