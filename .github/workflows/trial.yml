@@ -23,7 +23,7 @@ jobs:
         include: ${{ fromJSON(needs.plan.outputs.jobs) }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 45
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -38,7 +38,7 @@ jobs:
       - name: tools
         run: sw_vers; xcodebuild -version; ${{ matrix.tools || 'true' }}
       - name: try
-        timeout-minutes: 35
+        timeout-minutes: 50
         run: ${{ matrix.run }} 2>&1 | tee out/log.txt
       - if: always()
         run: rm -rf out/*.tmp; du -sh out

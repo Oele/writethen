@@ -85,7 +85,6 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
       form.setAttribute("autofocus", "");
     }
     box.showModal();
-    if (document.activeElement === form) box.scrollTop = 0; // It begins below the edge.
     // What the first field has in it goes by typing something else, as in WriteNow (spec/dialogs.md).
     if (document.activeElement.matches("input")) document.activeElement.select();
     form.tabIndex = -1; // Not before: it is the first there that can have the keyboard.

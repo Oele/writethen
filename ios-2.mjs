@@ -4,7 +4,7 @@ import { serve } from "./server.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
 const [device = "iPhone 17", system, language] = process.argv.slice(2);
-const { site, there, hands, picture, step, text, tap, drag, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, go, clip, clipped, find } = await begin(device, { system, language });
+const { site, there, hands, picture, step, text, tap, drag, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, finish, becomes, pause, go, clip, clipped, find, agree, hide, touch } = await begin(device, { system, language });
 mkdirSync("other", { recursive: true });
 writeFileSync("other/index.html", "<!doctype html><title>Elsewhere</title><p>Elsewhere");
 const other = await serve("other", { silent: true });
@@ -72,7 +72,7 @@ await step("the ruler's pop-up for spacing", async () => {
   await pause(1500);
   picture("pop-up");
   const seen = await hands("find", { label: "Fixed" });
-  if (seen.length) await hands("touch", { label: "Fixed" });
+  if (seen.length) { const [x, y, wide, high] = seen.at(-1).at; await hands("tap", { x: x + wide / 2, y: y + high / 2 }); }
   await pause(1000);
   return { seen, now: await there(() => window.writethen.session.json("format_json").ruler.fixed) };
 });
@@ -98,12 +98,17 @@ await step("Find", async () => {
   await pause(1200);
   await keysOf("ine");
   picture("typed");
-  await hands("touch", { kind: "key", label: "Return" });
-  await pause(1200);
-  return { keyboard: await keyboard(), found: await there(() => window.writethen.view.selected), said: await labels("key") };
+  const field = await there(() => document.activeElement.value);
+  const [key] = await hands("find", { kind: "key", label: "Return" });
+  await hands("tap", { x: key.at[0] + key.at[2] / 2, y: key.at[1] + key.at[3] / 2 });
+  await pause(1500);
+  picture("found");
+  const said = await agree();
+  return { field, keyboard: await keyboard(), said, found: await there(() => [document.querySelector("#find input").value, document.getElementById("keys").selectionStart, document.getElementById("keys").selectionEnd]) };
 });
 await step("Find shut", async () => { await press("#find .close"); await pause(700); });
 await step("Print Preview", async () => {
+  await agree();
   await menu("File", "Print Preview");
   await pause(1500);
   picture("preview");
@@ -115,16 +120,18 @@ await step("Print Preview", async () => {
   await pause(700);
 });
 await step("Print", async () => {
+  await agree();
   await menu("File", "Print…");
   await pause(6000);
   picture("print");
   const said = await tree();
-  await hands("touch", { label: "Cancel", kind: "button", wait: 2 });
+  await touch("Cancel", { kind: "button" });
   await pause(1500);
   picture("print shut");
   return said;
 });
 await step("Save As", async () => {
+  await agree();
   await menu("File", "Save As…");
   await pause(1500);
   picture("save as");
@@ -135,17 +142,18 @@ await step("Save As", async () => {
   await pause(3000);
   picture("saving");
   const said = await tree();
-  const done = await hands("touch", { label: "Download", kind: "button", wait: 3 });
+  const done = await touch("Download", { kind: "button" });
   await pause(3000);
   picture("saved");
   return { said, done, title: await there(() => document.title) };
 });
 await step("Open…, from the files", async () => {
+  await agree();
   await menu("File", "Open…");
   await pause(2500);
   picture("open");
   const said = await tree();
-  const chosen = await hands("touch", { label: "Choose File", like: true, wait: 3 });
+  const chosen = await touch("Choose File", { like: true });
   await pause(4000);
   picture("files");
   return { said, chosen, files: await tree() };
@@ -153,12 +161,12 @@ await step("Open…, from the files", async () => {
 await step("the file there", async () => {
   const said = [];
   for (const label of ["Untitled", "Downloads", "Untitled"]) {
-    said.push([label, await hands("touch", { label, like: true, wait: 2 })]);
+    said.push([label, await touch(label, { like: true })]);
     await pause(2000);
     picture(`file ${label}`);
     if (await there(() => document.title).then((t) => !t.startsWith("•") && t.includes("Untitled.wn")).catch(() => false)) break;
   }
-  await hands("touch", { label: "Open", kind: "button", wait: 2 });
+  await touch("Open", { kind: "button" });
   await pause(2000);
   return { said, title: await there(() => document.title).catch((e) => e.message), tree: await tree() };
 });

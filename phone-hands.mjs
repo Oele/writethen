@@ -5,9 +5,10 @@ import { phone } from "./sim.mjs";
 import { stepper } from "./steps.mjs";
 
 export async function begin(device, options = {}) {
-  mkdirSync("out", { recursive: true });
+  const out = process.env.OUT ?? "out";
+  mkdirSync(out, { recursive: true });
   const site = await serve("web", { chosen: true, ...options });
-  const sim = await phone(device, "out", options);
+  const sim = await phone(device, out, options);
   const { hands, picture } = sim;
   const { there } = site;
   const { step, ended } = stepper({ there, state, picture });
@@ -66,6 +67,19 @@ export async function begin(device, options = {}) {
     await pause(300);
   };
   const ready = (patience = 60_000) => becomes("the page", () => there(() => !!window.writethen).catch(() => false), true, patience);
+  /** Touches what has a label by its place, as the hand can get stuck in touching an element; null if there is nothing. */
+  const touch = async (label, { wait = 2, ...more } = {}) => {
+    for (const end = Date.now() + wait * 1000; ;) {
+      const [one] = await hands("find", { label, ...more });
+      if (one) {
+        const [x, y, wide, high] = one.at;
+        await hands("tap", { x: x + wide / 2, y: y + high / 2 });
+        return one;
+      }
+      if (Date.now() > end) return null;
+      await pause(300);
+    }
+  };
   /** The key that takes the keyboard away, by its place: the hand gets stuck in looking for it. */
   const hide = async () => {
     if (!(await keyboard()).length) return "it was away";
@@ -103,5 +117,5 @@ export async function begin(device, options = {}) {
     await sim.end();
     process.exit(0);
   };
-  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, agree, hide, finish, zero, becomes, pause };
+  return { site, there, ...sim, step, text, on, tap, drag, middle, find, press, menu, keysOf, keyboard, word, fill, ready, open, scrollTo, agree, hide, touch, finish, zero, becomes, pause };
 }

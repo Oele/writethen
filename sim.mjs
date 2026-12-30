@@ -35,7 +35,7 @@ export async function phone(name, out, { system, language } = {}) {
     for (const from of [build.stdout, build.stderr]) from.on("data", (text) => (said += text));
     build.on("exit", (code) => (code ? reject(new Error(said.slice(-3000))) : resolve()));
   });
-  simctl("boot", udid);
+  if (all[version].find((d) => d.udid === udid).state !== "Booted") simctl("boot", udid); // or the last scenario has left it
   await promisify(execFile)("xcrun", ["simctl", "bootstatus", udid, "-b"], { timeout: 600_000, maxBuffer: 1 << 26 });
   console.log(`booted in ${Math.round((Date.now() - start) / 1000)} s`);
   // The keyboard explains itself the first time, over the keys.
@@ -93,6 +93,7 @@ export async function phone(name, out, { system, language } = {}) {
       writeFileSync(`${HAND}/ask-${n + 1}.json`, '{"do": "end"}');
       await pause(3000);
       hand.kill("SIGKILL");
+      if (process.env.KEEP) return; // for the next scenario
       try { simctl("shutdown", udid); } catch { /* it is gone */ }
     },
   };

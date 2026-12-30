@@ -22,6 +22,8 @@ const pasteSigns = (e) => {
 export function buildFind(panel, run, close, mac) {
   const inputs = ["Find text:", "Replace with:"].map((label) => {
     const input = element("input", { type: "text", ariaLabel: label, autocomplete: "off", spellcheck: false, onpaste: pasteSigns });
+    // Return took the word that an iPad had in mind, and that was looked for.
+    for (const name of ["autocorrect", "autocapitalize"]) input.setAttribute(name, "off");
     return { input, row: element("label", {}, element("span", { textContent: label }), input) };
   });
   const [find, replace] = inputs.map((i) => i.input);
