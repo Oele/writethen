@@ -468,3 +468,22 @@ pageTest("a press ends what is being composed, in its place", async (tab) => {
   await tab.type("b");
   await becomes("the command was for what comes next", async () => (await tab.told("format_json")).style & 1, 1);
 }, { skip: !CHROMIUM });
+
+// Safari's menu has it, and the keyboard on an iPad's screen a button: it did nothing.
+pageTest("the browser's own Undo and Redo are those of the document", async (tab) => {
+  await tab.type("Dear ");
+  await tab.press("⌘b");
+  await tab.type("Ann");
+  /** What the browser tells before it does so; whether the page lets it. */
+  const step = (inputType) => tab.page.evaluate((inputType) =>
+    document.getElementById("keys").dispatchEvent(new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true })), inputType);
+  assert.equal(await step("historyUndo"), false);
+  await tab.shows("Dear ");
+  assert.equal(await step("historyRedo"), false);
+  await tab.shows("Dear Ann");
+  // From an empty field elsewhere it comes to the text's as well, where it was typed last.
+  await tab.press("⌘f");
+  await becomes("Find has the keyboard", () => tab.page.evaluate(() => !!document.activeElement.closest("#find")), true);
+  assert.equal(await step("historyUndo"), false);
+  assert.equal(await tab.text(), "Dear Ann");
+});

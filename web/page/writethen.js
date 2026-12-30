@@ -295,7 +295,7 @@ keys.addEventListener("blur", () => {
   if (document.hasFocus()) session.call("end_typing");
 });
 // What is typed comes in through the field that a screen reader reads.
-const reader = buildReader(keys, $("said"), () => session, act, host?.mute);
+const reader = buildReader(keys, $("said"), () => session, act, { historyUndo: undo, historyRedo: () => commands.redo() }, host?.mute);
 window.addEventListener("pointerdown", reader.settle, true);
 keys.addEventListener("input", (e) => e.isComposing && draw());
 keys.addEventListener("compositionend", draw);
