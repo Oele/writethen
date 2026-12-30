@@ -1624,25 +1624,23 @@ fn whole_extra(added: u8) -> f64 {
         .sum()
 }
 
+/// How many pixels further text reaches above and below its baseline when it is drawn outlined, with a shadow or both.
+pub fn beyond(outline: bool, shadow: bool) -> (f64, f64) {
+    let [of_outline, of_shadow] = [outline, shadow].map(|on| f64::from(u8::from(on)));
+    (of_outline.max(of_shadow), of_outline + 2.0 * of_shadow)
+}
+
 impl Metrics for ScreenMetrics {
-    /// Outline and shadow drawn from the plain font reach further: outline one pixel up and
-    /// down, shadow one up and two down. (The sums give WriteNow's line heights for Geneva 12,
-    /// 17 and 18 pixels; how they split around the baseline is an assumption.)
+    /// Outline and shadow drawn from the plain font reach further: outline one pixel up and down, shadow one up and
+    /// two down, and both one up and three down (L19).
     fn vertical(&self, format: &CharFormat) -> (f64, f64) {
         let Some(family) = self.family(format) else { return (0.0, 0.0) };
         let wanted = width_styles(format);
         let drawn = self.drawn(family, format.size, wanted);
         let added = wanted & !drawn.0;
-        let (mut ascent, mut descent) = self.font_vertical(family, format.size, drawn);
-        if added & style::OUTLINE != 0 {
-            ascent += 1;
-            descent += 1;
-        }
-        if added & style::SHADOW != 0 {
-            ascent += 1;
-            descent += 2;
-        }
-        (f64::from(ascent), f64::from(descent))
+        let (ascent, descent) = self.font_vertical(family, format.size, drawn);
+        let (above, below) = beyond(added & style::OUTLINE != 0, added & style::SHADOW != 0);
+        (f64::from(ascent) + above, f64::from(descent) + below)
     }
 
     /// What the bitmap font says its widest character is, or the outline font, rounded up; the

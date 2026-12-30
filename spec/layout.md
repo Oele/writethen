@@ -10,6 +10,7 @@ Observed in WriteNow 4.0.2 on System 7.5.5, untitled document, default ruler (te
 - L17: 22 documents of short paragraphs that WriteThen wrote, printed by WriteNow to PostScript, which gives the place of every stretch of text: 3395 lines. Five of them hold the text of five others, with Fractional Widths on. Each ran once, two of them again after a change. In eleven of them the first screen, 336 lines, was compared word by word as well.
 - FW1: 18 documents that WriteThen wrote, nine texts with Fractional Widths off and on: an ordinary letter in Geneva, New York, Times, Helvetica, Courier and Monaco, in 12 points and parts of it in 9, 10, 11, 14 and 18; rows of bars, which show in a photograph where every character stands; justified, centred, right-aligned and tabbed lines; and a table whose cells wrap. Each was saved with its line breaks, photographed and printed, twice, with the same result. A nineteenth, `widths`, measures a paragraph ("Other fonts than WriteNow's" below).
 - FW2: the height of a line whose Return is in another font (twice).
+- L19: how far nine fonts reach above and below the baseline, in every size from 4 to 127 points and with ten styles in seven of them: nine documents that WriteThen wrote, printed by WriteNow (twice, with the same result).
 
 WriteThen's line breaker (`core/src/layout.rs`) lays out each of these documents with the lab's font widths and is tested against WriteNow's lines: all agree.
 
@@ -204,11 +205,11 @@ Experiment L6 (the same method, each variant run once) adds:
 | Geneva 12 | fixed 10, 14, 24, 30 | the spacing | 8, 11, 19, 24 |
 | Times 12 | fixed 24 | 24 | 19 |
 
-- Every 9 to 14-point font in the lab gives lines of 16 pixels with the baseline 12 below the top (Geneva 9, whose ascent is 10, included); Geneva 14 gives 18 (ascent 14, descent 4).
+- Bitmap fonts of 9 to 14 points give lines of 16 pixels with the baseline 11 or 12 below the top (Geneva 9, whose ascent is 10, included), but for three that reach over more: Geneva 14 gives 18 (ascent 14, descent 4), New York 14 (14, 3) and Symbol 12 (13, 4) give 17.
 - At 24 points the lines are exactly ascent plus descent: Courier 22, Times 24, Palatino and Helvetica 25, New York 26, Geneva 28, Symbol 31; the baseline is the ascent below the top.
 - One 24-point H makes its 12-point line 28 pixels tall, with all of the line's text on the 24-point baseline.
 - Superscript text in Geneva 12 is 4 pixels higher and subscript 4 lower, and the line grows to hold it: a 12-point line with one superscript H is 20 pixels tall with its baseline at 16, with one subscript H 19. Other fonts and sizes move by other distances, and pictures are centred in the spacing by themselves: see [pictures.md](pictures.md).
-- Outline drawn from the plain font reaches one pixel further up and down, shadow one up and two down: Geneva 12 lines of 17 and 18 pixels, baseline at 13.
+- Outline drawn from the plain font reaches one pixel further up and down, shadow one up and two down: Geneva 12 lines of 17 and 18 pixels, baseline at 13. Both together reach one up and three down (L19, in all nine fonts).
 - A size drawn from a TrueType font takes its ascent and descent from the font's hhea table, scaled to the size and rounded half up, the descender while still negative: Geneva 30 (ascender 30, descender −7.5 pixels) has lines of 30 + 7 = 37, Times 30 (22.5, −7.5) of 23 + 7 = 30, Helvetica 30 (23.1, −6.9) of 23 + 7 = 30, Palatino 30 (24.7, −8.3) of 25 + 8 = 33, Geneva 26 (26, −6.5) of 26 + 6 = 32.
 - Each click on the ruler's larger or smaller line-spacing button changes the spacing by one point: four clicks from a new document's 16 give 20 or 12, eight give 24 or 8. With flexible spacing a line never gets smaller than its text: Geneva 12 at 12 and at 8 points still has lines of 15 pixels (ascent 12, descent 3).
 - Fixed spacing gives every line exactly the spacing: Geneva 24 at a fixed 16 points has lines of 16 pixels, with the baseline 12 below the top, and each line's text is cut off at the top and bottom of its line.
@@ -216,6 +217,25 @@ Experiment L6 (the same method, each variant run once) adds:
 The recorded heights of all 63 L1 to L4 documents and all 58 F1 to F3 documents (line spacings from 8 to 24 points, and fixed spacing among them) agree with this rule. L4 was run once per variant; its ten variants with TrueType sizes and spacing changes were run a second time, after the first run had missed the ruler.
 
 The recorded heights of L5's 16 and L6's 17 documents agree too. L17 (fonts) has lines that start in one of nine fonts and sizes and go on in another, all 72 pairs, each with the second at the end and in the middle: they are centred on the first character's font.
+
+### Ascent and descent of the nine fonts
+
+L19 puts a line of each font, size and style, "HH" with flexible spacing of a point, between two lines of Geneva 12 and prints it: how far its baseline is from theirs gives the ascent and the descent. It ran twice, with the same result. Where the size has a bitmap font its measures count. All other sizes, below 9 points too, have the same parts of the size, the ascent rounded half up and the descent half down. A bitmap font that has just what these parts give is not in the table.
+
+| Font | Ascent | Descent | Bitmap sizes of their own: ascent and descent |
+|---|---|---|---|
+| Chicago, Monaco | 1 | 0.25 | |
+| Courier | 0.7539 | 0.2461 | 9: 8, 2; 10: 9, 2; 12: 10, 2; 18: 13, 4; 24: 17, 5 |
+| Geneva | 1 | 0.25 | 9: 10, 2; 14: 14, 4; 20: 20, 4; 24: 22, 6 |
+| Helvetica | 0.77 | 0.23 | 9: 8, 2; 10: 9, 2; 12: 10, 3; 24: 20, 5 |
+| New York | 1 | 0.25 | 9: 10, 2; 18: 17, 4; 20: 18, 4; 24: 21, 5 |
+| Palatino | 0.8228 | 0.2773 | 10: 9, 3; 12: 10, 4; 24: 18, 7 |
+| Symbol | 0.7012 | 0.2988 | 9: 10, 3; 10: 9, 2; 12: 13, 4; 14: 12, 3; 18: 18, 6; 24: 23, 8 |
+| Times | 0.75 | 0.25 | 9: 8, 2; 10: 9, 2; 14: 12, 3 |
+
+Bold, italic, condensed and extended text reaches as far as plain text.
+
+### Heights that vary
 
 One height is fickle (L17 heights, spaces). Where a line ends at a space of another font and size than the word before it, WriteNow sometimes gives the line the height of the word's font at the space's size: "alpha bravo charlie" in Geneva 12 with a space in Times 24 after it gets the ascent of Geneva 24, 22 pixels, not that of Times 24, 18. It did so only where the document had text in that font, size and style as well, and not always then: in 14 of the 28 such lines of spaces. WriteThen always uses the space's own font.
 
