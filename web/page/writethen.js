@@ -1655,6 +1655,9 @@ if (host) {
     alertBox(e.reason.message, ["OK"]);
   });
   window.addEventListener("storage", ({ key }) => /^writethen\.(preferences|language|learned|spelling-language)$/.test(key) && takeKept());
+  // Safari on an iPhone makes the whole page larger when a field with letters as small as ours gets the keyboard, and
+  // may leave it so. This is for that only: the user makes it larger all the same.
+  if (navigator.platform === "iPhone") document.querySelector("meta[name=viewport]").content += ", maximum-scale=1";
   // Without it the page works as well, only not without a network.
   navigator.serviceWorker?.register("worker.js").catch(() => {});
   window.addEventListener("beforeunload", (e) => !over && (changed() || (saving && writes())) && e.preventDefault());

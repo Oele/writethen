@@ -546,3 +546,12 @@ pageTest("a picture's handles are for the hand at every zoom", async (tab) => {
     width = 100;
   }
 });
+
+// Safari itself is not here. Its WKWebViewIOS.mm (_zoomToFocusRect) goes to 16 points for a field, and no further than this.
+pageTest("the fields of the page do not make it larger on an iPhone", async (tab) => {
+  const scale = () => tab.page.evaluate(() => document.querySelector("meta[name=viewport]").content.split(", ").slice(1));
+  assert.deepEqual(await scale(), ["initial-scale=1"], "elsewhere the user could not make it larger any more");
+  await tab.page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "iPhone" }));
+  await tab.reload();
+  assert.deepEqual(await scale(), ["initial-scale=1", "maximum-scale=1"]);
+});
