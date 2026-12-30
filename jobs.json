@@ -1,1 +1,1 @@
-[{"name":"iphone","on":"xcode-27","tools":"brew install xcodegen > /dev/null; xcodegen --version","run":"node ios-1.mjs \"iPhone 17\""},{"name":"ipad","on":"xcode-27","tools":"brew install xcodegen > /dev/null; xcodegen --version","run":"node ios-1.mjs \"iPad (A16)\""},{"name":"mac","on":"macos-26","run":"node mac-1.mjs"}]
+[{"name":"mac-1-intel","on":"macos-26-intel","run":"node mac-1.mjs"},{"name":"mac-2-intel","on":"macos-15-intel","run":"node mac-2.mjs"}]
