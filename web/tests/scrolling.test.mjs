@@ -415,6 +415,11 @@ pageTest("a finger that scrolls leaves the insertion point where it is", async (
   await becomes("the text has the keyboard", has, "keys");
 }, { skip: !CHROMIUM });
 
+// On an iPad and an iPhone that loaded the page anew, and what had just been typed was lost.
+pageTest("a finger that pulls down at the top of the text pulls the page down no further", async (tab) => {
+  assert.equal(await tab.page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY), "none");
+});
+
 // Safari on an iPhone and an iPad sends the mouse's events after a finger's, also where the page has prevented that: the
 // desk took the keyboard then, and it went from the screen at each tap in the text.
 pageTest("the press of the mouse that comes after a finger's leaves the keyboard to the text", async (tab) => {
