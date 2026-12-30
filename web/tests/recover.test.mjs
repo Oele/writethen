@@ -200,7 +200,7 @@ pageTest("while someone goes on typing", async (tab, open) => {
   await tab.page.reload();
   await tab.ready();
   // The time that the test itself takes does not count: on a busy computer it came to more than the two seconds left.
-  await clock.pauseAt(await tab.page.evaluate(() => Date.now() + 500));
+  await clock.pauseAt(await tab.page.evaluate(() => Date.now() + 60_000));
   for (let seconds = 0; seconds < 28; seconds += 2) {
     await tab.type("a");
     await clock.runFor(2_000);
@@ -225,7 +225,7 @@ pageTest("on an iPhone there is a copy sooner", async (tab) => {
   await clock.install();
   await tab.page.reload();
   await tab.ready();
-  await clock.pauseAt(await tab.page.evaluate(() => Date.now() + 500));
+  await clock.pauseAt(await tab.page.evaluate(() => Date.now() + 60_000));
   await tab.type("a");
   await clock.runFor(1_100);
   await kept(tab, "Untitled");
