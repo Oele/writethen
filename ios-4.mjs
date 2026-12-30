@@ -30,21 +30,33 @@ await step("a long document: from a letter to the next picture", async () => {
   await pause(500);
   return there(() => ({ pages: window.writethen.view.page_count ?? window.writethen.view.pages?.length, took: window.took }));
 });
+const first = async (labels, more = {}) => { for (const label of labels) { const one = await at(label, more); if (typeof one !== "string") return [label, one]; } return `none of ${labels}`; };
 await step("Share", async () => {
-  const said = [];
-  said.push(await at("Share", { kind: "button" }));
+  const said = [await first(["Hide keyboard", "done", "Done"])];
   await pause(1500);
-  if (typeof said[0] === "string") { said.push(await at("MoreMenuButton")); await pause(1500); said.push(await at("Share")); await pause(2000); }
+  said.push(await first(["Page Menu", "PageFormatMenuButton", "MoreMenuButton", "More"]));
+  await pause(2000);
+  picture("the page's menu");
+  const there = await tree();
+  said.push(await first(["Share", "Share…"]));
+  await pause(2500);
   picture("share");
-  return { said, tree: await tree() };
+  return { said, there, tree: await tree() };
 });
 await step("Add to Home Screen", async () => {
-  let said = await at("Add to Home Screen");
-  if (typeof said === "string") { await hands("drag", { x: 200, y: 700, toX: 200, toY: 250, for: 0.05, speed: 500 }); await pause(1200); said = await at("View More"); await pause(1200); picture("share further"); said = await at("Add to Home Screen"); }
+  const said = [];
+  for (let n = 0; n < 4; n++) {
+    said.push(await first(["Add to Home Screen"]));
+    if (typeof said.at(-1) !== "string") break;
+    said.push(await first(["View More", "More", "Edit Actions…"]));
+    if (typeof said.at(-1) === "string") await hands("drag", { x: 200, y: 700, toX: 200, toY: 300, for: 0.05, speed: 500 });
+    await pause(1500);
+    picture(`share further ${n}`);
+  }
   await pause(2500);
   picture("add");
   const asked = await tree();
-  const added = await at("Add", { kind: "button" });
+  const added = await first(["Add"], { kind: "button" });
   await pause(3000);
   picture("added");
   return { said, asked, added };

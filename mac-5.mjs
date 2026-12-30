@@ -69,6 +69,7 @@ await step("files dropped from another program", async () => {
   await pause(2500);
   const said = [];
   for (const [n, name] of names.entries()) {
+    await anew(0); // with nothing to ask about
     const to = await toScreen([500, 300]);
     await mouse(`move 1740 ${240 + 90 * n}`, "wait 300", "down", "wait 200", `drag ${to[0] + 60} ${to[1] + 40} 25`, "wait 700", `drag ${to[0]} ${to[1]} 10`, "wait 500");
     picture(`over ${name}`);
@@ -79,6 +80,8 @@ await step("files dropped from another program", async () => {
     picture(`dropped ${name}`);
     if (await there(() => document.getElementById("dialog").open)) {
       const names = await there(() => [...document.querySelectorAll("#dialog .buttons button")].map((b) => b.textContent.trim()));
+      script('tell application "Safari" to activate'); // the first press would only do that
+      await pause(500);
       await press("#dialog .buttons button", names.find((n) => /^Don/.test(n)) ?? "OK");
       await pause(1500);
       said.push([names, await there(() => [document.title, window.writethen.view.lines.flatMap((l) => l.pieces.map((p) => [p.text, p.style]))])]);
