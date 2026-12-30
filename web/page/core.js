@@ -7,6 +7,8 @@ const decoder = new TextDecoder();
 const BOLD = 1, ITALIC = 2, OUTLINE = 8, SHADOW = 16, CONDENSE = 32, EXTEND = 64;
 
 export const FIREFOX = /\bFirefox\//.test(navigator.userAgent);
+/** Safari and the others on an iPhone or an iPad, which calls itself a Mac. */
+export const IOS = /^Apple/.test(navigator.vendor) && navigator.maxTouchPoints > 0;
 
 // WtPageSetup's fields: seven doubles, then nine 32-bit numbers.
 const SETUP = ["paperWidth", "paperHeight", "header", "footer", "bindingLeft", "bindingRight", "wrap", "scale",

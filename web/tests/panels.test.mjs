@@ -59,6 +59,31 @@ pageTest("and in a dialog", async (tab) => {
   await becomes("the table", async () => (await tab.text()).includes("\t\t\t\t"), true);
 });
 
+// Safari on an iPhone and an iPad opened the first pop-up at once, over what the dialog asks.
+pageTest("a dialog that begins with a pop-up does not open it on an iPhone", async (tab) => {
+  const has = () => tab.page.evaluate(() => document.activeElement.localName);
+  await tab.menu("File", "Page Setup…");
+  assert.equal(await has(), "select", "elsewhere it has the keyboard, as in every dialog");
+  await tab.press("Escape");
+  await tab.page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "vendor", { get: () => "Apple Computer, Inc." });
+    Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 5 });
+  });
+  await tab.reload();
+  await tab.page.setViewportSize({ width: 402, height: 500 });
+  for (const item of ["Page Setup…", "WriteThen Preferences…"]) {
+    await tab.menu("File", item);
+    assert.equal(await has(), "form", item);
+    assert.equal(await tab.dialog.evaluate((dialog) => dialog.scrollTop), 0, "it shows from its top");
+    await tab.press("Tab");
+    assert.equal(await has(), "select", `${item} and the Tab key`);
+    await tab.press("Escape");
+  }
+  await tab.menu("File", "Save As…");
+  assert.equal(await has(), "input", "a field that is typed in has it");
+  await tab.press("Escape");
+});
+
 pageTest("the keys of Save, Open, Print and Find work from a panel and the ruler, and are never the browser's", async (tab) => {
   const { page } = tab;
   await page.evaluate(() => {

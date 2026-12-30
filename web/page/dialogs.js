@@ -1,5 +1,6 @@
 // The dialogs. Each function shows one and resolves to what was chosen, or null for Cancel.
 
+import { IOS } from "./core.js";
 import { host } from "./host.js";
 import { LOOKS } from "./looks.js";
 import { numberField } from "./numbers.js";
@@ -78,6 +79,11 @@ function show(name, content, buttons = ["Cancel", "OK"]) {
     // The last dialog's close event may come when this one is already open.
     box.onclose = () => box.open || answer("Cancel");
     dismiss = () => answer("Cancel");
+    // There a pop-up that gets the keyboard opens at once, over the dialog.
+    if (IOS && !form.querySelector("[autofocus]") && form.querySelector("input, select")?.matches("select")) {
+      form.tabIndex = -1;
+      form.setAttribute("autofocus", "");
+    }
     box.showModal();
     // What the first field has in it goes by typing something else, as in WriteNow (spec/dialogs.md).
     if (document.activeElement.matches("input")) document.activeElement.select();
