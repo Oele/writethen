@@ -47,6 +47,16 @@ pageTest("the description for installing it", async (tab) => {
   assert.deepEqual(Object.values(described.file_handlers[0].accept).flat(), [".wn", ".mw", ".rtf", ".docx", ".txt", ".text"]);
   const icon = await page.evaluate(async (icon) => (await fetch(icon)).ok, described.icons[0].src);
   assert.equal(icon, true);
+  // An iPhone shows only the first letter without this one, and black where it can be seen through.
+  const touch = await page.evaluate(async () => {
+    const image = Object.assign(new Image(), { src: document.querySelector("link[rel=apple-touch-icon]").href });
+    await image.decode();
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    return [image.width, image.height, data.every((value, k) => k % 4 < 3 || value === 255)];
+  });
+  assert.deepEqual(touch, [180, 180, true]);
 });
 
 pageTest("a file the computer opens with it", async (tab) => {

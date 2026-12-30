@@ -9,5 +9,7 @@ run/
 !/docs/guide/*/pictures/*.png
 !/web/page/look-*.png
 !/mac/looks/look-*.png
+# A picture of mac/icon.svg.
+!/web/page/touch-icon.png
 !/mac/guide/*/pictures/*.png
 /target/
