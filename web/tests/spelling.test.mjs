@@ -16,6 +16,9 @@ const begun = (tab) => becomes("the window has its words", () => tab.page.locato
   !panel.querySelector(".buttons button").disabled
     && (document.documentElement.dataset.appearance === "classic" || !!panel.querySelector(".guesses").textContent)), true);
 
+/** The browser has the user's own list, which it writes a moment after the page has it. */
+const listIsKept = (tab) => becomes("the list is kept", () => tab.page.evaluate(async () => !!(await caches.match("own-words"))), true);
+
 pageTest("Check Spelling… from word to word", async (tab) => {
   await tab.type("The quikc brown fox jmps over the lazzy dog. Teh zork end.");
   await tab.press("⌘Home", "⌘e");
@@ -119,6 +122,7 @@ pageTest("Load… puts a list of the user's beside WriteThen's own", async (tab)
   await becomes("what it says", message, "nederlands.txt: 3 words, for every language.");
   await check("wrod");
   // It is there on the next visit too, until it is taken away.
+  await listIsKept(tab);
   await tab.reload();
   await tab.type("My fiets would never stand beside that huis, wrod");
   await tab.press("⌘e");
@@ -287,6 +291,7 @@ for (const classic of [false, true]) pageTest(`the language to check in, in ${cl
   await press(tab, "Check");
   await becomes("the last", async () => { const [word, all] = await shown(tab); return [word, all.split(" ").includes("wiel")]; }, ["wiell", true]);
   // On the next visit it is as it was.
+  await listIsKept(tab);
   await tab.reload();
   await tab.type("fiets zork knows wiell");
   await tab.press("⌘e");
