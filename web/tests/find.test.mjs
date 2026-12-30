@@ -18,6 +18,16 @@ const found = async (tab) => {
   return [await tab.selected(), highlight[0]?.x === lines[0].pieces[0].x];
 };
 
+// With the keyboard of an iPad "ine" became "One" at Return, and was not found.
+pageTest("what is looked for is what was typed", async (tab) => {
+  await tab.press("⌘f");
+  const { find, replace } = panel(tab);
+  for (const field of [find, replace]) {
+    const said = await field.evaluate((field) => ["autocorrect", "autocapitalize", "autocomplete", "spellcheck"].map((name) => field.getAttribute(name)));
+    assert.deepEqual(said, ["off", "off", "off", "false"]);
+  }
+});
+
 // The text and what is found in it are those of experiment S1 (spec/find.md).
 const TEXT = "catalog Cat cat CAT cat.";
 pageTest("Find goes from match to match", async (tab) => {
