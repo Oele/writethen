@@ -1,9 +1,5 @@
 [
-{"name": "iphone-3", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-3.mjs \"iPhone 17\" \"\" none"},
-{"name": "ipad-3", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-3.mjs \"iPad (A16)\" \"\" none"},
-{"name": "iphone-2", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-2.mjs \"iPhone 17\""},
-{"name": "ipad-2", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-2.mjs \"iPad (A16)\" \"\""},
-{"name": "mac-2", "on": "macos-26-intel", "run": "node mac-2.mjs"},
-{"name": "mac-3", "on": "macos-26-intel", "run": "node mac-3.mjs"},
-{"name": "mac-4", "on": "macos-26-intel", "run": "node mac-4.mjs"}
+{"name": "mac-4", "on": "macos-26-intel", "run": "node mac-4.mjs"},
+{"name": "mac-5", "on": "macos-26-intel", "run": "node mac-5.mjs"},
+{"name": "iphone-4", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "node ios-4.mjs \"iPhone 17\""}
 ]

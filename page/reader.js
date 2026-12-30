@@ -135,20 +135,14 @@ export function buildReader(keys, said, session, act, steps, mute) {
     if (composing || document.activeElement !== keys || keys.value !== told.text) return;
     const [start, end] = [keys.selectionStart, keys.selectionEnd];
     if (start === told.start && end === told.end) return;
-    const now = performance.now();
-    if (now - left < 100) return select();
-    before = { ...told, now };
+    if (performance.now() < asking) return select();
     const all = end > start && start === 0 && end === told.text.length;
     act((s) => (all ? s.say("key", "alt+a") : s.call("read_at", start, end, keys.selectionDirection === "backward" ? 1 : 0)));
   });
-  // Safari forgets it too, just before the window loses the keyboard to its question whether the page may download: after
-  // the first Save one would type at the start of the document.
-  let before = { now: -1000 };
-  let left = -1000; // when the window lost the keyboard
-  window.addEventListener("blur", () => {
-    left = performance.now();
-    if (left - before.now < 100) act((s) => s.call("read_at", before.start, before.end, before.backward ? 1 : 0));
-  });
+  let asking = 0;
+  /** The browser may ask something now by itself. Safari does before a page's first download, and forgets where the field
+      was: what was typed after the first Save came at the start of the document. */
+  const stay = () => (asking = performance.now() + 3000);
 
   /** Says how letters look now, if that is not as before, where the insertion point has stayed. */
   function tell(before, now) {
@@ -176,7 +170,7 @@ export function buildReader(keys, said, session, act, steps, mute) {
   /** `backward`: whether what is selected ends at its start. `composed`: what is being composed with an input method or a
       dead key, which the document does not have yet. */
   return {
-    show, settle, tell, tellSelected,
+    show, settle, stay, tell, tellSelected,
     get backward() { return !!told.backward; },
     get composed() { return composing && keys.value !== told.text ? changed().typed : ""; },
   };

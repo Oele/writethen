@@ -1,0 +1,105 @@
+// The page as an app on the Home Screen: put there by Safari, typed in, saved, opened again, left and come back to. And how
+// long a letter takes in a long document.
+import { begin } from "./phone-hands.mjs";
+
+const [device = "iPhone 17", system] = process.argv.slice(2);
+const { site, there, hands, picture, step, text, tap, press, menu, keysOf, open, finish, becomes, pause, ready, fill, on, go } = await begin(device, { system });
+const BOARD = "com.apple.springboard", APP = "com.apple.webapp";
+const lines = (tree) => tree.split("\n").filter((line) => /Button|StaticText|Alert|Sheet|TextField|Cell|Icon/.test(line) && !/label: ''/.test(line)).map((line) => line.trim().replace(/0x[0-9a-f]+, /, "").replace(/\{\{([^}]*)\}, \{([^}]*)\}\}/, "($1 $2)")).slice(0, 50).join("\n     ");
+const tree = async (app) => lines(await hands("tree", app ? { app } : {}));
+/** Touches what has a label, by its place. */
+const at = async (label, more = {}) => {
+  const [one] = await hands("find", { label, ...more });
+  if (!one) return `no ${label}`;
+  const [x, y, wide, high] = one.at;
+  await hands("tap", { x: x + wide / 2, y: y + high / 2, ...(more.app ? { app: more.app } : {}) });
+  return one;
+};
+const shown = async () => ({ focus: await there(() => document.activeElement.id || document.activeElement.localName), mode: await there(() => [matchMedia("(display-mode: standalone)").matches, navigator.standalone]), window: await there(() => [innerWidth, innerHeight, visualViewport.height]) });
+
+await step("the page", open);
+await step("a long document: from a letter to the next picture", async () => {
+  await tap(200, 300);
+  await pause(1200);
+  await fill(1200);
+  await there(() => {
+    window.took = [];
+    document.getElementById("keys").addEventListener("beforeinput", () => { const from = performance.now(); requestAnimationFrame(() => setTimeout(() => took.push(Math.round((performance.now() - from) * 10) / 10))); }, true);
+  });
+  await keysOf("some words here");
+  await pause(500);
+  return there(() => ({ pages: window.writethen.view.page_count ?? window.writethen.view.pages?.length, took: window.took }));
+});
+await step("Share", async () => {
+  const said = [];
+  said.push(await at("Share", { kind: "button" }));
+  await pause(1500);
+  if (typeof said[0] === "string") { said.push(await at("MoreMenuButton")); await pause(1500); said.push(await at("Share")); await pause(2000); }
+  picture("share");
+  return { said, tree: await tree() };
+});
+await step("Add to Home Screen", async () => {
+  let said = await at("Add to Home Screen");
+  if (typeof said === "string") { await hands("drag", { x: 200, y: 700, toX: 200, toY: 250, for: 0.05, speed: 500 }); await pause(1200); said = await at("View More"); await pause(1200); picture("share further"); said = await at("Add to Home Screen"); }
+  await pause(2500);
+  picture("add");
+  const asked = await tree();
+  const added = await at("Add", { kind: "button" });
+  await pause(3000);
+  picture("added");
+  return { said, asked, added };
+});
+await step("opened from there", async () => {
+  await hands("home");
+  await pause(2500);
+  picture("home");
+  const icon = await at("WriteThen", { app: BOARD });
+  await pause(6000);
+  picture("app");
+  await ready(20_000);
+  await pause(1500);
+  return { icon, ...(await shown()) };
+});
+await step("typed there", async () => {
+  const [x, y] = await there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 130]; });
+  await hands("tap", { x, y: y + 62, app: APP });
+  await pause(1500);
+  for (const key of "home") await hands("touch", { kind: "key", label: key, app: APP });
+  await pause(500);
+  return { text: await text(), ...(await shown()) };
+});
+await step("saved there", async () => {
+  const button = (label, all) => there((label, all) => { const e = [...document.querySelectorAll(all)].find((e) => (e.querySelector("span") ?? e).textContent.trim() === label); const { x, y, width, height } = e.getBoundingClientRect(); return [x + width / 2, y + height / 2]; }, label, all);
+  const [, web] = await hands("web", { app: APP });
+  const touch = async (label, all) => { const [x, y] = await button(label, all); await hands("tap", { x, y: y + (web || 62), app: APP }); await pause(900); };
+  await touch("File", "#menus .menu > button");
+  await touch("Save As…", "#menus .open .items button");
+  picture("save as");
+  await touch("Save", "#dialog .buttons button");
+  await pause(3000);
+  picture("saved");
+  return { tree: await tree(APP), title: await there(() => document.title).catch((e) => e.message) };
+});
+await step("and back in it", async () => {
+  const said = [];
+  for (const label of ["Done", "Close", "Cancel", "Back"]) { const one = await at(label, { app: APP }); if (typeof one !== "string") { said.push(one); break; } }
+  await pause(2000);
+  picture("back");
+  return { said, text: await text().catch((e) => e.message) };
+});
+await step("typed, left at once and ended, and opened again", async () => {
+  const [x, y] = await there(() => { const { left, right, top } = document.getElementById("desk").getBoundingClientRect(); return [(left + right) / 2, top + 130]; });
+  await hands("tap", { x, y: y + 62, app: APP });
+  await pause(1200);
+  for (const key of "last") await hands("touch", { kind: "key", label: key, app: APP });
+  await hands("home");
+  await pause(2500);
+  await hands("end app", { app: APP });
+  await pause(1500);
+  await at("WriteThen", { app: BOARD });
+  await pause(6000);
+  await ready(20_000);
+  await pause(1500);
+  return { dialog: await there(() => document.querySelector("#dialog[open]")?.textContent), text: await text() };
+});
+await finish();

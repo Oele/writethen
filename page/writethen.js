@@ -1005,6 +1005,7 @@ function download(content, title, type) {
   link.href = URL.createObjectURL(new Blob([content], { type }));
   link.download = title;
   link.click();
+  reader.stay();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }
 /** Now what the document has is in its file, with what `agree` of `forWord` is about. */

@@ -82,7 +82,7 @@ export async function phone(name, out, { system, language } = {}) {
   };
   let pictures = 0;
   const picture = (what) => {
-    try { simctl("io", udid, "screenshot", "--type=png", `${out}/${String(++pictures).padStart(2, "0")}-${what.replace(/\W+/g, "-")}.png`); } catch (error) { console.log(`no picture: ${error.message}`); }
+    try { simctl("io", udid, "screenshot", "--type=png", `${out}/${String(++pictures).padStart(2, "0")}-${what.replace(/\W+/g, "-").slice(0, 60)}.png`); } catch (error) { console.log(`no picture: ${error.message}`); }
   };
   return {
     udid, hands, picture, version,

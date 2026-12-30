@@ -1,6 +1,5 @@
 // Files, tabs that go and come back, a private window, printing, and Dutch.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { serve } from "./server.mjs";
 import { begin } from "./page-hands.mjs";
@@ -99,33 +98,6 @@ for (const name of ["one.wn", "two.docx", "three.rtf"]) await step(`opened by Sa
   await keys("Return");
   await pause(2000);
   return { title: await there(() => document.title), pieces: await there(() => window.writethen.view.lines.flatMap((l) => l.pieces.map((p) => [p.text, p.style]))) };
-});
-await step("files dropped from another program", async () => {
-  run("bash", ["-c", `rm -rf /tmp/drop && mkdir /tmp/drop && cp "${DOWNLOADS}/one.wn" /tmp/drop/dropped.wn && cp "${DOWNLOADS}/two.docx" /tmp/drop/dropped.docx && screencapture -x -R 0,0,300,150 /tmp/drop/shot.png`]);
-  run("swiftc", ["-O", "dragged.swift", "-o", "/tmp/dragged"], { timeout: 240_000 });
-  script('tell application "Safari" to set bounds of front window to {0, 40, 760, 760}');
-  const names = ["shot.png", "dropped.wn", "dropped.docx"];
-  const source = spawn("/tmp/dragged", ["900", "200", ...names.map((name) => `/tmp/drop/${name}`)]);
-  let ended = "";
-  source.stdout.on("data", (text) => (ended += text));
-  await pause(2500);
-  const said = [];
-  for (const [n, name] of names.entries()) {
-    const to = await toScreen([300, 300]);
-    await mouse(`move 940 ${240 + 90 * n}`, "wait 300", "down", "wait 200", `drag ${to[0] + 60} ${to[1] + 40} 25`, "wait 700", `drag ${to[0]} ${to[1]} 10`, "wait 500");
-    picture(`over ${name}`);
-    await mouse("up");
-    await pause(2500);
-    said.push([name, ended.trim(), await there(() => ({ title: document.title, dialog: document.querySelector("#dialog[open]")?.textContent, text: window.writethen.session.text("export", 0).slice(0, 80), pictures: window.writethen.view.lines.flatMap((l) => l.pieces).filter((p) => p.graphic || p.picture || !p.text).length }))]);
-    ended = "";
-    picture(`dropped ${name}`);
-    if (await there(() => document.getElementById("dialog").open)) { await press("#dialog .buttons button", "Don’t Save"); await pause(1000); said.push(await there(() => [document.title, window.writethen.session.text("export", 0).slice(0, 80)])); }
-    await pause(500);
-  }
-  source.kill();
-  script('tell application "Safari" to activate');
-  await pause(1000);
-  return said;
 });
 await step("⌘R with what is not saved: Safari asks", async () => {
   await anew(0);
