@@ -1,5 +1,5 @@
 // Keeps WriteThen working without a network, and up to date with one: each file comes from the
-// network if that answers, and else as it came the last time.
+// network if that has it, and else as it came the last time.
 
 const KEPT = "writethen";
 
@@ -20,14 +20,17 @@ async function keepAll() {
 async function answer(event) {
   const { request } = event;
   const cache = await caches.open(KEPT);
+  // A folder's address, such as guide/, is that of its index.html.
+  const file = request.url.replace(/\/(?=($|[?#]))/, "/index.html");
+  const kept = async () => (await cache.match(request, { ignoreSearch: true })) ?? cache.match(file, { ignoreSearch: true });
   try {
     // Asks the server whether its own copy is still good, so that no old file meets a new one.
     const fresh = await fetch(request, { cache: "no-cache" });
-    if (fresh.ok) event.waitUntil(cache.put(request, fresh.clone()));
+    // One that is in trouble answers too, with a page that says so.
+    if (!fresh.ok) return (await kept()) ?? fresh;
+    event.waitUntil(cache.put(request, fresh.clone()));
     return fresh;
   } catch {
-    // A folder's address, such as guide/, is that of its index.html.
-    const file = request.url.replace(/\/(?=($|[?#]))/, "/index.html");
-    return (await cache.match(request, { ignoreSearch: true })) ?? (await cache.match(file, { ignoreSearch: true })) ?? Response.error();
+    return (await kept()) ?? Response.error();
   }
 }

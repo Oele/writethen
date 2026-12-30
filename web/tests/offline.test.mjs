@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { pageTest } from "./page.mjs";
+import { held } from "./site.mjs";
 
 pageTest("without a network", async (tab) => {
   const { page } = tab;
@@ -18,6 +19,16 @@ pageTest("without a network", async (tab) => {
   const pictures = ["look-modern.png", "look-classic.png"];
   assert.deepEqual(await page.evaluate((all) => Promise.all(all.map(async (name) => (await fetch(name)).ok)), pictures), [true, true]);
   await page.context().setOffline(false);
+});
+
+pageTest("while its server is in trouble the page is what it was the last time", async (tab) => {
+  await tab.kept();
+  const files = ["index.html", "writethen.js", "style.css", "writethen_web.wasm", "guide/index.html"];
+  for (const file of files) held.set(file, () => 503);
+  await tab.reload();
+  await tab.type("All the same");
+  await tab.shows("All the same");
+  assert.equal(await tab.page.evaluate(async () => (await fetch("guide/")).ok), true);
 });
 
 pageTest("the description for installing it", async (tab) => {
