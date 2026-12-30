@@ -279,12 +279,15 @@ impl Test {
     /// Text is drawn as wide as the core lays it out: a line's last letter ends where its
     /// characters' widths together say, also where bold ones are drawn wider and further apart.
     pub async fn widths(&self, window: &Window) {
-        let script = "Promise.all(['./core.js', './draw.js'].map((m) => import(m))).then(([{ widthOf }, { drawPrinted }]) => {
+        // One font at a time: all of them together take a busy computer too long for one answer.
+        let fonts = "Chicago,Courier,Geneva,Helvetica,Monaco,New York,Palatino,Times,No Such Font";
+        for font in fonts.split(',') {
+            let script = "Promise.all(['./core.js', './draw.js'].map((m) => import(m))).then(([{ widthOf }, { drawPrinted }]) => {
             const canvas = Object.assign(document.createElement('canvas'), { width: 1600, height: 60 });
             const c = canvas.getContext('2d', { willReadFrequently: true });
             const letters = (text) => Array.from(new Intl.Segmenter().segment(text), (s) => s.segment);
             const wrong = [];
-            for (const font of ['Chicago', 'Courier', 'Geneva', 'Helvetica', 'Monaco', 'New York', 'Palatino', 'Times', 'No Such Font'])
+            const font = 'FONT';
               for (const size of [9, 12, 24])
                 for (const style of [0, 1, 2, 3, 16, 32, 64]) {
                   const text = 'Two of the AWAY fjords, “fifty-five” — WAVE. x\\u0301 👨\\u200d👩\\u200d👧 🇳🇱 👍🏽 To YéH';
@@ -299,8 +302,11 @@ impl Test {
                   if (last > ends + 3 || last < ends - size / 4 - 3) wrong.push(`${font} ${size} ${style}: to ${ends}, drawn to ${last}`);
                 }
             return wrong;
-          })";
-        self.page(window, "text is drawn as wide as it is laid out", script, json!([])).await;
+          })"
+        .replace("FONT", font);
+            self.page(window, &format!("{font} is drawn as wide as it is laid out"), &script, json!([]))
+                .await;
+        }
         // Not in whole dots, so that lines break alike on every screen and on paper.
         let whole = "import('./core.js').then(({ widthOf }) => [...'abcdefgh'].every((ch) => Number.isInteger(widthOf('Times', 13, 0, ch))))";
         self.page(window, "its widths are the font's own", whole, json!(false)).await;
