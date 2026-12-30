@@ -87,6 +87,15 @@ pageTest("a style gets another base, but not one that is based on it", async (ta
   await becomes("Undo", async () => (await depths())[4], ["One", 1]);
 });
 
+pageTest("two clicks on a style edit it where no double click follows, as in Firefox", async (tab) => {
+  await tab.press("⇧⌘e");
+  const panel = tab.page.locator("#styles");
+  const row = panel.locator(".list button", { hasText: "Header Style" });
+  for (const detail of [1, 2]) await row.dispatchEvent("click", { detail });
+  await panel.locator("h2", { hasText: "Paragraph Style" }).waitFor();
+  assert.equal(await panel.getByLabel("Name:").inputValue(), "Header Style");
+});
+
 pageTest("a style is renamed, with a name that no other has", async (tab) => {
   await tab.type("Alpha");
   const panel = tab.page.locator("#styles");

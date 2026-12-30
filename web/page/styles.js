@@ -94,8 +94,13 @@ export function buildStyles(panel, session, run, focus, mac) {
   /** Edit/Delete Style. */
   const lister = (l) => {
     const act = (action, number = 0) => (action ? leave : run)((s) => s.call("style_list", action, number));
+    // Firefox has no dblclick for a button that is no longer there after the click: this list is another one then.
+    const choose = (e, r) => {
+      act(0, r.number);
+      if (e.detail === 2) act(2);
+    };
     const rows = l.rows.map((r) => (r
-      ? element("button", { type: "button", onclick: () => act(0, r.number), ondblclick: () => act(2),
+      ? element("button", { type: "button", onclick: (e) => choose(e, r),
         ariaPressed: r.number === l.selected, style: `padding-left:${0.6 + 1.2 * r.depth}rem` }, r.name)
       : document.createElement("hr")));
     const form = element("form", {}, element("h2", { textContent: "Edit/Delete Style" }),
