@@ -10,8 +10,12 @@
   font: 14px/1.4 system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
+/* The page ends above the keyboard on a telephone's or a tablet's screen (writethen.js). On a telephone on its side there
+   is no room there for more than the text. */
+body { margin: 0; height: calc(100dvh - var(--covered, 0px)); display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); color: var(--ink); }
 body > *, #window > * { grid-column: 1; }
+.tight :is(header, #title, #ruler) { display: none !important; }
+body::after { content: ""; position: fixed; z-index: -1; inset: auto 0 0; height: var(--covered, 0px); background: #8b8b87; }
 header { background: var(--bar); border-bottom: 1px solid var(--line); }
 #menus { display: flex; flex-wrap: wrap; align-items: center; user-select: none; }
 /* At the right the document's name, which gives way first, and the pop-ups. */
@@ -35,7 +39,7 @@ header { background: var(--bar); border-bottom: 1px solid var(--line); }
 @media (max-width: 40rem) { .menu > button { padding-inline: .45rem; } #pop-ups .menu > button { padding-left: .3rem; } }
 button { font: inherit; color: inherit; background: none; border: 0; }
 .menu > button:hover, .menu.open > button { background: #e3e3de; }
-.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--top) - 4px); overflow: hidden auto;
+.items { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 15rem; max-height: calc(100dvh - var(--covered, 0px) - var(--top) - 4px); overflow: hidden auto;
   padding: .3rem 0; background: #fff; border: 1px solid var(--line); border-radius: 0 0 6px 6px; box-shadow: 0 6px 18px #0003; --row: 1.9rem; }
 .menu:not(.open) > .items { display: none; }
 .items.long { overflow-y: scroll; } /* So the menu is wider by the scroll bar, which "auto" does not count. */
@@ -95,7 +99,8 @@ button { font: inherit; color: inherit; background: none; border: 0; }
 #palette button:hover:enabled { background: #dfe8f6; }
 #palette button:disabled { opacity: .35; }
 #palette svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-dialog { border: 1px solid var(--line); border-radius: 8px; padding: 1.2rem; max-width: 26rem; box-shadow: 0 10px 40px #0005; }
+dialog { bottom: var(--covered, 0px); max-height: calc(100% - var(--covered, 0px) - 2em - 6px);
+  border: 1px solid var(--line); border-radius: 8px; padding: 1.2rem; max-width: 26rem; box-shadow: 0 10px 40px #0005; }
 dialog::backdrop { background: #0002; }
 dialog form { scroll-margin: 1.2rem; } /* It has the keyboard on an iPhone, and the browser scrolls to it. */
 dialog p { margin: 0 0 1rem; }
@@ -291,7 +296,7 @@ html:not([data-appearance=classic]) #find .wrap { display: none; }
 }
 @media print {
   body { display: block; height: auto; }
-  body > * { display: none !important; }
+  body > *, body::after { display: none !important; }
   /* Its colours stay as they are, where a browser would save ink. */
   body > #print { display: block !important; print-color-adjust: exact; }
   #print > :not(style) { display: block; break-after: page; }

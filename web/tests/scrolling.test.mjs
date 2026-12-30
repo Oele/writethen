@@ -491,6 +491,70 @@ pageTest("the field for the keys is as high as the line it is on, and no higher 
   await becomes("below the window", async () => (await field())[2], 0);
 });
 
+// Safari on an iPad and an iPhone leaves the page as high as it was: what was typed there stood behind the keys.
+pageTest("the keyboard on a tablet's screen lies over no line that is typed", async (tab) => {
+  await tab.fill(Array.from({ length: 58 }, (_, k) => `line ${k}`).join("\n"));
+  const keyboard = (high, scrolled = 0) => tab.page.evaluate(([high, scrolled]) => {
+    const all = document.documentElement.clientHeight;
+    Object.defineProperty(VisualViewport.prototype, "height", { get: () => all - high, configurable: true });
+    Object.defineProperty(window, "innerHeight", { get: () => all - scrolled, configurable: true });
+    visualViewport.dispatchEvent(new Event("resize"));
+  }, [high, scrolled]);
+  /** How much room there is under the insertion point's line, and how high the desk is. */
+  const room = () => tab.page.evaluate(() => {
+    const { view: { caret }, pages } = window.writethen;
+    return [visualViewport.height - pages.toScreen(caret.x, caret.y + caret.height)[1], document.getElementById("desk").clientHeight];
+  });
+  const [under, high] = await room();
+  assert.ok(under > 0 && under < 300, `${under} below the line`);
+  await keyboard(337);
+  assert.ok((await room())[0] > -1, "when it comes");
+  assert.equal((await room())[1], high - 337);
+  // What is behind the keyboard's place is not for paper: an iPhone printed it over the text.
+  const behind = () => tab.page.evaluate(() => getComputedStyle(document.body, "::after").display);
+  assert.equal(await behind(), "block");
+  await tab.page.emulateMedia({ media: "print" });
+  assert.equal(await behind(), "none", "on paper");
+  await tab.page.emulateMedia({ media: null });
+  for (let k = 0; k < 4; k++) {
+    await tab.press("Enter");
+    await tab.type("more");
+    assert.ok((await room())[0] > -1, `line ${k} that is typed`);
+  }
+  // A menu ends above it too.
+  await tab.page.setViewportSize({ width: 402, height: 714 });
+  await keyboard(303);
+  await tab.page.locator("#menus .menu > button", { hasText: "File" }).click();
+  const low = await tab.page.locator("#menus .open .items").evaluate((items) => items.getBoundingClientRect().bottom);
+  assert.ok(low <= 714 - 303, `the menu goes down to ${low}`);
+  await tab.press("Escape");
+  // So does a dialog, and the field that is typed in shows.
+  await keyboard(0);
+  await tab.menu("File", "Page Setup…");
+  const field = tab.dialog.getByLabel("Binding margin left");
+  await field.focus();
+  await keyboard(303);
+  const lowest = (place) => place.evaluate((element) => element.getBoundingClientRect().bottom);
+  assert.ok(await lowest(tab.dialog) <= 714 - 303, "the dialog");
+  assert.ok(await lowest(field) <= 714 - 303, "its field");
+  // For one low in the window Safari has the page scrolled up at that moment, and says that it is less high.
+  await keyboard(0);
+  await keyboard(303, 245);
+  assert.ok(await lowest(tab.dialog) <= 714 - 303, "the dialog, with the page scrolled up");
+  await tab.press("Escape");
+  // On a telephone on its side only the text has room, until the keyboard goes.
+  await tab.page.setViewportSize({ width: 750, height: 338 });
+  await keyboard(280);
+  assert.ok((await room())[0] > -1, "on its side");
+  assert.equal((await room())[1], 338 - 280);
+  await keyboard(0);
+  assert.ok((await room())[1] < 338 - 60, "the menus and the ruler are back");
+  // For a field low in the window Safari scrolls the page itself up, and left it there.
+  await tab.page.addStyleTag({ content: "html { height: 150vh }" });
+  await tab.page.evaluate(() => scrollTo(0, 38));
+  await becomes("the menus are in the window again", () => tab.page.evaluate(() => scrollY), 0);
+}, { width: 820, height: 1094 });
+
 pageTest("what Find finds shows above the keyboard on a telephone's screen", async (tab) => {
   await tab.fill(Array.from({ length: 60 }, (_, k) => `line ${k}.`).join("\n"));
   await tab.press("⌘Home", "⌘f");

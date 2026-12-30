@@ -40,6 +40,7 @@ html[data-appearance=classic] {
   body, dialog { will-change: transform; }
   body { grid-template: auto minmax(0, 1fr) / 100%; padding-bottom: var(--edge); background: var(--grey); justify-items: center; }
   body > * { grid-column: 1; }
+  body::after { background: var(--grey); }
   /* A page's own letters are the same in both looks. */
   canvas { -webkit-font-smoothing: auto; }
   ::selection { background: #000; color: #fff; }
