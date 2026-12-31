@@ -1,3 +1,20 @@
 [
-{"name": "files-10", "on": "xcode-27", "tools": "brew install xcodegen > /dev/null; xcodegen --version", "run": "(KEEP=1 OUT=out/10 node ios-10.mjs \"iPad (A16)\"; OUT=out/11 node ios-10.mjs \"iPhone 17\")"}
+  {
+    "name": "ipad-paper",
+    "on": "xcode-27",
+    "tools": "brew install xcodegen > /dev/null && xcodegen --version",
+    "run": "node paper.mjs \"iPad (A16)\""
+  },
+  {
+    "name": "iphone-files",
+    "on": "xcode-27",
+    "tools": "brew install xcodegen > /dev/null && xcodegen --version",
+    "run": "node files.mjs \"iPhone 17\""
+  },
+  {
+    "name": "ipad-files",
+    "on": "xcode-27",
+    "tools": "brew install xcodegen > /dev/null && xcodegen --version",
+    "run": "node files.mjs \"iPad (A16)\""
+  }
 ]
