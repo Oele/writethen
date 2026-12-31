@@ -20,20 +20,41 @@ async function sheetCount() {
   return null;
 }
 
-async function choosePaper(name) {
+// Keep each tree with its screenshot: Safari can expose controls behind the popover.
+async function record(name) {
+  picture(name);
+  const tree = await hands("tree");
+  console.log(name, tree.split("\n").filter((line) =>
+    /NavigationBar|Popover|Print|Paper|Pages? [0-9]|Orientation|Close|Cancel|Portrait|Landscape|Letter|A4/.test(line)
+    && !/TabDocument|SearchFieldItemView/.test(line)).slice(-90).join("\n"));
+  return tree;
+}
+
+async function choosePaper(name, tree, orientation) {
+  // On the main print sheet Paper Size has a single current value. The paper list itself shows both names.
+  const current = ["US Letter", "A4"].filter((p) => tree.split("\n").some((line) =>
+    line.includes(`label: '${p}'`) || line.includes(`value: ${p}`) || line.includes(`Paper Size, ${p}`)));
+  if (current.length === 1 && current[0] === name) return;
   assert.ok(await touch("Paper Size"), "Print Options has a Paper Size control");
   await pause(900);
   assert.ok(await touch(name, { wait: 8 }), `the print panel offers ${name}`);
-  await pause(1200);
-  if (!(await visible("Orientation"))) {
-    for (const label of ["Back", "Print Options", "Options", "Done"]) {
-      if (await touch(label, { kind: "button", wait: 0 })) {
-        await pause(800);
-        if (await visible("Orientation")) break;
-      }
-    }
-  }
-  assert.ok(await visible("Orientation"), "back at print settings after choosing the paper");
+  await pause(1500);
+  tree = await record(`selected ${name} for ${orientation}`);
+  if (await visible(orientation)) return;
+
+  // If the size list is a separate navigation screen, only press its own back button.
+  const lines = tree.split("\n");
+  const bar = lines.findIndex((line) => /NavigationBar,.*(?:identifier|label): 'Paper Size'/.test(line));
+  assert.ok(bar >= 0, "could not identify the paper list's own navigation bar");
+  const indent = (line) => line.length - line.trimStart().length;
+  const children = [];
+  for (let i = bar + 1; i < lines.length && indent(lines[i]) > indent(lines[bar]); i++) children.push(lines[i]);
+  const back = children.find((line) => /Button,/.test(line) && /back|print options|options/i.test(line));
+  const rect = back?.match(/\{\{([\d.\-]+), ([\d.\-]+)\}, \{([\d.]+), ([\d.]+)\}\}/);
+  assert.ok(rect, "could not identify a back button within Paper Size");
+  const [x, y, w, h] = rect.slice(1).map(Number);
+  await hands("tap", { x: x + w / 2, y: y + h / 2 });
+  await pause(900);
 }
 
 async function compare(paper, width, height, orientation) {
@@ -55,7 +76,10 @@ async function compare(paper, width, height, orientation) {
     return false;
   }, true, 210_000);
 
-  await choosePaper(paper);
+  const initial = await sheetCount();
+  const tree = await record(`initial ${paper} ${orientation} ${initial} sheets`);
+  console.log(`Before changing native settings: ${layout.pages} document pages, ${initial} native sheets`);
+  await choosePaper(paper, tree, orientation);
   assert.ok(await touch(orientation, { kind: "button" }), `print panel offers ${orientation}`);
   await pause(4500);
   await becomes(`sheet count for ${paper} ${orientation}`, sheetCount, layout.pages, 30_000);
@@ -66,41 +90,29 @@ async function compare(paper, width, height, orientation) {
   console.log(`${paper} ${orientation}: ${layout.pages} document pages, ${observed} native sheets`);
 }
 
-async function nextDocument() {
-  // A popover and a full-screen sheet can have different dismissal controls on an iPad.
-  for (const label of ["Cancel", "Close", "Done"]) {
-    if (await touch(label, { kind: "button", wait: 0 })) {
-      await pause(900);
-      if (!(await sheetCount()) && !(await visible("Paper Size"))) return;
-    }
-  }
-  // Start a new Safari presentation if its popover provides no accessible dismissal button.
-  await hands("end app");
-  await open();
-  await agree();
-  await fill(100);
-  await hide();
-}
-
+const failures = [];
 try {
-  await open();
-  await agree();
-  await fill(100);
-  await hide();
   const cases = [["US Letter", 612, 792], ["A4", 595, 842]];
   let first = true;
   for (const [name, width, height] of cases) {
     for (const orientation of ["Portrait", "Landscape"]) {
-      if (!first) await nextDocument();
-      first = false;
-      await compare(name, width, height, orientation);
+      try {
+        // Fresh Safari presentation for every case, even after an inaccessible print control.
+        if (!first) await hands("end app");
+        first = false;
+        await open();
+        await agree();
+        await fill(100);
+        await hide();
+        await compare(name, width, height, orientation);
+      } catch (error) {
+        failures.push(`${name} ${orientation}: ${error.message}`);
+        console.error(failures.at(-1));
+        await record(`failed ${name} ${orientation}`).catch(() => {});
+      }
     }
   }
-} catch (error) {
-  picture("print verification failed");
-  console.error((await hands("tree").catch(() => "")).split("\n").filter((line) =>
-    /Print|Paper|Pages? [0-9]|Orientation|Close|Cancel|Portrait|Landscape|Letter|A4/.test(line)).slice(-90).join("\n"));
-  throw error;
+  assert.equal(failures.length, 0, failures.join("\n"));
 } finally {
   await end();
   await site.close();
