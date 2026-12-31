@@ -30,13 +30,27 @@ jobs:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Web build from the print trial
+        if: ${{ matrix.webRun }}
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
-          run-id: 52973521239
+          run-id: ${{ matrix.webRun }}
           name: web
           path: web
-      - run: mkdir -p out && grep -F '9de0710' web/version.js
+      - name: Check the downloaded version
+        if: ${{ matrix.webRun }}
+        env:
+          REVISION: ${{ matrix.revision }}
+        run: mkdir -p out && test -n "$REVISION" && grep -F "$REVISION" web/version.js
+      - name: the page, as it is published, with the files of this branch over it
+        if: ${{ !matrix.webRun }}
+        run: |
+          mkdir -p web out && cd web
+          base=https://oele.github.io/writethen
+          curl -sf "$base/files.json" -o files.json
+          { jq -r '.[]' files.json; echo worker.js; echo words/dutch.txt; } | sed "s|.*|url = \"$base/&\"\noutput = \"&\"|" > ../urls
+          curl -sf --create-dirs --parallel -K ../urls
+          cp ../page/* . && ls | wc -l
       - name: tools
         run: sw_vers; xcodebuild -version; ${{ matrix.tools || 'true' }}
       - name: try
