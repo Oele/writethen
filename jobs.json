@@ -1,17 +1,9 @@
 [
   {
-    "name": "ipad-paper",
+    "name": "iphone-files",
     "on": "xcode-27",
     "tools": "brew install xcodegen > /dev/null && xcodegen --version",
-    "run": "node paper.mjs \"iPad (A16)\"",
-    "webRun": 52973521239,
-    "revision": "9de0710"
-  },
-  {
-    "name": "ipad-files",
-    "on": "xcode-27",
-    "tools": "brew install xcodegen > /dev/null && xcodegen --version",
-    "run": "node files.mjs \"iPad (A16)\"",
+    "run": "node files.mjs \"iPhone 17\"",
     "webRun": 52973521239,
     "revision": "9de0710"
   }
