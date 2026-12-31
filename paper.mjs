@@ -12,6 +12,11 @@ async function sheetCount() {
     const match = /\bPage 1 of (\d+)\b/i.exec(label);
     if (match) return Number(match[1]);
   }
+  // Some layouts announce the complete range instead of labelling its first thumbnail.
+  for (const { label } of await hands("find", { label: "Pages 1", like: true })) {
+    const match = /^Pages 1\s*(?:[-–—]|to|through)\s*(\d+)$/i.exec(label.trim());
+    if (match) return Number(match[1]);
+  }
   return null;
 }
 
