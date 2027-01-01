@@ -179,6 +179,7 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target x86_64-apple-darwin,aarch64-apple-darwin && rustup default stable
       - run: swift --version && sw_vers
+      - run: cargo test --locked --manifest-path experiments/docmeleon/Cargo.toml
       - run: bash mac/build.sh test
         env:
           UNIVERSAL: 1
@@ -277,6 +278,7 @@ jobs:
           BUILD: ${{ needs.tested.outputs.build }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
+      - run: cargo test --locked --manifest-path experiments/docmeleon/Cargo.toml
       - run: bash .github/packages.sh ./target/desktop/WriteThen-amd64.deb && writethen --version
         timeout-minutes: 20
       - run: bash desktop/test.sh /usr/bin/writethen
@@ -325,6 +327,7 @@ jobs:
           BUILD: ${{ needs.tested.outputs.build }}
       - run: cargo clippy -p writethen-desktop --all-targets -- -D warnings
       - run: cargo test -p writethen-desktop
+      - run: cargo test --locked --manifest-path experiments/docmeleon/Cargo.toml
       # The program as it is handed out. The runner's own window goes out of the way first.
       - run: |
           powershell -Command "(New-Object -ComObject Shell.Application).MinimizeAll()"

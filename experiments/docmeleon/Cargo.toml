@@ -1,0 +1,13 @@
+[package]
+name = "wp5-to-writethen"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+docmeleon = { git = "https://github.com/Oele/docmeleon", rev = "0b8f2a04727cb80a93815fbe56f14c637c133be4", default-features = false, features = ["wordperfect", "writenow"] }
+tempfile = "3"
+writethen-core = { path = "../../core" }
