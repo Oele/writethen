@@ -14,8 +14,11 @@ cargo run --locked --manifest-path experiments/docmeleon/Cargo.toml -- letter.wp
 Open `letter.wn` in WriteThen. The importer refuses a destination that already
 exists. On the terminal it reports what changed when reading WordPerfect and
 when writing WriteNow. Each report gives the kind of change, how often it
-occurred and where it first occurred. For example, a WordPerfect graphic may
-be dropped when writing WriteNow.
+occurred and where it first occurred. For WordPerfect graphics, Docmeleon
+interprets the drawing and the importer turns it into a QuickDraw picture.
+It reports omitted parts, rasterized vectors and transparent areas flattened
+onto a white background. Raster dimensions are bounded to 1,600 pixels per
+side. The clip and size on paper are kept.
 
 The experiment pins Docmeleon to a public revision and has its own Cargo
 workspace. The desktop applications still use their usual readers. Run the
@@ -33,18 +36,20 @@ in reading order. Text including punctuation and whitespace matched in 66
 files. Four files with tables differed only in line breaks. All 65 footnotes
 kept their letters and digits in order.
 
-Ten picture placements in six files were lost when writing WriteNow. The
-importer reported them and produced editable copies for 69 of the 70 files.
-One file contained only a graphic. The importer reported why it could not
-produce a useful copy and left the destination vacant. In a separate trial
-using DOCX for transfer, WriteThen read five of the ten pictures after image
-conversion. The five SVG pictures appeared as text labels.
+The importer produced editable copies of all 70 files. Six documents held
+ten picture placements. WriteThen reopened all ten with the original frames
+and crop values, including the drawing in a document without text. For five
+bitmaps, the displayed pixels matched an independent renderer exactly. The
+five vector pictures were rasterized. Docmeleon reported omitted parts in
+three drawings in one file. Their complete appearance in WordPerfect was
+not verified.
 
 On Linux, build 937 opened copies of two real WordPerfect documents,
 including one with three tables and a footnote. In each, we added text,
 saved under a new name and reopened the edited file. The complete edited
 text matched what was on screen before saving. Both WordPerfect originals
-and their first native copies kept their original bytes.
+and their first native copies kept their original bytes. The drawing-only
+document was also displayed in the Linux application.
 
 For **File > Open**, the desktop applications need to run an import away from
 the window's event loop and allow cancellation. A successful import should

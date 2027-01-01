@@ -8,6 +8,8 @@ license = "Apache-2.0"
 [workspace]
 
 [dependencies]
-docmeleon = { git = "https://github.com/Oele/docmeleon", rev = "0b8f2a04727cb80a93815fbe56f14c637c133be4", default-features = false, features = ["wordperfect", "writenow"] }
+docmeleon = { git = "https://github.com/Oele/docmeleon", rev = "0b8f2a04727cb80a93815fbe56f14c637c133be4", default-features = false, features = ["wordperfect", "writenow", "pictures"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+resvg = { version = "0.51", default-features = false, features = ["system-fonts", "raster-images"] }
 tempfile = "3"
 writethen-core = { path = "../../core" }

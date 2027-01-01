@@ -92,8 +92,8 @@ fn a_lost_picture_alone_is_refused_but_a_blank_letter_or_one_with_other_content_
     let folder = tempdir().unwrap();
     let source = folder.path().join("Input");
     let target = folder.path().join("Copy.wn");
-    // A black diagonal in a WordPerfect Graphics 1 frame, 100 by 100.
-    let wpg = b"\xffWPC\x10\0\0\0\x01\x16\x01\0\0\0\0\0\x0f\x06\x01\0\x64\0\x64\0\x05\x08\0\0\0\0\x64\0\x64\0\x10\0";
+    // The WPG signature is present but its drawing is cut off.
+    let wpg = b"\xffWPC\x10\0\0\0\x01\x16\x01\0\0\0\0\0\x0f";
     let picture = Picture { kind: PictureKind::Wpg, data: wpg[..].into() };
     let image = Inline::new(InlineKind::Picture(PlacedPicture::new(PictureId(0))));
     let blank = Paragraph::default();
@@ -121,17 +121,67 @@ fn a_lost_picture_alone_is_refused_but_a_blank_letter_or_one_with_other_content_
         if let Some(text) = expected {
             assert!(result.status.success(), "{report}");
             let opened = wn::read(&fs::read(&target).unwrap()).unwrap();
-            assert_eq!(opened.body.text().trim_matches(writethen_core::document::special::HEADER), text);
+            assert_eq!(
+                opened.body.text().trim_matches([
+                    writethen_core::document::special::HEADER,
+                    writethen_core::document::special::GRAPHIC
+                ]),
+                text
+            );
             if header {
                 assert!(opened.headers.iter().any(|story| story.text().contains("Letterhead")));
             }
             fs::remove_file(&target).unwrap();
         } else {
-            assert!(!result.status.success());
-            assert!(report.contains("Writing WriteNow 4: Picture dropped"), "{report}");
+            assert!(!result.status.success(), "{report}");
+            assert!(
+                report.contains("Writing WriteNow 4: Picture dropped")
+                    || report.contains("Reading WordPerfect graphics: Damage dropped"),
+                "{report}"
+            );
             assert!(report.contains("copy would be empty"), "{report}");
             assert!(!target.exists());
         }
         assert_eq!(fs::read(&source).unwrap(), bytes);
     }
+}
+
+#[test]
+fn a_document_with_only_a_drawing_opens_with_its_frame_and_printable_ink() {
+    use docmeleon::core::Length;
+    use docmeleon::text::{
+        Block, Document, Inline, InlineKind, Paragraph, Picture, PictureId, PictureKind, PlacedPicture,
+        Section,
+    };
+    use writethen_core::pict;
+
+    let folder = tempdir().unwrap();
+    let source = folder.path().join("Drawing.wp");
+    let target = folder.path().join("Drawing.wn");
+    // A black diagonal in a WordPerfect Graphics 1 frame, 100 by 100.
+    let wpg = b"\xffWPC\x10\0\0\0\x01\x16\x01\0\0\0\0\0\x0f\x06\x01\0\x64\0\x64\0\x05\x08\0\0\0\0\x64\0\x64\0\x10\0";
+    let mut placed = PlacedPicture::new(PictureId(0));
+    placed.width = Some(Length::points(54));
+    placed.height = Some(Length::points(27));
+    let paragraph =
+        Paragraph { inlines: vec![Inline::new(InlineKind::Picture(placed))], ..Default::default() };
+    let original = Document {
+        pictures: vec![Picture { kind: PictureKind::Wpg, data: wpg[..].into() }],
+        sections: vec![Section { blocks: vec![Block::Paragraph(paragraph)], ..Default::default() }],
+        ..Default::default()
+    };
+    let (bytes, _) = docmeleon::wordperfect::save(&original, &docmeleon::Limits::default()).unwrap();
+    fs::write(&source, &bytes).unwrap();
+    let result = run(&source, &target);
+    let report = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{report}");
+    assert!(report.contains("vector drawing rasterized"), "{report}");
+    assert!(!report.contains("Picture dropped"), "{report}");
+    let opened = wn::read(&fs::read(&target).unwrap()).unwrap();
+    let graphic = opened.body.paragraphs[0].graphic_at(0).expect("drawing in the first paragraph");
+    assert_eq!((graphic.width(), graphic.ascent() + graphic.descent()), (54.0, 27.0));
+    let raster = pict::draw(graphic.pict()).unwrap();
+    assert!(raster.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 250 && p[3] == 255));
+    assert!(raster.rgba.as_chunks::<4>().0.contains(&[255; 4]));
+    assert_eq!(fs::read(&source).unwrap(), bytes);
 }

@@ -1,5 +1,8 @@
 //! Try a Docmeleon reader with the native file reader of WriteThen.
 
+mod pictures;
+
+use std::collections::HashSet;
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -10,7 +13,7 @@ use docmeleon::core::{How, Place, What};
 use docmeleon::{Limits, Losses, wordperfect, writenow};
 use tempfile::NamedTempFile;
 use writethen_core::document::{Document, special};
-use writethen_core::wn;
+use writethen_core::{pict, wn};
 
 fn report(stage: &str, losses: &Losses) {
     for loss in losses.iter() {
@@ -56,10 +59,28 @@ fn write_copy(target: &Path, bytes: &[u8]) -> io::Result<()> {
 
 // Even a file with an empty body can have a table, a note, or something visible in its header.
 fn has_content(doc: &Document) -> bool {
-    let stories = std::iter::once(&doc.body).chain(&doc.headers).chain(&doc.footers).chain(&doc.footnotes);
-    stories.flat_map(|story| &story.paragraphs).any(|p| {
+    let paragraphs = || {
+        std::iter::once(&doc.body)
+            .chain(&doc.headers)
+            .chain(&doc.footers)
+            .chain(&doc.footnotes)
+            .flat_map(|story| &story.paragraphs)
+    };
+    if paragraphs().any(|p| {
         p.table_before.is_some()
-            || p.text().chars().any(|c| !c.is_whitespace() && !matches!(c, special::HEADER | special::FOOTER))
+            || p.text().chars().any(|c| {
+                !c.is_whitespace() && !matches!(c, special::HEADER | special::FOOTER | special::GRAPHIC)
+            })
+    }) {
+        return true;
+    }
+    // Only on a reported loss in a picture-only document: a white remnant of a damaged drawing is no content.
+    let mut checked = HashSet::new();
+    paragraphs().flat_map(|p| p.runs()).filter_map(|r| r.graphic.as_ref()).any(|g| {
+        checked.insert(g.pict().as_ptr())
+            && pict::draw(g.pict()).is_some_and(|image| {
+                image.rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0 && p[..3] != [255; 3])
+            })
     })
 }
 
@@ -67,18 +88,19 @@ fn convert(source: &Path, target: &Path) -> Result<(), String> {
     let limits = Limits::default();
     let bytes =
         read_source(source, limits.memory).map_err(|e| format!("reading {}: {e}", source.display()))?;
-    let (document, losses) =
+    let (mut document, losses) =
         wordperfect::open(&bytes, &limits).map_err(|e| format!("reading WordPerfect 5: {e}"))?;
     drop(bytes);
     report("Reading WordPerfect 5", &losses);
+    let read_picture_loss = losses.iter().any(|l| l.what == What::Picture && l.how != How::Approximated);
+    let graphics_loss = pictures::prepare(&mut document, &limits);
     let (copy, losses) = writenow::save(&document, writenow::Version::New, &limits)
         .map_err(|e| format!("writing WriteNow 4: {e}"))?;
     drop(document);
     report("Writing WriteNow 4", &losses);
     let opened = wn::read(&copy).map_err(|e| format!("opening the copy with WriteThen: {e}"))?;
-    if losses.iter().any(|loss| loss.what == What::Picture && loss.how == How::Dropped)
-        && !has_content(&opened)
-    {
+    let write_picture_loss = losses.iter().any(|l| l.what == What::Picture && l.how != How::Approximated);
+    if (read_picture_loss || graphics_loss || write_picture_loss) && !has_content(&opened) {
         return Err("the picture was lost and the WriteThen copy would be empty".into());
     }
     write_copy(target, &copy).map_err(|e| format!("creating {}: {e}", target.display()))
